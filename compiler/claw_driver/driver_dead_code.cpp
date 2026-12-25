@@ -83,10 +83,28 @@ struct BindingInfo {
     // its own warning instead of the generic unused one.
     bool declaredUninitialized = false;
     bool everAssigned = false;
-    // A borrow binding (`val alias: ref mut T = ref mut x`) is read
-    // by an assignment through it, unlike a plain variable.
+    // A borrow binding (`val alias: ref mut T = ref mut x`, or a
+    // slot carrier from `get_mut`/`try_get_mut`) is used by an
+    // assignment through it, unlike a plain variable: writing
+    // the slot is the use, even if nothing reads it back here.
     bool isBorrow = false;
+    // Bound from `try_get_mut(...)`: its `Ok` payload (via pick
+    // or try) is a slot carrier, so that payload binding is a
+    // borrow binding too.
+    bool isTryGetMutResult = false;
 };
+
+// The member name of a method call (`arena.get_mut(id)` ->
+// "get_mut"), or empty. The receiver type is not known at this
+// stage; the Arena/Pool access names are distinctive enough
+// that treating them as slot carriers only over-approximates
+// use, the same trade the member-use tracking already makes.
+std::string memberCallName(const Expr* expr) {
+    const auto* call = dynamic_cast<const CallExpr*>(expr);
+    const auto* callee =
+        call ? dynamic_cast<const MemberExpr*>(call->callee.get()) : nullptr;
+    return callee ? callee->member : std::string{};
+}
 
 bool exprIsBorrow(const Expr* expr) {
     if (dynamic_cast<const BorrowExpr*>(expr)) return true;
@@ -317,13 +335,15 @@ private:
 
     void define(const std::string& name, SourceSpan span, bool reportable,
                 bool isBorrow = false, std::string kind = "variable",
-                bool declaredUninitialized = false) {
+                bool declaredUninitialized = false,
+                bool isTryGetMutResult = false) {
         if (name.empty() || scopes_.empty()) return;
         auto info = std::make_unique<BindingInfo>();
         info->name = name;
         info->kind = std::move(kind);
         info->span = span;
         info->isBorrow = isBorrow;
+        info->isTryGetMutResult = isTryGetMutResult;
         info->declaredUninitialized = declaredUninitialized;
         info->reportable = reportable && suppress_ == 0 &&
             name.front() != '_';
@@ -339,18 +359,60 @@ private:
     // capitalized name (a builtin variant tag like `None`; binding
     // names are lowercase) or a name matching a variant declared in
     // this module (tags may be lowercase, e.g. `left`).
-    void definePattern(const PickPattern* pattern, bool definite = false) {
+    void definePattern(const PickPattern* pattern, bool definite = false,
+                       bool payloadIsBorrow = false) {
         if (!pattern) return;
         if (pattern->kind == PickPatternKind::Binding) {
             const bool looksLikeBinding = definite && !pattern->name.empty() &&
                 pattern->name.front() >= 'a' && pattern->name.front() <= 'z' &&
                 variantNames_.count(pattern->name) == 0;
-            define(pattern->name, pattern->span, looksLikeBinding, false,
-                   "pattern binding");
+            define(pattern->name, pattern->span, looksLikeBinding,
+                   payloadIsBorrow, "pattern binding");
         }
+        // `pick arena.try_get_mut(id) { Ok(cell) { cell = v } }`:
+        // the Ok payload is the slot carrier, so writing through
+        // it is its use.
+        const bool elementIsBorrow =
+            payloadIsBorrow && pattern->name == "Ok";
         for (const auto& element : pattern->elements) {
-            definePattern(element.get(), true);
+            definePattern(element.get(), true, elementIsBorrow);
         }
+    }
+
+    // True when `expr` yields a `ref mut` carrier whose write
+    // is a use: an explicit borrow, a `get_mut` slot carrier,
+    // a copy of another carrier binding, or an if whose tails
+    // are carriers.
+    bool initializerIsBorrow(const Expr* expr) {
+        if (!expr) return false;
+        if (exprIsBorrow(expr)) return true;
+        if (memberCallName(expr) == "get_mut") return true;
+        if (const auto* ident = dynamic_cast<const IdentExpr*>(expr)) {
+            const BindingInfo* source = resolve(ident->name);
+            return source && source->isBorrow;
+        }
+        if (const auto* ifExpr = dynamic_cast<const IfExpr*>(expr)) {
+            auto blockTailIsBorrow = [this](const BlockStmt* block) {
+                if (!block || block->statements.empty()) return false;
+                const auto* tail =
+                    dynamic_cast<const ExprStmt*>(block->statements.back().get());
+                return tail && initializerIsBorrow(tail->expr.get());
+            };
+            return blockTailIsBorrow(ifExpr->thenBlock.get()) ||
+                   blockTailIsBorrow(ifExpr->elseBlock.get());
+        }
+        return false;
+    }
+
+    // True when `expr` is (or names) a `try_get_mut` result.
+    bool isTryGetMutResult(const Expr* expr) {
+        if (!expr) return false;
+        if (memberCallName(expr) == "try_get_mut") return true;
+        if (const auto* ident = dynamic_cast<const IdentExpr*>(expr)) {
+            const BindingInfo* source = resolve(ident->name);
+            return source && source->isTryGetMutResult;
+        }
+        return false;
     }
 
     // Marks the innermost binding of `name` used; returns it, if any.
@@ -413,7 +475,8 @@ private:
         for (const auto& param : fn.params) {
             // `self` is the receiver the method was called on, not a
             // value the author chose to bind; every other parameter
-            // can be renamed with a leading '_' when intentional.
+            // can be renamed to exactly '_' when intentional
+            // (underscore-prefixed names are not legal Cat).
             define(param.name, param.span, !param.isSelf,
                    param.type && !param.type->viewKind.empty(),
                    "parameter");
@@ -440,11 +503,22 @@ private:
                            "using it, give it an initializer, or delete "
                            "the declaration.");
             } else if (binding->reportable && !binding->used) {
+                std::string fix;
+                if (binding->kind == "parameter") {
+                    fix = "use the value, rename it to exactly '_' if it "
+                          "is intentionally unused, or remove the "
+                          "parameter and update its callers";
+                } else if (binding->kind == "variable") {
+                    fix = "remove the binding, use the value, or rename "
+                          "it to exactly '_' if it is intentionally "
+                          "unused";
+                } else {
+                    fix = "use the value, or rename it to exactly '_' "
+                          "if it is intentionally unused";
+                }
                 report(binding->span,
                        "unused " + binding->kind + " '" + binding->name +
-                           "': its value is never read. Hint: remove the binding, "
-                           "use the value, or rename it to '_' if it is "
-                           "intentionally unused.");
+                           "': its value is never read. Hint: " + fix + ".");
             }
             binding->reportable = false; // reported once, per function
         }
@@ -511,10 +585,12 @@ private:
                    "to run.");
     }
 
-    void walkPickBranches(const std::vector<PickBranch>& branches) {
+    void walkPickBranches(const std::vector<PickBranch>& branches,
+                          bool scrutineeIsTryGetMut = false) {
         for (const auto& branch : branches) {
             scopes_.emplace_back();
-            definePattern(branch.pattern.get());
+            definePattern(branch.pattern.get(), false,
+                          scrutineeIsTryGetMut);
             walkBlock(branch.body.get());
             scopes_.pop_back();
         }
@@ -556,12 +632,14 @@ private:
                 // diagnostic for what follows is the one to fix.
                 define(binding->name, spanOr(binding->nameSpan, binding->span),
                        !exprDiverges(binding->value.get()),
-                       exprIsBorrow(binding->value.get()) ||
+                       initializerIsBorrow(binding->value.get()) ||
                            (binding->type && !binding->type->viewKind.empty()),
                        "variable",
-                       !binding->value);
+                       !binding->value,
+                       isTryGetMutResult(binding->value.get()));
             }
         } else if (const auto* tryStmt = dynamic_cast<const TryStmt*>(stmt)) {
+            const bool tryGetMut = isTryGetMutResult(tryStmt->expr.get());
             walkExpr(tryStmt->expr.get());
             if (tryStmt->failBlock) {
                 scopes_.emplace_back();
@@ -570,8 +648,8 @@ private:
                 walkBlock(tryStmt->failBlock.get());
                 scopes_.pop_back();
             }
-            define(tryStmt->name, spanOr(tryStmt->nameSpan, tryStmt->span), true, false,
-                   "try binding");
+            define(tryStmt->name, spanOr(tryStmt->nameSpan, tryStmt->span), true,
+                   tryGetMut, "try binding");
         } else if (const auto* ifStmt = dynamic_cast<const IfStmt*>(stmt)) {
             walkIf(ifStmt->condition.get(), ifStmt->thenBlock.get(),
                    ifStmt->elseBlock.get());
@@ -595,8 +673,9 @@ private:
         } else if (const auto* scope = dynamic_cast<const ScopeStmt*>(stmt)) {
             walkBlock(scope->body.get());
         } else if (const auto* pick = dynamic_cast<const PickStmt*>(stmt)) {
+            const bool tryGetMut = isTryGetMutResult(pick->value.get());
             walkExpr(pick->value.get());
-            walkPickBranches(pick->branches);
+            walkPickBranches(pick->branches, tryGetMut);
         } else if (const auto* raw = dynamic_cast<const RawStmt*>(stmt)) {
             ++suppress_;
             walkBlock(raw->body.get());
@@ -642,8 +721,9 @@ private:
             walkIf(ifExpr->condition.get(), ifExpr->thenBlock.get(),
                    ifExpr->elseBlock.get());
         } else if (const auto* pick = dynamic_cast<const PickExpr*>(expr)) {
+            const bool tryGetMut = isTryGetMutResult(pick->value.get());
             walkExpr(pick->value.get());
-            walkPickBranches(pick->branches);
+            walkPickBranches(pick->branches, tryGetMut);
         } else if (const auto* closure = dynamic_cast<const ClosureExpr*>(expr)) {
             scopes_.emplace_back();
             for (const auto& param : closure->params) {

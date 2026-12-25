@@ -1,0 +1,98 @@
+// If/pick-merge transfer of closures capturing a borrow
+// carrier: each branch move-captures a different Span, so
+// the merged closure may guard either owner. Using it and
+// then rebinding the receiving slot (directly, through a
+// transferred binding, an assignment, a container, or a
+// merge of existing closure bindings) releases both
+// owners; the carrier token from the branch that did not
+// capture it must not stay lexical forever. Check-only:
+// move capture of borrowed storage is still staged in the
+// native backend. The dangerous pairs (mutating either
+// owner while the merged closure is still live) are the
+// revise_bad_borrow_closure_env_if_merge_carrier_*
+// fixtures and stay CAT0202.
+fn main() -> Int32 {
+    // Direct merge, call, rebind, mutate both owners.
+    var a1 = vec[1, 2, 3]
+    var b1 = vec[10, 20, 30]
+    val sa1 = a1.span()
+    val sb1 = b1.span()
+    var f1 = if a1.len() == 3 { move || sa1[0] } else { move || sb1[0] }
+    println(f1())
+    f1 = || 7
+    a1.push(4)
+    b1.push(40)
+    println(a1[3] + b1[3])
+
+    // Transfer the merged closure into a new binding; the
+    // guard travels with it and releases on its rebind.
+    var a2 = vec[1, 2, 3]
+    var b2 = vec[10, 20, 30]
+    val sa2 = a2.span()
+    val sb2 = b2.span()
+    var f2 = if a2.len() == 3 { move || sa2[0] } else { move || sb2[0] }
+    var g2 = f2
+    println(g2())
+    g2 = || 7
+    a2.push(4)
+    b2.push(40)
+    println(a2[3] + b2[3])
+
+    // Assign the merge into an existing binding.
+    var a3 = vec[1, 2, 3]
+    var b3 = vec[10, 20, 30]
+    val sa3 = a3.span()
+    val sb3 = b3.span()
+    var g3: fn() -> Int32 = || 0
+    g3 = if a3.len() == 3 { move || sa3[0] } else { move || sb3[0] }
+    println(g3())
+    g3 = || 7
+    a3.push(4)
+    b3.push(40)
+    println(a3[3] + b3[3])
+
+    // Merge of existing closure bindings, each capturing a
+    // different carrier; transfer through the branch tails.
+    var a4 = vec[1, 2, 3]
+    var b4 = vec[10, 20, 30]
+    val sa4 = a4.span()
+    val sb4 = b4.span()
+    var f4 = move || sa4[0]
+    var h4 = move || sb4[0]
+    var g4 = if a4.len() == 3 { f4 } else { h4 }
+    println(g4())
+    g4 = || 7
+    a4.push(4)
+    b4.push(40)
+    println(a4[3] + b4[3])
+
+    // The merge stored in a container binding.
+    var a5 = vec[1, 2, 3]
+    var b5 = vec[10, 20, 30]
+    val sa5 = a5.span()
+    val sb5 = b5.span()
+    var fs5: Vec[fn() -> Int32] = vec[if a5.len() == 3 { move || sa5[0] } else { move || sb5[0] }]
+    println(fs5[0]())
+    fs5 = Vec[fn() -> Int32].default()
+    a5.push(4)
+    b5.push(40)
+    println(a5[3] + b5[3])
+
+    // Pick merge of carrier-capture closures, transferred.
+    var a6 = vec[1, 2, 3]
+    var b6 = vec[10, 20, 30]
+    val sa6 = a6.span()
+    val sb6 = b6.span()
+    var maybe6: Maybe[Int32] = Some(1)
+    var f6 = pick maybe6 {
+        Some(_) { move || sa6[0] }
+        None { move || sb6[0] }
+    }
+    var g6 = f6
+    println(g6())
+    g6 = || 7
+    a6.push(4)
+    b6.push(40)
+    println(a6[3] + b6[3])
+    return 0
+}

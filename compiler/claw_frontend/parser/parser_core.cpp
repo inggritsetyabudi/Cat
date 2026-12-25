@@ -168,7 +168,42 @@ SourceSpan Parser::spanFromToken(const Token& token) const {
 }
 
 [[noreturn]] void Parser::failAtCurrent(const std::string& message) {
-    failAt(peek(), message);
+    // Tutor the three spellings a newcomer writes from habit
+    // instead of reporting a bare unexpected token
+    // (integrasi28): Cat has no semicolons, no `=>` branches,
+    // and a missing closing brace is named as unclosed with a
+    // snippet on the last real token instead of a span past
+    // the end of the file with no source line.
+    std::string enriched = message;
+    const auto appendHint = [&enriched](const std::string& hint) {
+        if (enriched.find("Hint:") != std::string::npos) return;
+        if (!enriched.empty() && enriched.back() != '.') enriched += '.';
+        enriched += " Hint: " + hint;
+    };
+    const Token& current = peek();
+    if (current.text == ";") {
+        appendHint("Cat has no semicolons; a statement ends "
+                   "where the next one begins, so remove the `;`.");
+        failAt(current, enriched);
+    }
+    if (current.kind == TokenKind::Equal &&
+        checkAhead(1, TokenKind::Greater) &&
+        tokens[pos + 1].line == current.line &&
+        tokens[pos + 1].column == current.column + 1) {
+        appendHint("`=>` is not Cat syntax; a `pick` branch is "
+                   "a pattern followed directly by its block, "
+                   "for example `ready { println(0) }`.");
+        SourceSpan span = spanFromToken(current);
+        span.length = 2;
+        failAtSpan(span, enriched);
+    }
+    if (current.kind == TokenKind::Eof &&
+        message.rfind("Expected '}'", 0) == 0) {
+        appendHint("the block opened earlier is never closed; "
+                   "add the missing `}` at the end of the block.");
+        failAt(previous(), enriched);
+    }
+    failAt(current, enriched);
 }
 
 [[noreturn]] void Parser::failAt(const Token& token, const std::string& message) {

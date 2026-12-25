@@ -39,6 +39,14 @@ bool SemanticAnalyzer::typeContainsBorrowedStorage(const ResolvedType& type) con
 }
 
 bool SemanticAnalyzer::typeStoresBorrowedCarrier(const ResolvedType& type) const {
+    // An Unknown type was already diagnosed where it was
+    // spelled (for example `Map[Str, Int32]` rejected by the
+    // type catalog); reporting the carrier again at the
+    // binding/assignment/return is a cascade, not a second
+    // root error (integrasi28).
+    if (type.isUnknown()) {
+        return false;
+    }
     if (type.isView() || type.name == "Span" ||
         isBorrowedStrMaybeType(type) || isBorrowedSpanMaybeType(type) ||
         isBorrowedArenaResultType(type) || type.name == "Fn") {
@@ -247,14 +255,14 @@ bool SemanticAnalyzer::validateScopedViewType(const ResolvedType& type, const As
     }
 
     if (type.viewKind != "ref") {
-        reportError(node, "Scoped views are written `ref[s]`, not `" + type.describe() + "`.", "CAT0114");
+        reportError(node, "Scoped views are written `ref[s]`, not `" + type.describeDiagnostic() + "`.", "CAT0114");
         return false;
     }
 
     if (!lookupNamedBorrowScope(type.viewScope)) {
         reportError(
             node,
-            "Scoped view `" + type.describe() + "` is only valid inside `scope " + type.viewScope +
+            "Scoped view `" + type.describeDiagnostic() + "` is only valid inside `scope " + type.viewScope +
                 " { ... }` for " + std::string(context) + ".", "CAT0114");
         return false;
     }
@@ -276,7 +284,7 @@ bool SemanticAnalyzer::validateAnchorPayloadType(const ResolvedType& type, const
         }
         if (canonicalTypeName(current.name) == "Anchor") {
             if (insideAnchorPayload) {
-                reportError(node, "`" + type.describe() + "` is unsupported because an Anchor payload cannot contain another Anchor (found nested type `" + current.describe() + "`); dropping the outer Anchor only frees its own storage. Recursive payload destruction is not supported.", "CAT0111");
+                reportError(node, "`" + type.describeDiagnostic() + "` is unsupported because an Anchor payload cannot contain another Anchor (found nested type `" + current.describeDiagnostic() + "`); dropping the outer Anchor only frees its own storage. Recursive payload destruction is not supported.", "CAT0111");
                 return false;
             }
             if (current.params.size() != 1) {
@@ -287,35 +295,35 @@ bool SemanticAnalyzer::validateAnchorPayloadType(const ResolvedType& type, const
         }
         if (insideAnchorPayload) {
             if (current.isOpaqueExternal()) {
-                reportError(node, "`" + type.describe() + "` cannot be used in " + std::string(context) +
+                reportError(node, "`" + type.describeDiagnostic() + "` cannot be used in " + std::string(context) +
                     " because Anchor[T] requires a concrete owned payload, not an opaque external value.", "CAT0111");
                 return false;
             }
             if (current.isView()) {
-                reportError(node, "`" + type.describe() + "` cannot be used in " + std::string(context) +
-                    " because Anchor[T] requires an owned payload. Store an owned value instead of `" + current.describe() + "`.", "CAT0111");
+                reportError(node, "`" + type.describeDiagnostic() + "` cannot be used in " + std::string(context) +
+                    " because Anchor[T] requires an owned payload. Store an owned value instead of `" + current.describeDiagnostic() + "`.", "CAT0111");
                 return false;
             }
             if (!current.scopeName.empty() || !current.viewScope.empty()) {
                 const std::string scopeName = !current.scopeName.empty() ? current.scopeName : current.viewScope;
-                reportError(node, "`" + type.describe() + "` cannot be used in " + std::string(context) +
-                    " because Anchor[T] cannot hold scoped type `" + current.describe() +
+                reportError(node, "`" + type.describeDiagnostic() + "` cannot be used in " + std::string(context) +
+                    " because Anchor[T] cannot hold scoped type `" + current.describeDiagnostic() +
                     "` tied to `scope " + scopeName + "`.", "CAT0114");
                 return false;
             }
             if (canonicalTypeName(current.name) == "Span") {
-                reportError(node, "`" + type.describe() + "` cannot be used in " + std::string(context) +
+                reportError(node, "`" + type.describeDiagnostic() + "` cannot be used in " + std::string(context) +
                     " because Anchor[T] cannot hold Span[T]. Keep the Span borrow local or store the owned collection instead.", "CAT0114");
                 return false;
             }
             if (isRawAddressType(current)) {
-                reportError(node, "`" + type.describe() + "` cannot be used in " + std::string(context) +
+                reportError(node, "`" + type.describeDiagnostic() + "` cannot be used in " + std::string(context) +
                     " because Anchor[T] cannot hold raw address types.", "CAT0115");
                 return false;
             }
         }
 
-        const std::string visitKey = current.nominalIdentity + "|" + current.describe() +
+        const std::string visitKey = current.nominalIdentity + "|" + current.describeDiagnostic() +
             (insideAnchorPayload ? "|anchor-payload" : "|ordinary-type");
         if (!visitedTypes.insert(visitKey).second) {
             return true;
@@ -384,7 +392,7 @@ bool SemanticAnalyzer::validateArenaPayloadType(const ResolvedType& type, const 
     auto reject = [&](const ResolvedType& current) {
         const std::string base = canonicalTypeName(current.name);
         const auto display = [](const ResolvedType& shown) {
-            return shown.name == "Str" ? std::string("Str") : shown.describe();
+            return shown.name == "Str" ? std::string("Str") : shown.describeDiagnostic();
         };
         const std::string message = base == "Float128"
             ? "`Float128` cannot be an arena payload in `" + display(type) +
@@ -444,7 +452,7 @@ bool SemanticAnalyzer::validateArenaPayloadType(const ResolvedType& type, const 
             return std::all_of(current.params.begin(), current.params.end(),
                                [&](const ResolvedType& param) { return self(self, param, depth); });
         }
-        const std::string visitKey = current.nominalIdentity + "|" + current.describe();
+        const std::string visitKey = current.nominalIdentity + "|" + current.describeDiagnostic();
         if (!visitedTypes.insert(visitKey).second) {
             return true; // self-referential payload through Id[T]
         }
@@ -719,7 +727,7 @@ bool SemanticAnalyzer::validateScopedBorrowSource(
     if (!namedScope) {
         reportError(
             node,
-            "Scoped view `" + targetType.describe() + "` is only valid inside `scope " + targetType.viewScope +
+            "Scoped view `" + targetType.describeDiagnostic() + "` is only valid inside `scope " + targetType.viewScope +
                 " { ... }` for " + std::string(context) + ".", "CAT0114");
         return false;
     }
@@ -728,7 +736,7 @@ bool SemanticAnalyzer::validateScopedBorrowSource(
     if (!sourceSymbols.has_value() || sourceSymbols->empty()) {
         reportError(
             node,
-            "Scoped view `" + targetType.describe() +
+            "Scoped view `" + targetType.describeDiagnostic() +
                 "` must come from a named value that exists for the whole scope. Hint: borrow a binding declared outside the scope instead.", "CAT0114");
         return false;
     }
@@ -737,7 +745,7 @@ bool SemanticAnalyzer::validateScopedBorrowSource(
         if (sourceSymbol->lexicalDepth > namedScope->lexicalDepth) {
             reportError(
                 node,
-                "Source value for `" + targetType.describe() + "` is declared inside `scope " +
+                "Source value for `" + targetType.describeDiagnostic() + "` is declared inside `scope " +
                     targetType.viewScope + "`, so it is destroyed before that scope ends. Hint: move the source binding outside the inner block, or keep the ref in a shorter scope.", "CAT0114");
             return false;
         }
@@ -748,7 +756,7 @@ bool SemanticAnalyzer::validateScopedBorrowSource(
             if (std::find(sourceScopes.begin(), sourceScopes.end(), targetType.viewScope) == sourceScopes.end()) {
                 reportError(
                     node,
-                    "Source value for `" + targetType.describe() + "` does not belong to scope '" +
+                    "Source value for `" + targetType.describeDiagnostic() + "` does not belong to scope '" +
                         targetType.viewScope + "'. Borrow from a parameter that uses the same scope name.", "CAT0114");
                 return false;
             }
@@ -758,7 +766,7 @@ bool SemanticAnalyzer::validateScopedBorrowSource(
             sourceSymbol->type.viewScope != targetType.viewScope) {
             reportError(
                 node,
-                "Cannot rebind `" + sourceSymbol->type.describe() + "` into `" + targetType.describe() +
+                "Cannot rebind `" + sourceSymbol->type.describeDiagnostic() + "` into `" + targetType.describeDiagnostic() +
                     "`. Scoped refs must stay in the same named scope.", "CAT0114");
             return false;
         }

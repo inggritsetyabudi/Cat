@@ -1,0 +1,10 @@
+// A ref Vec[fn] borrows the Vec place itself, not only the
+// captures of its element closures: pushing the owner while
+// the ref is live is rejected.
+fn main() -> Int32 {
+    var fs: Vec[fn(Int32) -> Int32] = vec[|x: Int32| x + 1]
+    val view: ref Vec[fn(Int32) -> Int32] = ref fs
+    fs.push(|x: Int32| x + 2)
+    println(view[0](41))
+    return 0
+}

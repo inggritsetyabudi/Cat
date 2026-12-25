@@ -74,7 +74,7 @@ The outer `README.md` is the professional user-facing language overview. Keep it
 
 ## Build And Test
 
-The product build is the CMake default on GNU/Linux x86_64 (the only proven target): LLVM 23.1.3 is linked into Claw and `claw build` defaults to `llvm-direct-lld` (direct LLVM module construction, IR runtime, in-process LLD, no external `clang`, no silent fallback). The only backend is `llvm-direct-lld` (no external `clang`); `claw llvm` prints the direct builder's verified IR (same admission as build), and the frontend-only variant rejects `claw llvm` honestly. Do not reintroduce a C runtime, a text emitter, or an external-`clang` link tail. Completeness work is frontend-first (sema/HIR/MIR/LIR) plus the default backend. The no-LLVM build (`-DCLAW_WITHOUT_LLVM=ON`) is an explicit frontend-only variant (check/fmt/doc/mir-check and hir/mir/lir inspection work; native build/run and `claw llvm` are rejected honestly, rebuild with the exact LLVM SDK 23.1.3). Windows has no native backend until a product Windows backend exists; Windows CI stays parked disabled.
+The product build is the CMake default on GNU/Linux x86_64 (the only proven target): LLVM 23.1.3 is linked into Claw and `claw build` uses the only backend, `llvm-direct-lld` (direct LLVM module construction, IR runtime, in-process LLD, no external `clang`, no silent fallback, no backend-selection flag). `claw llvm` prints the direct builder's verified program IR and `claw llvm --release` the exact whole-program module a release build links (release-build admission); the frontend-only variant rejects `claw llvm` honestly. Do not reintroduce a C runtime, a text emitter, or an external-`clang` link tail. Completeness work is frontend-first (sema/HIR/MIR/LIR) plus the default backend. The no-LLVM build (`-DCLAW_WITHOUT_LLVM=ON`) is an explicit frontend-only variant (check/fmt/doc/mir-check and hir/mir/lir inspection work; native build/run and `claw llvm` are rejected honestly, rebuild with the exact LLVM SDK 23.1.3). Windows has no native backend until a product Windows backend exists; Windows CI stays parked disabled.
 
 Canonical commands live in `docs/getting_started/BUILDING.md` (build) and `docs/compiler/TESTING.md` (suites); do not copy them here. In short, from the repository root:
 
@@ -94,7 +94,9 @@ For the no-LLVM variant use a separate directory (e.g. `build-ci`) with `-DCLAW_
 
 Do not remove the intentional test artifacts behavior:
 - backend tests keep `.ll` files in `compiler/claw_tests/codegen/backend/artifacts/`
-- native tests keep `.ll` and `.exe` files in `compiler/claw_tests/codegen/native/artifacts/`
+- native tests keep `.ll` (generated explicitly via `claw llvm`, never a
+  build sibling: `claw build`/`run` write no `.ll`) and `.exe` files in
+  `compiler/claw_tests/codegen/native/artifacts/`
 
 These are part of the workflow for inspection and debugging. They are
 generated outputs, gitignored and untracked (nothing compares against a

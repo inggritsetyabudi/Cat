@@ -1,0 +1,12 @@
+// An owned value never copies out through a borrow: the
+// plain copy-out rule covers plain data only.
+fn steal(text: ref String) -> String {
+    val copy: String = text
+    return copy
+}
+
+fn main() -> Int32 {
+    val text = "owned".to_string()
+    println(steal(ref text))
+    return 0
+}

@@ -50,6 +50,11 @@ struct LirSwitchCase {
     std::vector<std::string> bindings;
     std::string targetLabel;
     std::vector<std::string> bindingKeys;
+    // Aligned with bindings: true when the binding is a
+    // read-only `ref payload` view into a borrowed scrutinee's
+    // storage; the builder materializes the payload slot
+    // address and admission types the definition `ref payload`.
+    std::vector<bool> bindingBorrowed;
 };
 
 struct LirShapeField {

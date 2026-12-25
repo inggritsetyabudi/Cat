@@ -1,0 +1,11 @@
+// A closure capturing a Span[fn] keeps the span's owner
+// borrowed until the closure's last use: pushing the owner
+// between creating and calling the closure is rejected.
+fn main() -> Int32 {
+    var fs: Vec[fn(Int32) -> Int32] = vec[|x: Int32| x + 1]
+    val view: Span[fn(Int32) -> Int32] = fs.span()
+    val call_view = || view[0](41)
+    fs.push(|x: Int32| x + 2)
+    println(call_view())
+    return 0
+}

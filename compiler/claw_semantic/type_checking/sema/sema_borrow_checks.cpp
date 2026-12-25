@@ -85,7 +85,7 @@ const FunctionSignature* SemanticAnalyzer::findSignatureByIdentity(
     return nullptr;
 }
 
-std::optional<std::set<size_t>>
+std::optional<ViewSourceEvaluation>
 SemanticAnalyzer::evaluateViewSourceEquation(
     const ViewSourceExpr& expr,
     const std::unordered_map<std::string, ResolvedType>& bindings,
@@ -110,8 +110,8 @@ SemanticAnalyzer::evaluateViewSourceEquation(
         std::vector<BoundInfo> bounds;
         std::unordered_map<std::string, ViewReturnEquationInfo>
             registry;
-        std::optional<std::set<size_t>> value =
-            std::set<size_t>{};
+        std::optional<ViewSourceEvaluation> value =
+            ViewSourceEvaluation{};
     };
     std::unordered_map<std::string, EvalState> states;
     std::unordered_set<std::string> visiting;
@@ -272,7 +272,7 @@ SemanticAnalyzer::evaluateViewSourceEquation(
     using Bindings =
         std::unordered_map<std::string, ResolvedType>;
 
-    const std::function<std::optional<std::set<size_t>>(
+    const std::function<std::optional<ViewSourceEvaluation>(
         const ViewSourceExpr&, const Bindings&,
         const std::vector<BoundInfo>&, const Registry&)>
         evaluateExpr =
@@ -280,17 +280,23 @@ SemanticAnalyzer::evaluateViewSourceEquation(
                 const Bindings& bound,
                 const std::vector<BoundInfo>& bounds,
                 const Registry& reg)
-        -> std::optional<std::set<size_t>> {
+        -> std::optional<ViewSourceEvaluation> {
         if (current.unknown) {
             return std::nullopt;
         }
-        std::set<size_t> sources = current.params;
+        ViewSourceEvaluation evaluation;
+        evaluation.sources = current.params;
+        evaluation.staticClaims = current.staticClaims;
         for (const auto& term : current.calls) {
             // Selected callee parameter indices, resolved
             // below; the term's conservative set is the
             // fallback whenever resolution cannot prove a
             // narrower subset.
             std::optional<std::set<size_t>> selected;
+            // Static Pool claims the resolved callee's own
+            // return carries: they travel with the result
+            // whether or not any parameter is selected.
+            std::set<std::string> termClaims;
             bool poison = false;
             const auto fallback = [&]() {
                 if (term.hasFixedSources) {
@@ -316,6 +322,10 @@ SemanticAnalyzer::evaluateViewSourceEquation(
                                       info->sources)
                                 : std::nullopt;
                     if (!equation.has_value()) {
+                        if (signature) {
+                            termClaims =
+                                signature->viewReturnStaticClaims;
+                        }
                         if (signature &&
                             (signature->viewReturnSourceProven ||
                              signature
@@ -383,6 +393,10 @@ SemanticAnalyzer::evaluateViewSourceEquation(
                             // `Box[Box[T]]`): the complete
                             // conservative set stays sound.
                             fallback();
+                            if (signature) {
+                                termClaims = signature
+                                    ->viewReturnStaticClaims;
+                            }
                             if (!selected.has_value() &&
                                 signature &&
                                 signature
@@ -401,13 +415,20 @@ SemanticAnalyzer::evaluateViewSourceEquation(
                         dirty = true;
                     }
                     if (visiting.contains(key)) {
-                        selected = states[key].value;
+                        const auto& stateValue = states[key].value;
+                        selected = stateValue.has_value()
+                            ? std::optional<std::set<size_t>>(
+                                  stateValue->sources)
+                            : std::nullopt;
+                        if (stateValue.has_value()) {
+                            termClaims = stateValue->staticClaims;
+                        }
                         poison = !selected.has_value();
                         return;
                     }
                     const EvalState snapshot = states[key];
                     visiting.insert(key);
-                    std::optional<std::set<size_t>> value =
+                    std::optional<ViewSourceEvaluation> value =
                         evaluateExpr(snapshot.expr,
                                      snapshot.bindings,
                                      snapshot.bounds,
@@ -417,7 +438,13 @@ SemanticAnalyzer::evaluateViewSourceEquation(
                         states[key].value = value;
                         dirty = true;
                     }
-                    selected = value;
+                    selected = value.has_value()
+                        ? std::optional<std::set<size_t>>(
+                              value->sources)
+                        : std::nullopt;
+                    if (value.has_value()) {
+                        termClaims = value->staticClaims;
+                    }
                     poison = !selected.has_value();
                 };
 
@@ -610,6 +637,8 @@ SemanticAnalyzer::evaluateViewSourceEquation(
             if (poison || !selected.has_value()) {
                 return std::nullopt;
             }
+            evaluation.staticClaims.insert(termClaims.begin(),
+                                           termClaims.end());
             for (const size_t index : *selected) {
                 if (index >= term.inputs.size()) {
                     return std::nullopt;
@@ -619,13 +648,17 @@ SemanticAnalyzer::evaluateViewSourceEquation(
                 if (!input.has_value()) {
                     return std::nullopt;
                 }
-                sources.insert(input->begin(), input->end());
+                evaluation.sources.insert(input->sources.begin(),
+                                          input->sources.end());
+                evaluation.staticClaims.insert(
+                    input->staticClaims.begin(),
+                    input->staticClaims.end());
             }
         }
-        return sources;
+        return evaluation;
     };
 
-    std::optional<std::set<size_t>> result;
+    std::optional<ViewSourceEvaluation> result;
     int pass = 0;
     do {
         dirty = false;
@@ -665,7 +698,22 @@ std::optional<ViewSourceExpr> SemanticAnalyzer::resolveViewSources(
         const auto sym = lookupSymbol(ident->name);
         if (sym && sym->kind == SymbolKind::Variable) {
             if (sym->isStatic) {
-                return ViewSourceExpr{};
+                // A static Pool is not a static borrow like
+                // static text: naming it in a view claims
+                // the one exclusive root, so the equation
+                // names that root and callers guard it. A
+                // scalar/text static is shared and immutable,
+                // so it borrows no owner.
+                ViewSourceExpr sources;
+                if (canonicalTypeName(sym->type.name) == "Pool") {
+                    sources.staticClaims.insert(
+                        nominalTypeIdentity(
+                            currentModuleName == "<unknown>"
+                                ? std::string{}
+                                : currentModuleName,
+                            ident->name));
+                }
+                return sources;
             }
             return sym->viewSources;
         }
@@ -846,6 +894,30 @@ std::optional<ViewSourceExpr> SemanticAnalyzer::resolveViewSources(
         return joined;
     }
     if (auto* call = dynamic_cast<const CallExpr*>(expr)) {
+        // `pool.take()` on a static Pool claims the exclusive
+        // root: the equation names it, so a downgraded
+        // `return ref handle` still guards the root at the
+        // caller instead of looking like a static return.
+        if (auto* member =
+                dynamic_cast<const MemberExpr*>(call->callee.get());
+            member && member->member == "take") {
+            if (auto* objectIdent = dynamic_cast<const IdentExpr*>(
+                    member->object.get())) {
+                const auto sym = lookupSymbol(objectIdent->name);
+                if (sym && sym->kind == SymbolKind::Variable &&
+                    sym->isStatic &&
+                    canonicalTypeName(sym->type.name) == "Pool") {
+                    ViewSourceExpr sources;
+                    sources.staticClaims.insert(
+                        nominalTypeIdentity(
+                            currentModuleName == "<unknown>"
+                                ? std::string{}
+                                : currentModuleName,
+                            objectIdent->name));
+                    return sources;
+                }
+            }
+        }
         // Carrier constructors pass the payload's sources
         // through: `Some(self.values.span())` borrows exactly
         // what the span borrows, and `Fail(...)` carries only
@@ -1204,7 +1276,10 @@ void SemanticAnalyzer::refineViewReturnSummaries() {
         }
         const auto refineCopy = [&](FunctionSignature& signature) {
             if (signature.identity == identity) {
-                signature.setViewReturnSources(*evaluated, true);
+                signature.setViewReturnSources(
+                    evaluated->sources, true);
+                signature.viewReturnStaticClaims =
+                    evaluated->staticClaims;
             }
         };
         for (auto& [fn, signature] :
@@ -1254,7 +1329,7 @@ void SemanticAnalyzer::specializeCallReturnSources() {
                const std::unordered_map<std::string, ResolvedType>&
                    bindings,
                const std::vector<BoundInfo>& enclosingBounds = {})
-        -> std::optional<std::set<size_t>> {
+        -> std::optional<ViewSourceEvaluation> {
         if (!base.viewReturnSourceExpr.has_value() ||
             !typeCarriesBorrow(base.returnType)) {
             return std::nullopt;
@@ -1358,7 +1433,10 @@ void SemanticAnalyzer::specializeCallReturnSources() {
         if (const auto evaluated = specialize(
                 baseCopy, bindings, instantiation.enclosingBounds)) {
             FunctionSignature specialized = baseCopy;
-            specialized.setViewReturnSources(*evaluated, true);
+            specialized.setViewReturnSources(
+                evaluated->sources, true);
+            specialized.viewReturnStaticClaims =
+                evaluated->staticClaims;
             analysisResult.callFunctionSignatures[callee] =
                 std::move(specialized);
         }
@@ -1373,7 +1451,10 @@ void SemanticAnalyzer::specializeCallReturnSources() {
             continue; // generic loop above owns these
         }
         if (const auto evaluated = specialize(signature, {})) {
-            signature.setViewReturnSources(*evaluated, true);
+            signature.setViewReturnSources(
+                evaluated->sources, true);
+            signature.viewReturnStaticClaims =
+                evaluated->staticClaims;
         }
     }
     // Implementation methods (`Box[Holder].view`, and a
@@ -1396,7 +1477,10 @@ void SemanticAnalyzer::specializeCallReturnSources() {
         }
         if (const auto evaluated =
                 specialize(method.function, bindings)) {
-            method.function.setViewReturnSources(*evaluated, true);
+            method.function.setViewReturnSources(
+                evaluated->sources, true);
+            method.function.viewReturnStaticClaims =
+                evaluated->staticClaims;
         }
     }
     // Implementation operators (`box + other`).
@@ -1423,7 +1507,10 @@ void SemanticAnalyzer::specializeCallReturnSources() {
         }
         if (const auto evaluated =
                 specialize(signature, bindings)) {
-            signature.setViewReturnSources(*evaluated, true);
+            signature.setViewReturnSources(
+                evaluated->sources, true);
+            signature.viewReturnStaticClaims =
+                evaluated->staticClaims;
         }
     }
 }
@@ -1472,6 +1559,198 @@ void SemanticAnalyzer::updateViewSource(Symbol& sym, const Expr* value) {
     }
     sym.viewSources =
         unionViewSources(std::move(*sym.viewSources), *next);
+}
+
+namespace {
+
+// Recursive worker for isPlainCopyType. `visiting` holds the
+// nominal types on the current path: a plain aggregate cannot
+// contain itself without an owned indirection (Vec, Anchor,
+// ...), which already answers false, so a revisit is a
+// declaration cycle and answers false conservatively instead
+// of recursing forever.
+bool isPlainCopyTypeInner(
+    const SemanticAnalyzer& sema, const ResolvedType& type,
+    std::unordered_set<std::string>& visiting) {
+    // Category is deliberately not consulted: carrier
+    // adaptation stamps category View on a whole
+    // `ref mut T` type, so a pointee peeled of its view
+    // kind still carries View even when `T` is plain data.
+    // Borrowed storage is recognised structurally instead:
+    // a view kind or scope here, `Str`/`Span`/`Fn` and
+    // view shapes answering false below, and any borrowed
+    // part answering false recursively.
+    if (!type.viewKind.empty() ||
+        !type.scopeName.empty() || !type.viewScope.empty() ||
+        type.isGeneric || type.isUnknown() ||
+        type.isOpaqueExternal()) {
+        return false;
+    }
+    // Plain scalars and plain handles: an Id[T] copies the
+    // handle, never the payload, and ArenaError is a plain
+    // tag, so neither borrows its parameter.
+    if (isNumericTypeName(type.name) || type.name == "Bool" ||
+        type.name == "Unit" || type.name == "ArenaError" ||
+        type.name == "Id") {
+        return true;
+    }
+    if (type.name == "Array") {
+        return type.params.size() == 2 &&
+            isPlainCopyTypeInner(sema, type.params.front(), visiting);
+    }
+    if (type.name == "Tuple" || type.name == "Maybe" ||
+        type.name == "Result" || type.name == "Range") {
+        return std::all_of(
+            type.params.begin(), type.params.end(),
+            [&](const ResolvedType& param) {
+                return isPlainCopyTypeInner(sema, param, visiting);
+            });
+    }
+    const std::string key = type.describeQualified();
+    if (!visiting.insert(key).second) {
+        return false;
+    }
+    bool plain = false;
+    if (const ShapeInfo* shape = sema.lookupShapeForType(type);
+        shape && !shape->isViewShape) {
+        const auto bindings =
+            buildTypeBindings(shape->typeParams, type.params);
+        plain = std::all_of(
+            shape->fieldOrder.begin(), shape->fieldOrder.end(),
+            [&](const std::string& field) {
+                const auto it = shape->fields.find(field);
+                return it != shape->fields.end() &&
+                    isPlainCopyTypeInner(
+                        sema, substituteType(it->second, bindings),
+                        visiting);
+            });
+    } else if (const ChoiceInfo* choice =
+                   sema.lookupChoiceForType(type)) {
+        const auto bindings =
+            buildTypeBindings(choice->typeParams, type.params);
+        plain = true;
+        for (const std::string& variant : choice->variantOrder) {
+            const auto it = choice->variants.find(variant);
+            if (it == choice->variants.end()) {
+                plain = false;
+                break;
+            }
+            for (const ResolvedType& payload : it->second.payloadTypes) {
+                if (!isPlainCopyTypeInner(
+                        sema, substituteType(payload, bindings),
+                        visiting)) {
+                    plain = false;
+                    break;
+                }
+            }
+            if (!plain) {
+                break;
+            }
+        }
+    }
+    visiting.erase(key);
+    return plain;
+}
+
+} // namespace
+
+bool SemanticAnalyzer::isPlainCopyType(const ResolvedType& type) const {
+    std::unordered_set<std::string> visiting;
+    return isPlainCopyTypeInner(*this, type, visiting);
+}
+
+bool SemanticAnalyzer::canCopyOutPlain(
+    const ResolvedType& from, const ResolvedType& to) const {
+    if ((from.viewKind != "ref" && from.viewKind != "ref mut") ||
+        !from.viewScope.empty() || !to.viewKind.empty() ||
+        to.isView() || !to.scopeName.empty() ||
+        !to.viewScope.empty()) {
+        return false;
+    }
+    ResolvedType peeled = from;
+    peeled.viewKind.clear();
+    peeled.viewScope.clear();
+    peeled.scopeName.clear();
+    return sameType(peeled, to) && isPlainCopyType(to);
+}
+
+std::optional<ResolvedType> SemanticAnalyzer::refMutPointeeType(
+    const ResolvedType& target) const {
+    if (target.viewKind != "ref mut") {
+        return std::nullopt;
+    }
+    ResolvedType pointee = target;
+    pointee.viewKind.clear();
+    pointee.viewScope.clear();
+    if (!pointee.scopeName.empty() || pointee.name == "Str" ||
+        pointee.name == "Span") {
+        return std::nullopt;
+    }
+    if (const ShapeInfo* shape = lookupShapeForType(pointee);
+        shape && shape->isViewShape) {
+        return std::nullopt;
+    }
+    // A borrowed part (`Maybe[ref T]`, `Box[Str]`, a scoped
+    // view payload) keeps its own view kind/category in the
+    // parameter list, unlike the carrier adaptation stamped
+    // on the whole type.
+    if (pointee.name != "Fn" && pointee.name != "Id" &&
+        std::any_of(
+            pointee.params.begin(), pointee.params.end(),
+            [](const ResolvedType& param) {
+                return typeCarriesBorrow(param);
+            })) {
+        return std::nullopt;
+    }
+    if (!pointee.isUnknown() && !pointee.isOpaqueExternal()) {
+        pointee.category = isPlainCopyType(pointee)
+            ? TypeCategory::Plain
+            : TypeCategory::Owned;
+    }
+    return pointee;
+}
+
+bool SemanticAnalyzer::isRefMutWriteThrough(
+    const ResolvedType& target, const ResolvedType& value,
+    bool explicitMutableBorrow) const {
+    if (explicitMutableBorrow) {
+        return false;
+    }
+    const auto pointee = refMutPointeeType(target);
+    if (!pointee) {
+        return false;
+    }
+    return canAssignType(value, *pointee) ||
+        canCopyOutPlain(value, *pointee);
+}
+
+std::optional<ResolvedType> SemanticAnalyzer::declaredFieldType(
+    const ResolvedType& objectType, const std::string& field) const {
+    ResolvedType base = objectType;
+    base.viewKind.clear();
+    base.viewScope.clear();
+    if (base.name == "Tuple") {
+        const auto index = parseTupleProjectionIndex(field);
+        if (index.has_value() && *index < base.params.size()) {
+            return base.params[*index];
+        }
+        return std::nullopt;
+    }
+    const ShapeInfo* shape = lookupShapeForType(base);
+    if (!shape) {
+        return std::nullopt;
+    }
+    const auto it = shape->fields.find(field);
+    if (it == shape->fields.end()) {
+        return std::nullopt;
+    }
+    ResolvedType fieldType = substituteType(
+        it->second, buildTypeBindings(shape->typeParams, base.params));
+    if (shape->isViewShape) {
+        fieldType = bindFormalScopeName(
+            fieldType, shape->scopeParamName, base.scopeName);
+    }
+    return fieldType;
 }
 
 bool SemanticAnalyzer::canBorrowAsView(const ResolvedType& from, const ResolvedType& to) const {
@@ -1536,7 +1815,7 @@ bool SemanticAnalyzer::canPassArgumentType(Expr* expr, const ResolvedType& from,
         return false;
     }
 
-    if (canAssignType(from, to)) {
+    if (canAssignType(from, to) || canCopyOutPlain(from, to)) {
         return true;
     }
 
@@ -1676,7 +1955,12 @@ void SemanticAnalyzer::defineVariable(
     }
 
     if (!scopes.define(name, sym)) {
-        reportError(duplicateSpan, duplicateMessage, "CAT0105");
+        reportError(duplicateSpan,
+                    duplicateMessage +
+                        ". Hint: rename one of them; two bindings "
+                        "with the same name cannot share one scope, "
+                        "and the first binding stays in effect.",
+                    "CAT0105");
     }
 }
 

@@ -529,12 +529,28 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                             const std::string identity = binding_identity(
                                 k < item.bindingKeys.size() ? item.bindingKeys[k] : "",
                                 item.bindings[k]);
+                            // A borrowed payload binding is a
+                            // `ref payload` view of the owner's
+                            // slot: definition type carries the
+                            // borrow and the identity holds the
+                            // slot address, like a ref scan item.
+                            const bool borrowed =
+                                k < item.bindingBorrowed.size() &&
+                                item.bindingBorrowed[k];
+                            const std::string definition_type =
+                                borrowed &&
+                                        !is_direct_ref_type(
+                                            normalize_direct_type(
+                                                case_info->payload_types[k]))
+                                    ? "ref " + case_info->payload_types[k]
+                                    : case_info->payload_types[k];
                             add_binding_definition(
                                 identity,
                                 Definition{
-                                    Definition::Kind::Binding, case_info->payload_types[k],
+                                    Definition::Kind::Binding, definition_type,
                                     target->second, 0,
-                                    binding_is_address(program, case_info->payload_types[k])});
+                                    borrowed ||
+                                        binding_is_address(program, case_info->payload_types[k])});
                         }
                     }
                 }

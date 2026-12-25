@@ -1,0 +1,20 @@
+// A downgraded static Pool claim is still the one
+// exclusive handle: `claim()` returns a shared `ref`, but
+// the return equation names the claimed root, so a second
+// live claim conflicts at `check` (CAT0202) exactly as a
+// second live `pool.take()` does, instead of passing
+// `check` and panicking at runtime.
+static pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+
+fn claim() -> ref Pool[Int32, 4] {
+    var handle = pool.take()
+    return ref handle
+}
+
+fn main() -> Int32 {
+    val first = claim()
+    val second = claim()
+    println(first.len())
+    println(second.len())
+    return 0
+}

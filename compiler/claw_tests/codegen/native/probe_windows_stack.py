@@ -86,7 +86,10 @@ def one_variant(name: str, compiler: Path, runtime_ir: Path, source: Path, probe
     built = work / f"{name}-built.exe"
     command([str(compiler), "build", native_arg(source), native_arg(built)], records)
     generated = built.with_suffix(".ll")
-    assert_windows_llvm(generated.read_text(encoding="utf-8"), f"{name}/build")
+    assert not generated.exists(), f"{name}: build wrote a sibling .ll"
+    inspected = command([str(compiler), "llvm", native_arg(source)], records)
+    generated.write_text(inspected.stdout, encoding="utf-8")
+    assert_windows_llvm(generated.read_text(encoding="utf-8"), f"{name}/claw llvm")
     for opt in ("O0", "O2"):
         exe = work / f"{name}-{opt}.exe"
         command([clang, "-" + opt, native_arg(generated), native_arg(runtime_ir), "-o", native_arg(exe)], records)

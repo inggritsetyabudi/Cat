@@ -1,0 +1,13 @@
+// Dangerous pair: mutating the first branch's owner while
+// the transferred if-merge closure is still live.
+fn main() -> Int32 {
+    var a = vec[1, 2, 3]
+    var b = vec[10, 20, 30]
+    val sa = a.span()
+    val sb = b.span()
+    var f = if a.len() == 3 { move || sa[0] } else { move || sb[0] }
+    var g = f
+    a.push(4)
+    println(g())
+    return 0
+}

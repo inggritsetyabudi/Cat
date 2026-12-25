@@ -165,7 +165,13 @@ MirValue lowerExpr(
             if (element.isUnit || element.type == "Unit") {
                 continue;
             }
-            appendInst(context, blockIndex, MirStoreFieldInst{object, std::to_string(i), element});
+            MirStoreFieldInst storeField{object, std::to_string(i), element};
+            if (const ResolvedType* tupleType = sema.lookupExprType(expr);
+                tupleType && i < tupleType->params.size()) {
+                storeField.plainCopyOut =
+                    sema.isPlainCopyType(tupleType->params[i]);
+            }
+            appendInst(context, blockIndex, std::move(storeField));
         }
         return object;
     }
@@ -218,7 +224,13 @@ MirValue lowerExpr(
             if (element.terminates) {
                 return element;
             }
-            appendInst(context, blockIndex, MirStoreFieldInst{object, std::to_string(i), element});
+            MirStoreFieldInst storeField{object, std::to_string(i), element};
+            if (const ResolvedType* arrayType = sema.lookupExprType(expr);
+                arrayType && !arrayType->params.empty()) {
+                storeField.plainCopyOut =
+                    sema.isPlainCopyType(arrayType->params.front());
+            }
+            appendInst(context, blockIndex, std::move(storeField));
         }
         return object;
     }
@@ -290,10 +302,13 @@ MirValue lowerExpr(
             const std::string branchLabel = context.blockName("pick_irrefutable");
             const std::string joinLabel = needsJoin ? context.blockName("pick_join") : std::string{};
             if (branch.pattern && branch.pattern->kind == PickPatternKind::Wildcard &&
-                pickedType && sema.lookupChoiceForType(*pickedType) != nullptr &&
+                pickedType && !pickedType->isView() &&
+                sema.lookupChoiceForType(*pickedType) != nullptr &&
                 pickTypeContainsOwned(sema, *pickedType)) {
                 // The catch-all discards an owned scrutinee; ownership
-                // consumed it, so drop it here exactly once.
+                // consumed it, so drop it here exactly once. A
+                // borrowed scrutinee drops nothing: its owner
+                // still holds the payload.
                 appendDropForValue(context, blockIndex, value.text, *pickedType, value.bindingKey);
             }
             appendInst(context, blockIndex, MirGotoInst{branchLabel});
@@ -320,6 +335,7 @@ MirValue lowerExpr(
             [&](const PickBranch& branch) {
                 return pickPatternHasNested(branch.pattern.get()) ||
                     (branch.pattern && branch.pattern->kind == PickPatternKind::Wildcard &&
+                     !pickedType->isView() &&
                      pickTypeContainsOwned(sema, *pickedType));
             });
         if (needsDecisionTree) {
@@ -387,6 +403,8 @@ MirValue lowerExpr(
                 std::move(bindingKeys)};
             pickCase.bindingPlaceKinds =
                 flatPickCaseBindingKinds(sema, pickedType, branch);
+            pickCase.bindingBorrowed =
+                flatPickCaseBindingBorrowed(sema, pickedType, branch);
             cases.push_back(std::move(pickCase));
         }
         MirPickInst pickInst{value, cases};
@@ -889,7 +907,15 @@ MirValue lowerExpr(
             if (fieldValue.terminates) {
                 return fieldValue;
             }
-            appendInst(context, blockIndex, MirStoreFieldInst{object, field.name, fieldValue});
+            MirStoreFieldInst storeField{object, field.name, fieldValue};
+            if (const ResolvedType* shapeType = sema.lookupExprType(expr)) {
+                if (const auto declared =
+                        sema.declaredFieldType(*shapeType, field.name)) {
+                    storeField.plainCopyOut =
+                        sema.isPlainCopyType(*declared);
+                }
+            }
+            appendInst(context, blockIndex, std::move(storeField));
         }
         return object;
     }
@@ -914,6 +940,11 @@ MirValue lowerExpr(
                 std::move(payloads)};
             choice.borrowCarrierResult =
                 typeCarriesBorrow(ctorIt->second.resultType);
+            for (const ResolvedType& payloadType :
+                 ctorIt->second.payloadTypes) {
+                choice.payloadPlainCopyOut.push_back(
+                    sema.isPlainCopyType(payloadType));
+            }
             appendInst(context, blockIndex, std::move(choice));
             MirValue resultValue{result, exprType(sema, expr), false};
             stampBorrowPlaceKind(
@@ -1011,8 +1042,25 @@ MirValue lowerExpr(
                 // lower to its place address, not a loaded copy whose
                 // growth would be lost (and whose old buffer would be
                 // freed twice). Ident and ref-mut-view receivers already
-                // name the owner slot.
-                const bool vecGrowthReceiver = methodSignature->isBuiltin &&
+                // name the owner slot. Pool storage is inline in the
+                // owner value, so every Pool method on a projection
+                // (field, Array element, Span element) needs the same
+                // place address: alloc/reset/get_mut write the header
+                // and slots in place, and get/try_get return a borrow
+                // of the owner's slot, never of a detached copy. Arena
+                // needs no place: its handle copy names the same heap
+                // storage. Queue try_push stores like push, so it
+                // writes the header back too.
+                const bool poolReceiver = methodSignature->isBuiltin &&
+                    methodSignature->receiverType.name == "Pool" &&
+                    methodSignature->name != "take";
+                const bool poolMutating = poolReceiver &&
+                    (methodSignature->name == "alloc" ||
+                     methodSignature->name == "try_alloc" ||
+                     methodSignature->name == "get_mut" ||
+                     methodSignature->name == "try_get_mut" ||
+                     methodSignature->name == "reset");
+                const bool ownerPlaceReceiver = methodSignature->isBuiltin &&
                     ((methodSignature->receiverType.name == "Vec" &&
                       (methodSignature->name == "push" ||
                        methodSignature->name == "try_push" ||
@@ -1025,19 +1073,23 @@ MirValue lowerExpr(
                        methodSignature->name == "remove")) ||
                      (methodSignature->receiverType.name == "Queue" &&
                       (methodSignature->name == "push" ||
-                       methodSignature->name == "pop")));
+                       methodSignature->name == "try_push" ||
+                       methodSignature->name == "pop")) ||
+                     poolReceiver);
                 std::optional<MirValue> placeReceiver;
-                if (vecGrowthReceiver &&
+                if (ownerPlaceReceiver &&
                     (dynamic_cast<const MemberExpr*>(methodReceiverExpr) ||
                      dynamic_cast<const IndexExpr*>(methodReceiverExpr))) {
                     const std::string receiverType = exprType(sema, methodReceiverExpr);
+                    const bool mutablePlace = !poolReceiver || poolMutating;
                     const std::string viewType =
-                        receiverType.rfind("ref mut ", 0) == 0
+                        receiverType.rfind("ref ", 0) == 0
                             ? receiverType
-                            : "ref mut " + receiverType;
+                            : (mutablePlace ? "ref mut " : "ref ") +
+                                  receiverType;
                     placeReceiver = lowerBorrowPlace(
                         sema, methodReceiverExpr, viewType, context,
-                        blockIndex, true);
+                        blockIndex, mutablePlace);
                 }
                 receiverIsBorrowedPlace = placeReceiver.has_value();
                 const MirValue receiver = placeReceiver.has_value()

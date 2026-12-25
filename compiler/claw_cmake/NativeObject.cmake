@@ -30,13 +30,15 @@ cat_object_sdk_query(rtti --has-rtti)
 cat_object_sdk_query(flags --cppflags)
 # lto/dtlto/option are required by liblldELF (LTO/opt APIs); linker/ipo
 # are used directly by the release whole-program merge (llvm::Linker,
-# internalize, globaldce) and were already pulled in transitively.
+# internalize, globaldce) and irreader by the test-only whole-program
+# sanitizer IR path (llvm::parseIRFile); all were already pulled in
+# transitively.
 # all-targets
 # is deliberately NOT requested: Cat only emits x86_64, and the LLD
 # driver's InitializeAllTargets references to non-X86 initializers are
 # satisfied by compiler/claw_backend/linker/target_stubs.cpp instead of linking all
 # 97 non-X86 backend archives (+87 MB measured, 13 Dec 2026 probe).
-cat_object_sdk_query(archives --link-static --libfiles core asmparser passes codegen mc target x86codegen x86desc x86info x86asmparser lto dtlto option linker ipo)
+cat_object_sdk_query(archives --link-static --libfiles core asmparser passes codegen mc target x86codegen x86desc x86info x86asmparser lto dtlto option linker ipo irreader)
 cat_object_sdk_query(system_libs --link-static --system-libs)
 if(NOT host MATCHES "^x86_64.*linux.*gnu" OR NOT EXISTS "${headers}/llvm/Config/llvm-config.h")
     message(FATAL_ERROR "The LLVM SDK must provide native GNU/Linux x86_64 headers and archives")
@@ -141,9 +143,12 @@ message(STATUS "Cat product build: LLVM ${version}; ${host}; default backend llv
 
 # Test-only artifact generator (product build only): writes the
 # runtime IR text (emitRuntimeIrText) to argv[1] for test relink
-# plumbing (e.g. sanitizer relink of program IR with the IR runtime).
-# Not installed and not user surface; it builds beside claw so test
-# runners can find it next to the compiler binary.
+# plumbing, and with --whole-program-sanitizer <program.ll> <out.ll>
+# writes the merged program+runtime module after the exact release
+# whole-program transform, marked sanitize_address, for the target
+# sanitizer gates. Not installed and not user surface; it builds
+# beside claw so test runners can find it next to the compiler
+# binary.
 add_executable(claw-runtime-ir
     compiler/claw_native/src/claw_runtime_ir_main.cpp
     compiler/claw_backend/linker/target_stubs.cpp)
@@ -186,8 +191,10 @@ if(BUILD_TESTING)
     set_tests_properties(composition-default PROPERTIES
         ENVIRONMENT "${claw_ctest_env}" TIMEOUT 600)
     # v0.1-v0.3 matrix rows on the no-flag default + target sanitizer
-    # relink of default program IR with the IR runtime text that the
-    # native-object API test emits (fixture dependency, not ordering luck).
+    # relink of the combined whole-program module (program IR merged
+    # with the IR runtime through the release transform and marked
+    # sanitize_address by the claw-runtime-ir helper beside claw;
+    # relinking the separate IR files instruments no memory access).
     # The sanitizer relink parses LLVM 23 IR, so it needs a clang from
     # the same SDK generation with a working compiler-rt; the first
     # clang on PATH may be older (cannot parse the IR) or lack ASan.
@@ -199,12 +206,19 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/compiler/claw_tests/codegen/native/run_default_matrix_tests.py"
         --compiler "$<TARGET_FILE:claw>"
         --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-default-matrix-artifacts"
-        --runtime-ir "${CMAKE_CURRENT_BINARY_DIR}/native-object-api-artifacts/runtime-ir.ll"
         ${claw_sanitizer_clang_args})
-    set_tests_properties(native-object-api PROPERTIES
-        FIXTURES_SETUP claw-runtime-ir)
-    set_tests_properties(native-default-matrix PROPERTIES
-        FIXTURES_REQUIRED claw-runtime-ir TIMEOUT 600)
+    set_tests_properties(native-default-matrix PROPERTIES TIMEOUT 600)
+    # Whole-program sanitizer proof: combined-module IR properties
+    # (preserve list, globaldce, sanitize_address coverage),
+    # __asan_report_* symbols in the sanitized object, exact runs,
+    # deliberate heap-overflow/leak findings, the separate-module
+    # negative control, and the sealed no-IR-level-UBSan limit.
+    add_test(NAME native-whole-program-sanitizer COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/compiler/claw_tests/codegen/native/run_whole_program_sanitizer_tests.py"
+        --compiler "$<TARGET_FILE:claw>"
+        --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-whole-program-sanitizer-artifacts"
+        ${claw_sanitizer_clang_args})
+    set_tests_properties(native-whole-program-sanitizer PROPERTIES TIMEOUT 300)
     add_test(NAME native-direct-sweep COMMAND "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/compiler/claw_tests/codegen/native/run_direct_sweep.py"
         --compiler "$<TARGET_FILE:claw>"
@@ -241,6 +255,7 @@ if(BUILD_TESTING)
         set_tests_properties(native-object-api
             native-direct-integration native-direct-lld-integration
             public-examples-default native-default-matrix
+            native-whole-program-sanitizer
             native-direct-sweep
             native-alloc-fault native-overflow native-stack-guard PROPERTIES
             ENVIRONMENT "CLAW_SANITIZER_CLANG=${bindir}/clang")

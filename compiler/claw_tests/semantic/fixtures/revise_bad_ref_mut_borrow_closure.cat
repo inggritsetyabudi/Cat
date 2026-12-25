@@ -1,0 +1,19 @@
+// Writing a borrow-capture closure through a `ref mut`
+// binding stores it in the owner's slot, where it may
+// outlive the captured variables, exactly like a field
+// store. `move |...| ...` takes ownership instead.
+fn set_fn(a: ref mut fn(Int32) -> Int32) {
+    var base: Int32 = 40
+    a = |x| x + base
+}
+
+shape Holder {
+    f: fn(Int32) -> Int32
+}
+
+fn main() -> Int32 {
+    var holder = Holder { f: |x| x }
+    set_fn(ref mut holder.f)
+    println(holder.f(2))
+    return 0
+}

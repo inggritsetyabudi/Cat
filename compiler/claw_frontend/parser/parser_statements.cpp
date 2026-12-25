@@ -270,6 +270,13 @@ PickBranch Parser::parsePickBranch() {
             "pattern. Hint: write one branch per pattern, or use the '_' "
             "catch-all branch for the remaining values.");
     }
+    if (check(TokenKind::Equal) && checkAhead(1, TokenKind::Greater)) {
+        // `case => ...` is one root mistake; recovering here
+        // only cascades into the enclosing block's braces, so
+        // report the single tutored error and stop.
+        fatalError = true;
+        failAtCurrent("Expected '{' to start pick branch block");
+    }
 
     branch.body = parseBlock();
     return branch;

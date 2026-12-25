@@ -1,0 +1,7 @@
+// Same rule for a Set element of a Vec.
+fn main() -> Int32 {
+    var ss: Vec[Set[Int32]] = vec[set(1)]
+    println(ss[0].insert(2))
+    println(ss[0].len())
+    return 0
+}

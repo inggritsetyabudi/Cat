@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Integration checks for the default native backend (llvm-direct-lld).
+"""Integration checks for the only native backend (llvm-direct-lld).
 
-Candidate builds pass no --native-backend flag, so they exercise the
-product default exactly as users get it. Admitted fixtures must execute
+Candidate builds are plain `claw build` (no backend flag exists), so
+they exercise the only backend exactly as users get it. Admitted fixtures must execute
 identically to the pinned expected stdout in debug and
 release. A rejected fixture must fail with an admission diagnostic,
 leave prior artifacts byte-identical, and never fall back.
@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -99,6 +100,24 @@ ADMITTED = {
         FIXTURES / "revise_pick_nested_patterns.cat",
         "1\n100\n3\n4\n7\n7\n30\n6\n33\n44\n0\n42\n1\n2\n"
         "owned\nnone\nfailed\n1\n3\n8\n5\nscrutinee-once\n41\n66\n77\n55\n"),
+    # Pick over a borrowed choice binds an owned-containing
+    # payload as a read-only `ref payload` view of the owner's
+    # slot (25 Des 2026): hand-written Hash/Equal for a
+    # String-payload choice key with Set/Map/scan, copy+wildcard
+    # blocker shape, nested and pick-expression bindings,
+    # projection and returned-`ref` scrutinees, generic `ref T`,
+    # shape/Vec/Array/Fn/Pool/Anchor/zero-size payloads, deferred
+    # outer `ref String`, closure capturing the owner. Exact
+    # debug and release.
+    "pick-ref-owned-payload-native": (
+        FIXTURES / "revise_pick_ref_owned_payload_native.cat",
+        "true\nfalse\ntrue\ntrue\ntrue\n4\ntrue\n0\n"
+        "1\n2\n-1\n1\nalpha\nbeta\n7\nempty\n"
+        "alpha\n2\nalpha\nalpha\nalpha\n5\nnamed-wild\nalpha\n"
+        "alpha\nnum\n3\npayload\n9\ng\ndeep\ndeep\n"
+        "expr\nheld\n5\nreturned\nreturned\ntrue\n41\n3\n"
+        "pt\n2\nbb\nyy\nx\nyy\nnothing\n42\n"
+        "pooled\n1\nanchored\n7\nnothing\ndeferred\nafter\n7\n"),
     "tuple-owned-destructuring": (
         FIXTURES / "revise_tuple_owned_destructuring.cat",
         "factory\n11\n22\nafter-multi-wildcard\nfactory\n11\n22\n11\n22\n"
@@ -253,6 +272,14 @@ ADMITTED = {
         "7\n8\n42\nleft\nleft\n5\n20\n2\n15\n3\n30\n7\nright\n9\n"),
     "vec-span-return": (FIXTURES / "revise_vec_span_return.cat",
                         "1\n3\n3\n6\n"),
+    # Span[fn] and sibling fn-payload carriers (try_span,
+    # merge, helper return, field, alias, Arena.get, ref fn,
+    # ref Vec[fn], Map.get): read the view, mutate the owner
+    # only after its last use, exact debug and release.
+    "span-fn-borrow": (
+        FRONTEND / "revise_span_fn_borrow.cat",
+        "42\n2\n42\n11\n2\n2\n2\n2\n6\n7\n4\n5\n8\n2\n10\n0\n"
+        "41\n101\n42\n2\n42\n2\n42\n2\n42\n2\n"),
     "vec-push-pop": (FIXTURES / "revise_vec_push_pop.cat",
                      "0\ntrue\n10\ntrue\n1\n10\n55\n10\n9\n8\n99\nstored\n10\n100\n"
                      "7\nempty\n0\n8\n2\n250\n4\n4\n10000000005\n5\n3.75\n2.25\n"
@@ -809,6 +836,26 @@ ADMITTED = {
         "2\n101\n200\n300\n200\n201\n0\nstale\n"),
     "pool-field-param": (
         FRONTEND / "arena_final" / "revise_pool_field_param.cat", "7\n0\n"),
+    # Pool projection places (field/nested field/Array element/
+    # Span element) mutate the owner's inline storage, and
+    # Queue.try_push through a field stores into the owner.
+    "pool-projection-native": (
+        FIXTURES / "revise_pool_projection_native.cat",
+        "field\n1\n0\nagain\nqueued\n1\n7\n42\n0\n"
+        "array\nsecond\n0\n1\nspan\nspan2\n0\n1\n"
+        "42\n41\n43\n43\n0\ndeep\n1\n0\nspan\n1\n"),
+    # Borrowing method on a projection out of borrowed storage
+    # (arena/pool/anchor payload, temporary span) borrows from
+    # the named owner, not a temporary.
+    "chained-borrow-projection-native": (
+        FIXTURES / "revise_chained_borrow_projection_native.cat",
+        "2\n7\n8\n0\n3\n3\n4\n5\n2\n2\n"),
+    # Nested generic shape literals inherit the expected type
+    # from set/insert/map/vec/push/queue/alloc/return contexts.
+    "nested-generic-literal-native": (
+        FIXTURES / "revise_nested_generic_literal_native.cat",
+        "false\ntrue\n2\n1\n2\nseven\ninserted\n2\n"
+        "1\n2\n3\n4\n5\n9\n"),
     # Static Pool + take (Setya decision, 2026-12-21): fixed
     # address inline storage, one atomic exclusive claim, then
     # ordinary pool use; second static independent.
@@ -995,6 +1042,21 @@ ADMITTED = {
         FIXTURES / "revise_closure_field_native.cat",
         "5\n12\n3\n4\n22\n42\n42\n44\n42\n42\n300\n11\n12\n13\n"
         "15\n17\n18\n19\n20\n16\ncat\n9\n33\n"),
+    # Field setter through a borrowed owner plus plain
+    # copy-out: owned String/Vec/fn fields assigned through
+    # a ref mut parameter and a ref mut self method (old
+    # value dropped once, right-hand side moved in, generic
+    # Box[String] field, loop replacement, whole-value
+    # write-through a ref mut binding), swap of scalars
+    # and plain shapes through two ref mut parameters, and
+    # scalar/shape/Array copies read after the owner mutates.
+    # Exact debug and release.
+    "fieldcopy-native": (
+        FIXTURES / "revise_fieldcopy_native.cat",
+        "new\n3\n42\n7\n7\n4\n4\nrenamed\n5\n3\nloop\n4\nmoved\n"
+        "boxed\n2\n1\n7\n3\n5\n99\n3\n7\n3\n30\n1\n1\n99\n"
+        "ident\n5\n2\n5\n4\n2\n11\nlocal-new\n7\n"
+        "arena\n2\npool\n101\n"),
     # Closure owned/aggregate captures: `move` captures of
     # String/shape/Array/Vec/Anchor/Arena/closure values, field
     # storage and return of a move literal, mutated captures
@@ -1017,6 +1079,16 @@ ADMITTED = {
         FIXTURES / "revise_closure_borrow_owned_native.cat",
         "3\n3\n3\n3\n3\n4\nhi\nhi!\n2\nhi\n8\nowned\n3\n3\nbb\n"
         "3\n2\n6\n6\n5\n5\n4\n4\n11\n5\n6\n6\n10\n5\n5\n6\n6\n27\n"),
+    # If-merge closure transfer: borrow branches, a merge of
+    # existing closure bindings (else path), assignment into
+    # an existing slot, and move-environment branches, each
+    # transferred and used before both owners change. Exact
+    # debug and release; the Span carrier-capture form is
+    # check-only (staged native capture) in the frontend
+    # suite.
+    "closure-if-merge-transfer-native": (
+        FIXTURES / "revise_closure_if_merge_transfer_native.cat",
+        "4\n15\n2\n4\n3\n3\nleft\ndone\n"),
     # Closure collection/payload storage: an owned (non-capturing
     # or `move`) closure as a Vec/Array element, Span read,
     # Arena/Pool/Anchor/Maybe/Result/choice payload, nested and
@@ -1186,6 +1258,24 @@ ADMITTED = {
         FRONTEND / "revise_borrow_return_contract_subset_workspace"
         / "main.cat",
         "30\n23\n31\n32\n33\n"),
+    # Check/build parity residuals (25 Des 2026): one
+    # forwarded/imported static Pool claim, a temporary
+    # carrier by-value argument, and local closure assign /
+    # if-merge pairs, exact in both modes. The dead-branch
+    # param store is frontend-only: its unreachable-branch
+    # warning promotes to a release error by design.
+    "static-claim-legal": (
+        FRONTEND / "revise_static_claim_legal.cat",
+        "41\n1\n"),
+    "static-claim-imported": (
+        FRONTEND / "revise_static_claim_imported" / "main.cat",
+        "0\n"),
+    "borrow-carrier-temporary-argument": (
+        FRONTEND / "revise_borrow_carrier_temporary_argument.cat",
+        "5\nbeta\n41\n5\n41\n3\n4\n41\n"),
+    "closure-local-assign-merge-pairs": (
+        FRONTEND / "revise_closure_local_assign_merge_pairs.cat",
+        "5\n5\nalpha\n"),
     # Stamped provenance sources (25 Des 2026): operator
     # Str/Maybe[Span]/static/scan results, a merged operator
     # carrier, a by-value operator temporary, scoped field
@@ -1610,14 +1700,10 @@ def remove_outputs(output: Path) -> None:
         path.unlink(missing_ok=True)
 
 
-def build(runner: TestRun, claw: Path, backend: str | None, source: Path,
+def build(runner: TestRun, claw: Path, source: Path,
           output: Path, *, release: bool = False) -> subprocess.CompletedProcess[str]:
-    # backend=None builds with no flag: the product default (llvm-direct-lld).
-    # Fase 4: no explicit backend reference remains; backend=None
-    # (no flag) is the only spelling this suite builds with.
+    # There is one backend and no flag selects it.
     args: list[object] = [claw, "build"]
-    if backend is not None:
-        args.append(f"--native-backend={backend}")
     if release:
         args.append("--release")
     args.extend([source, output])
@@ -1645,21 +1731,32 @@ def main() -> int:
             for name, (source, expected) in ADMITTED.items():
                 candidate = artifacts / f"default-{mode}-{name}.exe"
                 remove_outputs(candidate)
-                result = build(runner, claw, None, source, candidate, release=release)
+                result = build(runner, claw, source, candidate, release=release)
                 assert result.returncode == 0, (
                     f"{mode}/{name} default backend failed: {result.stdout}{result.stderr}")
                 assert candidate.is_file(), f"{mode}/{name} missing default executable"
                 ll = candidate.with_suffix(".ll")
                 obj = object_path(candidate)
-                assert ll.is_file(), f"{mode}/{name} missing default LLVM IR artifact"
+                assert not ll.exists(), (
+                    f"{mode}/{name} build wrote a sibling .ll artifact")
                 assert obj.is_file(), f"{mode}/{name} missing default object artifact"
                 data = obj.read_bytes()
                 assert data[:6] == b"\x7fELF\x02\x01", f"{mode}/{name} object is not ELF64 LE"
                 assert int.from_bytes(data[16:18], "little") == 1, f"{mode}/{name} object not relocatable"
                 assert int.from_bytes(data[18:20], "little") == 62, f"{mode}/{name} object not x86_64"
-                text = ll.read_text(encoding="utf-8")
-                assert "target datalayout" in text, f"{mode}/{name} default IR has no DataLayout"
-                assert "define i32 @main" in text, f"{mode}/{name} default IR has no main wrapper"
+                # IR is on demand: `claw llvm [--release]` prints
+                # exactly the profile module the build lowered.
+                inspected = runner.run(
+                    [claw, "llvm"] + (["--release"] if release else [])
+                    + [source])
+                assert inspected.returncode == 0, (
+                    f"{mode}/{name} claw llvm failed: "
+                    f"{inspected.stdout}{inspected.stderr}")
+                text = inspected.stdout
+                assert "target datalayout" in text, f"{mode}/{name} IR has no DataLayout"
+                assert re.search(r"^define .*@main\(\)", text,
+                                 re.MULTILINE), \
+                    f"{mode}/{name} IR has no main wrapper"
                 candidate_run = execute(runner, candidate, f"{mode}/{name} default")
                 assert candidate_run == (0, expected, ""), (
                     f"{mode}/{name} default run mismatch: {candidate_run!r}")
@@ -1672,7 +1769,7 @@ def main() -> int:
                 candidate = artifacts / f"default-defect-{mode}-{name}.exe"
                 remove_outputs(candidate)
                 result = build(
-                    runner, claw, None, source, candidate, release=release)
+                    runner, claw, source, candidate, release=release)
                 assert result.returncode == 0, (
                     f"defect/{mode}/{name} default backend failed: "
                     f"{result.stdout}{result.stderr}")
@@ -1687,7 +1784,7 @@ def main() -> int:
         for name, (source, release, stdout, needle) in PANICS.items():
             candidate = artifacts / f"default-panic-{name}.exe"
             remove_outputs(candidate)
-            result = build(runner, claw, None, source, candidate,
+            result = build(runner, claw, source, candidate,
                            release=release)
             assert result.returncode == 0, (
                 f"panic/{name} default backend failed: {result.stdout}{result.stderr}")
@@ -1697,7 +1794,8 @@ def main() -> int:
                 f"panic/{name} default run mismatch: {candidate_run!r}")
 
         # Admission rejection: prior artifacts stay byte-identical (sentinels),
-        # which also proves no fallback rewrote .ll/object/executable.
+        # which also proves no fallback rewrote object/executable and
+        # no sibling .ll was written over the sentinel.
         for name, (source, needle) in REJECTED.items():
             rejected = artifacts / f"default-rejected-{name}.exe"
             remove_outputs(rejected)
@@ -1708,7 +1806,7 @@ def main() -> int:
             }
             for path, content in sentinels.items():
                 path.write_bytes(content)
-            result = build(runner, claw, None, source, rejected)
+            result = build(runner, claw, source, rejected)
             diagnostics = result.stdout + result.stderr
             assert result.returncode != 0, (
                 f"rejected fixture {name} unexpectedly succeeded via default backend")
@@ -1731,7 +1829,7 @@ def main() -> int:
             }
             for path, content in sentinels.items():
                 path.write_bytes(content)
-            result = build(runner, claw, None, source, rejected)
+            result = build(runner, claw, source, rejected)
             assert result.returncode != 0, (
                 f"parse-rejected fixture {name} unexpectedly succeeded")
             assert needle in result.stdout + result.stderr, (

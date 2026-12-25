@@ -368,6 +368,21 @@ void stampBorrowPlaceKind(MirValue& result, const ResolvedType* type) {
     }
 }
 
+bool plainCopyOutReturn(
+    const SemanticAnalyzer& sema,
+    const FunctionLoweringContext& context, const Expr* expr) {
+    const ResolvedType* type = expr ? sema.lookupExprType(expr) : nullptr;
+    if (!type) {
+        return false;
+    }
+    ResolvedType peeled = *type;
+    peeled.viewKind.clear();
+    peeled.viewScope.clear();
+    peeled.scopeName.clear();
+    return sema.isPlainCopyType(peeled) &&
+        peeled.describeQualified() == context.function.returnType;
+}
+
 bool hasBorrowedStorage(const ResolvedType& type) {
     if (type.isView() || !type.scopeName.empty() || !type.viewScope.empty() || type.name == "Span") {
         return true;
@@ -686,70 +701,54 @@ std::vector<MirPlaceKind> flatPickCaseBindingKinds(
          ++i) {
         const ResolvedType payloadType = substituteType(
             variantIt->second.payloadTypes[i], choiceBindings);
-        kinds[i] = mirPlaceKind(&payloadType);
+        // Under a borrowed scrutinee the binding is `ref payload`:
+        // its place kind is Ref, so MIR provenance inheritance
+        // guards the owner while the binding is live.
+        const ResolvedType bindingType = pickedType->isView()
+            ? sema.borrowedPickBindingType(payloadType)
+            : payloadType;
+        kinds[i] = mirPlaceKind(&bindingType);
     }
     return kinds;
 }
 
-
-namespace {
-
-bool pickTypeContainsOwnedImpl(
-    const SemanticAnalyzer& sema, const ResolvedType& type,
-    std::unordered_set<std::string>& visiting, int depth = 0) {
-    const ChoiceInfo* choiceInfo = sema.lookupChoiceForType(type);
-    const bool container = type.name == "Tuple" || choiceInfo != nullptr;
-    if (type.name == "Id" || type.name == "Span" ||
-        (type.isView() && !container)) {
-        // Plain handles and borrowed views, mirroring
-        // OwnershipChecker::pickTypeContainsOwned: Id stores no
-        // payload, and Span / ref T / Str own nothing even when
-        // the referent is owned, so Maybe[Id[T]] /
-        // Result[Id[T], E] / Maybe[Span[T]] and the Map.get
-        // result Maybe[ref Vec[T]] own nothing. Recursing into
-        // such a view's parameters would mistake the owner's
-        // data for the carrier's and stamp the pick as
-        // consuming the owner. A view of a choice/tuple is
-        // different: the pattern destructures inside the
-        // referent, so ref Result[String, E] still contains
-        // the owned payload it would move out. Picking a
-        // handle/view carrier does not consume the scrutinee;
-        // stamping it consumed made the scheduled scope drop
-        // read as drop-after-move (and reuse as
-        // use-after-move) in the MIR gate.
-        return false;
+std::vector<bool> flatPickCaseBindingBorrowed(
+    const SemanticAnalyzer& sema,
+    const ResolvedType* pickedType,
+    const PickBranch& branch) {
+    const auto [bindings, bindingKeys] = flatPickCaseBindings(branch);
+    std::vector<bool> borrowed(bindings.size(), false);
+    if (!pickedType || !pickedType->isView()) {
+        return borrowed;
     }
-    if (!container && type.isOwned()) {
-        return true;
+    const ChoiceInfo* choiceInfo = sema.lookupChoiceForType(*pickedType);
+    if (!choiceInfo) {
+        return borrowed;
     }
-    for (const auto& param : type.params) {
-        if (pickTypeContainsOwnedImpl(sema, param, visiting)) {
-            return true;
-        }
+    const auto variantIt = choiceInfo->variants.find(branch.tag);
+    if (variantIt == choiceInfo->variants.end()) {
+        return borrowed;
     }
-    // Growing generic recursion yields a new instantiation key per
-    // level; bound expansion depth (mirrors the ownership checker).
-    if (!choiceInfo || depth >= 128 ||
-        !visiting.insert(type.describeQualified()).second) {
-        return false;
+    const auto choiceBindings =
+        buildTypeBindings(choiceInfo->typeParams, pickedType->params);
+    for (size_t i = 0;
+         i < borrowed.size() && i < variantIt->second.payloadTypes.size();
+         ++i) {
+        const ResolvedType payloadType = substituteType(
+            variantIt->second.payloadTypes[i], choiceBindings);
+        borrowed[i] = sema.pickTypeContainsOwned(payloadType);
     }
-    const auto choiceBindings = buildTypeBindings(choiceInfo->typeParams, type.params);
-    for (const auto& [tag, variant] : choiceInfo->variants) {
-        for (const auto& payloadType : variant.payloadTypes) {
-            if (pickTypeContainsOwnedImpl(
-                    sema, substituteType(payloadType, choiceBindings), visiting, depth + 1)) {
-                return true;
-            }
-        }
-    }
-    return false;
+    return borrowed;
 }
 
-} // namespace
+
 
 bool pickTypeContainsOwned(const SemanticAnalyzer& sema, const ResolvedType& type) {
-    std::unordered_set<std::string> visiting;
-    return pickTypeContainsOwnedImpl(sema, type, visiting);
+    // One predicate, owned by sema (see
+    // SemanticAnalyzer::pickTypeContainsOwned): the binding type
+    // sema assigns, the drop ownership schedules, and this
+    // scrutinee-consumption stamp can never drift apart.
+    return sema.pickTypeContainsOwned(type);
 }
 
 bool pickConsumesScrutinee(
@@ -800,6 +799,11 @@ struct PickColumn {
     // owned by the pattern: a wildcard over one drops it. The initial
     // scrutinee column is not, its owner is handled outside.
     bool ownedByPattern = false;
+    // The column reads storage a borrowed scrutinee points into:
+    // its type is already the binding type (`ref payload` for an
+    // owned-containing payload), a wildcard over it drops
+    // nothing, and nested splits keep binding by borrow.
+    bool borrowed = false;
 };
 
 struct PendingBinding {
@@ -841,12 +845,14 @@ bool lowerPickDecisionTree(
     // data, or when a tuple pattern branch destructures it; a
     // wildcard over such a scrutinee must drop it exactly once. A
     // lone wildcard over an owned tuple does not consume it.
-    const bool scrutineeConsumed = pickTypeContainsOwned(sema, pickedType) &&
+    const bool scrutineeConsumed = !pickedType.isView() &&
+        pickTypeContainsOwned(sema, pickedType) &&
         (sema.lookupChoiceForType(pickedType) != nullptr ||
          std::any_of(branches.begin(), branches.end(), [](const PickBranch& branch) {
              return branch.tuplePattern != nullptr;
          }));
-    const std::vector<PickColumn> columns{PickColumn{value, pickedType, scrutineeConsumed}};
+    const std::vector<PickColumn> columns{PickColumn{
+        value, pickedType, scrutineeConsumed, pickedType.isView()}};
 
     const std::function<bool(std::vector<PickRow>, std::vector<PickColumn>, size_t)> compile =
         [&](std::vector<PickRow> currentRows, std::vector<PickColumn> currentColumns,
@@ -873,15 +879,17 @@ bool lowerPickDecisionTree(
             // Leaf: the first row matches everything that reaches here.
             const PickBranch& branch = branches[first.branchIndex];
             for (const auto& pending : first.pending) {
+                MirBindingInst bindingInst{
+                    false, pending.name, pending.type.describeQualified(),
+                    pending.type.name == "Unit"
+                        ? MirValue{"unit", "Unit", true}
+                        : pending.source,
+                    pending.bindingKey,
+                    mirPlaceKind(&pending.type)};
+                bindingInst.plainCopyOut =
+                    context.sema.isPlainCopyType(pending.type);
                 appendInst(
-                    context, currentBlock,
-                    MirBindingInst{
-                        false, pending.name, pending.type.describeQualified(),
-                        pending.type.name == "Unit"
-                            ? MirValue{"unit", "Unit", true}
-                            : pending.source,
-                        pending.bindingKey,
-                        mirPlaceKind(&pending.type)});
+                    context, currentBlock, std::move(bindingInst));
                 if (pending.type.isOwned() && !pending.type.isView()) {
                     appendInst(
                         context, currentBlock,
@@ -898,15 +906,17 @@ bool lowerPickDecisionTree(
                         // in the body defines the name.
                         continue;
                     }
+                    MirBindingInst bindingInst{
+                        false, pattern->name, column.type.describeQualified(),
+                        column.type.name == "Unit"
+                            ? MirValue{"unit", "Unit", true}
+                            : column.value,
+                        pattern->backendBindingKey,
+                        mirPlaceKind(&column.type)};
+                    bindingInst.plainCopyOut =
+                        context.sema.isPlainCopyType(column.type);
                     appendInst(
-                        context, currentBlock,
-                        MirBindingInst{
-                            false, pattern->name, column.type.describeQualified(),
-                            column.type.name == "Unit"
-                                ? MirValue{"unit", "Unit", true}
-                                : column.value,
-                            pattern->backendBindingKey,
-                            mirPlaceKind(&column.type)});
+                        context, currentBlock, std::move(bindingInst));
                     if (column.type.isOwned() && !column.type.isView()) {
                         appendInst(
                             context, currentBlock,
@@ -933,15 +943,26 @@ bool lowerPickDecisionTree(
         if (splitPattern->kind == PickPatternKind::Tuple) {
             std::vector<PickColumn> nextColumns;
             std::vector<PickColumn> fieldColumns;
+            const bool columnBorrowed = column.borrowed || column.type.isView();
             for (size_t i = 0; i < column.type.params.size(); ++i) {
                 const ResolvedType& fieldType = column.type.params[i];
+                const ResolvedType bindingType = columnBorrowed
+                    ? sema.borrowedPickBindingType(fieldType)
+                    : fieldType;
                 const std::string fieldName = context.tempName();
                 appendInst(
                     context, currentBlock,
                     MirFieldInst{
-                        fieldName, column.value, std::to_string(i), fieldType.describeQualified()});
+                        fieldName, column.value, std::to_string(i),
+                        bindingType.describeQualified()});
+                MirValue fieldValue{
+                    fieldName, bindingType.describeQualified(), false};
+                fieldValue.placeKind = mirPlaceKind(&bindingType);
                 fieldColumns.push_back(PickColumn{
-                    MirValue{fieldName, fieldType.describeQualified(), false}, fieldType, true});
+                    fieldValue, bindingType, !columnBorrowed,
+                    columnBorrowed &&
+                        (bindingType.isView() ||
+                         typeCarriesBorrow(bindingType))});
             }
             for (size_t i = 0; i < currentColumns.size(); ++i) {
                 if (i == splitColumn) {
@@ -1001,9 +1022,12 @@ bool lowerPickDecisionTree(
         struct CasePlan {
             std::string tag;
             std::vector<ResolvedType> payloadTypes;
+            std::vector<ResolvedType> bindingTypes;
+            std::vector<bool> bindingBorrowed;
             std::vector<std::string> payloadTemps;
             std::string label;
         };
+        const bool columnBorrowed = column.borrowed || column.type.isView();
         std::vector<CasePlan> plans;
         std::vector<MirPickCase> cases;
         for (const auto& tag : presentTags) {
@@ -1016,16 +1040,25 @@ bool lowerPickDecisionTree(
                     const auto choiceBindings =
                         buildTypeBindings(choiceInfo->typeParams, column.type.params);
                     for (const auto& payloadType : variantIt->second.payloadTypes) {
-                        plan.payloadTypes.push_back(substituteType(payloadType, choiceBindings));
+                        const ResolvedType substituted =
+                            substituteType(payloadType, choiceBindings);
+                        plan.payloadTypes.push_back(substituted);
+                        plan.bindingTypes.push_back(columnBorrowed
+                            ? sema.borrowedPickBindingType(substituted)
+                            : substituted);
+                        plan.bindingBorrowed.push_back(
+                            columnBorrowed &&
+                            sema.pickTypeContainsOwned(substituted));
                         plan.payloadTemps.push_back(context.tempName());
                     }
                 }
             }
             MirPickCase pickCase{plan.tag, plan.payloadTemps, plan.label, {}};
-            for (const ResolvedType& payloadType : plan.payloadTypes) {
+            for (const ResolvedType& bindingType : plan.bindingTypes) {
                 pickCase.bindingPlaceKinds.push_back(
-                    mirPlaceKind(&payloadType));
+                    mirPlaceKind(&bindingType));
             }
+            pickCase.bindingBorrowed = plan.bindingBorrowed;
             cases.push_back(std::move(pickCase));
             plans.push_back(std::move(plan));
         }
@@ -1036,6 +1069,7 @@ bool lowerPickDecisionTree(
         }
         MirPickInst split{column.value, cases};
         split.consumesScrutinee = column.ownedByPattern &&
+            !columnBorrowed &&
             sema.lookupChoiceForType(column.type) != nullptr &&
             pickTypeContainsOwned(sema, column.type);
         appendInst(context, currentBlock, std::move(split));
@@ -1047,11 +1081,19 @@ bool lowerPickDecisionTree(
                 if (i == splitColumn) {
                     if (plan) {
                         for (size_t p = 0; p < plan->payloadTypes.size(); ++p) {
+                            MirValue payloadValue{
+                                plan->payloadTemps[p],
+                                plan->bindingTypes[p].describeQualified(),
+                                false};
+                            payloadValue.placeKind =
+                                mirPlaceKind(&plan->bindingTypes[p]);
                             nextColumns.push_back(PickColumn{
-                                MirValue{
-                                    plan->payloadTemps[p], plan->payloadTypes[p].describeQualified(),
-                                    false},
-                                plan->payloadTypes[p], true});
+                                payloadValue, plan->bindingTypes[p],
+                                !columnBorrowed,
+                                columnBorrowed &&
+                                    (plan->bindingTypes[p].isView() ||
+                                     typeCarriesBorrow(
+                                         plan->bindingTypes[p]))});
                         }
                     }
                 } else {

@@ -1,0 +1,16 @@
+// Pick expression over a borrowed Maybe: the Some binding is a
+// read-only `ref String`, so the branch tail is that borrow and
+// the None tail is a borrow of the fallback owner. Mixing a
+// `ref String` tail with an owned `String` tail is a type
+// mismatch, never a silent copy.
+fn main() -> Int32 {
+    val maybe: Maybe[String] = Some("hi".to_string())
+    val fallback = "none".to_string()
+    val borrowed = ref maybe
+    val text = pick borrowed {
+        Some(value) { value }
+        None { ref fallback }
+    }
+    println(text.as_str())
+    return 0
+}

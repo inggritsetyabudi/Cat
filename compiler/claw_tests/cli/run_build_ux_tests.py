@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 """Black-box tests for the native build progress and diagnostic contract.
 
-Successful native builds use the product default (llvm-direct-lld,
-no flag; naming it explicitly is accepted too). It is the only
-backend: any other --native-backend value is an unknown build
-option and no artifact is produced. The frontend-only no-LLVM
-build rejects build/run honestly.
+There is one native backend (llvm-direct-lld) and no flag selects
+it: every value of the retired backend-selection flag is a generic
+unknown-option error on every verb, tutoring the one usage form.
+Help is colored on a TTY and exact plain text through a pipe or
+under NO_COLOR; builds write no sibling .ll (IR is `claw llvm`
+on demand, `--release` for the exact whole-program module); and
+implicit artifact paths refuse to clobber source/user files. The
+frontend-only no-LLVM build rejects build/run honestly.
 """
 from __future__ import annotations
 
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -113,7 +117,7 @@ def run_dead_code_error_order_tests(root: Path) -> None:
     release), then the CAT0008 release summary last.
     """
     type_error = ("error[CAT0101]: Initializer type mismatch for 'n': "
-                  "expected Int32, got ref Str.")
+                  "expected Int32, got Str.")
     dead_warning = "warning[CAT0301]: unused private function 'unused_helper'"
     dead_error = "error[CAT0301]: unused private function 'unused_helper'"
     release_summary = ("error[CAT0008]: warnings are treated as errors in a "
@@ -362,7 +366,7 @@ def run_semantic_warning_release_tests(root: Path) -> None:
     # comes first in every mode, then the warnings (promoted, with
     # CAT0008 last, in release).
     type_error = ("error[CAT0101]: Initializer type mismatch for 'n': "
-                  "expected Int32, got ref Str.")
+                  "expected Int32, got Str.")
     warn_type = root / "warn-type-error.cat"
     warn_type.write_text(
         "@deprecated\n"
@@ -530,12 +534,12 @@ def run_dead_code_and_run_tests(root: Path) -> None:
 
     # claw run, project folder: Running target/debug/<name> relative path.
     project = root / "my_project"
-    (project / "src").mkdir(parents=True)
+    project.mkdir(parents=True)
     (project / "claw.toml").write_text(
         '[project]\nname = "my_project"\nversion = "0.1.0"\n'
-        'edition = "2025"\nlicense = "MIT"\nentry = "src/main.cat"\n\n'
+        'edition = "2025"\nlicense = "MIT"\nentry = "main.cat"\n\n'
         '[dependencies]\n', encoding="utf-8")
-    (project / "src" / "main.cat").write_text(
+    (project / "main.cat").write_text(
         'fn main() -> Int32 { println("hello-project") return 0 }\n',
         encoding="utf-8")
     projected = run("run", project, cwd=project)
@@ -549,6 +553,185 @@ def run_dead_code_and_run_tests(root: Path) -> None:
         fail("claw run project must print Completed before Running", projected)
 
 
+def run_run_exec_and_validate_tests(root: Path) -> None:
+    """`claw validate` is `claw check` plus a required entry point,
+    MIR gate included; `claw run` execs the built program without
+    a shell and forwards its exit status exactly.
+
+    Validate used to return success after semantic/ownership
+    analysis without running the MIR gate check/build run, so the
+    Maybe[Str] temporary-borrow escape was CAT0202 in check/build
+    yet validate exited 0. Run used to interpolate the binary
+    path into a quoted std::system command, so a folder named
+    `evil"; touch PWNED; echo "` executed the touch, never ran
+    the program, and still exited 0; every nonzero program exit
+    also collapsed to 1.
+    """
+    ir_fixtures = HERE.parent / "ir" / "fixtures"
+    escape = ir_fixtures / "mir-temporary-borrow-maybe-escape.cat"
+    imported_escape = ir_fixtures / "mir-check-imported-escape" / "main.cat"
+    for path in (escape, imported_escape):
+        for mode in ("check", "validate"):
+            result = run(mode, path)
+            if result.returncode != 1 or result.stdout:
+                fail(f"{mode} must reject the Maybe[Str] temporary "
+                     f"escape ({path.name}) on stderr only", result)
+            if ("error[CAT0202]" not in result.stderr
+                    or "borrows a temporary value" not in result.stderr
+                    or "Workspace graph validated" in result.stderr):
+                fail(f"{mode} escape rejection must be the CAT0202 "
+                     "MIR diagnostic, with no success summary", result)
+    imported = run("validate", imported_escape)
+    if "lib.cat:17:5" not in imported.stderr:
+        fail("validate MIR finding in an imported module must point "
+             "at the defining file", imported)
+
+    # The named-owner pair is legal and validates, entry included.
+    named = ir_fixtures / "mir-temporary-borrow-maybe-named.cat"
+    legal = run("validate", named)
+    if legal.returncode != 0 or not legal.stdout.startswith(
+            "Workspace graph validated"):
+        fail("validate must pass the named-owner Maybe pair", legal)
+    if "entry module: mir-temporary-borrow-maybe-named" not in legal.stdout:
+        fail("validate success must name the entry module", legal)
+
+    # Entry is still required by validate alone: a library module
+    # passes check but not validate.
+    library = root / "validate-library.cat"
+    library.write_text(
+        "share fn answer() -> Int32 {\n    return 42\n}\n",
+        encoding="utf-8")
+    if run("check", library).returncode != 0:
+        fail("check must keep passing a library without main")
+    no_entry = run("validate", library)
+    if (no_entry.returncode != 1 or no_entry.stdout
+            or "Entry module must define `fn main()`"
+            not in no_entry.stderr):
+        fail("validate must still require an entry point", no_entry)
+
+    # Warnings keep check semantics in validate: dead code and a
+    # semantic warning warn and pass; with a MIR escape the error
+    # comes first and the warning after it, exactly as in check.
+    dead_warning = ("warning[CAT0301]: unused private function "
+                    "'unused_helper'")
+    dead_only = root / "validate-dead-only.cat"
+    dead_only.write_text(
+        "fn unused_helper() -> Int32 { return 41 }\n"
+        "fn main() -> Int32 {\n"
+        "    9\n"
+        "    println(\"alive\")\n"
+        "    return 0\n"
+        "}\n", encoding="utf-8")
+    warned = run("validate", dead_only)
+    if warned.returncode != 0 or not warned.stdout.startswith(
+            "Workspace graph validated"):
+        fail("validate with warnings alone must pass like check", warned)
+    assert_diagnostic_order(warned, (
+        "warning[CAT0106]: Non-final expression value is ignored",
+        dead_warning))
+    dead_escape = root / "validate-dead-escape.cat"
+    escape_source = escape.read_text(encoding="utf-8")
+    dead_escape.write_text(
+        "fn unused_helper() -> Int32 { return 41 }\n"
+        + escape_source[escape_source.index("shape Box"):],
+        encoding="utf-8")
+    rejected = run("validate", dead_escape)
+    if rejected.returncode != 1 or rejected.stdout:
+        fail("validate dead code + MIR escape must fail", rejected)
+    assert_diagnostic_order(rejected, (
+        "error[CAT0202]: 'part' borrows a temporary value that is "
+        "destroyed at the end of the statement.", dead_warning))
+
+    if WINDOWS_NATIVE:
+        # No native Windows backend exists yet, and the metacharacter
+        # folder names below are not legal Windows paths.
+        return
+
+    # Exact exit-status forwarding, stdout untouched, Running line
+    # still printed before the program runs.
+    for code in (2, 7, 42, 101, 255):
+        source = root / f"run-exit-{code}.cat"
+        source.write_text(
+            f'fn main() -> Int32 {{ println("exit-{code}") '
+            f"return {code} }}\n", encoding="utf-8")
+        result = run("run", source, cwd=root)
+        if result.returncode != code:
+            fail(f"claw run must forward exit status {code} exactly",
+                 result)
+        if result.stdout.replace("\r\n", "\n") != f"exit-{code}\n":
+            fail("claw run program stdout must stay clean", result)
+        if "     Running " not in result.stderr:
+            fail("claw run must keep the Running line", result)
+
+    # Shell metacharacters in the folder name are a literal path,
+    # never shell input: the program runs, nothing else does.
+    evil = root / 'evil"; touch PWNED; echo "'
+    evil.mkdir()
+    (evil / "main.cat").write_text(
+        'fn main() -> Int32 { println("ran-marker") return 7 }\n',
+        encoding="utf-8")
+    injected = run("run", evil / "main.cat", cwd=root)
+    if (root / "PWNED").exists():
+        fail("claw run executed shell syntax from the folder name",
+             injected)
+    if injected.returncode != 7 or injected.stdout != "ran-marker\n":
+        fail("claw run in a metacharacter folder must run the "
+             "program and forward its exit status", injected)
+    if "     Running " not in injected.stderr:
+        fail("claw run metacharacter path lost the Running line",
+             injected)
+
+    # An explicit output path is likewise one literal path.
+    plain = root / "run-explicit.cat"
+    plain.write_text(
+        'fn main() -> Int32 { println("explicit-marker") return 42 }\n',
+        encoding="utf-8")
+    explicit_out = root / 'out"; touch PWNED; echo "'
+    explicit = run("run", plain, explicit_out, cwd=root)
+    if (root / "PWNED").exists():
+        fail("claw run executed shell syntax from the output path",
+             explicit)
+    if explicit.returncode != 42 or explicit.stdout != "explicit-marker\n":
+        fail("claw run with a metacharacter output path must run "
+             "the program and forward its exit status", explicit)
+
+    subst = root / "sp ace $(touch PWNED2) `touch PWNED3` 'quoted'"
+    subst.mkdir()
+    (subst / "main.cat").write_text(
+        'fn main() -> Int32 { println("subst-marker") return 0 }\n',
+        encoding="utf-8")
+    substituted = run("run", subst / "main.cat", cwd=root)
+    if (root / "PWNED2").exists() or (root / "PWNED3").exists():
+        fail("claw run executed a substitution from the folder name",
+             substituted)
+    if substituted.returncode != 0 or substituted.stdout != "subst-marker\n":
+        fail("claw run in a space/quote/substitution folder must run "
+             "the program", substituted)
+
+    # A program killed by a signal (integer-overflow fatal aborts)
+    # kills claw by the same signal; its stdout before the defect
+    # and the fatal line on stderr both survive intact.
+    overflow = root / "run-overflow.cat"
+    overflow.write_text(
+        "fn main() -> Int32 {\n"
+        "    println(\"before-overflow\")\n"
+        "    var x: Int32 = 2147483647\n"
+        "    x = x + 1\n"
+        "    println(x)\n"
+        "    return 0\n"
+        "}\n", encoding="utf-8")
+    crashed = run("run", overflow, cwd=root)
+    if os.name == "posix" and crashed.returncode != -signal.SIGABRT:
+        fail("claw run must die by the program's signal (SIGABRT)",
+             crashed)
+    if crashed.stdout != "before-overflow\n":
+        fail("claw run lost program stdout before the defect", crashed)
+    if ("     Running " not in crashed.stderr
+            or "fatal: integer overflow" not in crashed.stderr):
+        fail("claw run must keep Running line and program stderr",
+             crashed)
+
+
 def is_frontend_only_variant() -> bool:
     version = run("--version")
     if version.returncode != 0:
@@ -557,27 +740,276 @@ def is_frontend_only_variant() -> bool:
 
 
 def assert_unknown_backend(result: subprocess.CompletedProcess[str],
-                           token: str) -> None:
-    """An unknown --native-backend value is the generic unknown-option
-    error: no special recognition, no artifact, no success summary."""
+                           token: str, verb: str = "build") -> None:
+    """The retired backend-selection flag is a generic unknown
+    option on every verb: no special recognition, no artifact, no
+    success summary, and the one usage form as tutor."""
     if result.returncode != 1 or result.stdout:
         fail("unknown backend selection must fail on stderr only", result)
     expect = f"error: unknown build option --native-backend={token}"
     if expect not in result.stderr:
         fail(f"unknown backend must print the generic error: {expect}",
              result)
+    form = ("claw run [--release] [input] [output]" if verb == "run"
+            else "claw build [--release] <input> [output]")
+    if f"use '{form}'" not in result.stderr:
+        fail(f"unknown backend must tutor '{form}'", result)
     if "Completed" in result.stderr or "Output " in result.stderr:
         fail("unknown backend rejection produced a success summary", result)
 
 
-def run_unknown_backend_tests(root: Path) -> None:
-    """Only llvm-direct-lld exists: every other --native-backend value
-    is an unknown build option (build, build --release, and run),
-    prior artifacts stay byte-identical, and the default plus the
-    explicitly named default build normally. On the frontend-only
-    build the default itself is rejected honestly, while an unknown
-    backend value still fails as an unknown option first."""
+COMMANDS = ("build", "run", "check", "validate", "init", "fmt", "clean",
+            "doc", "hir", "mir", "mir-check", "lir", "llvm", "help",
+            "version")
+
+
+def run_help_surface_tests(root: Path) -> None:
+    """One help surface, three spellings, stdout + exit 0, plain
+    exact text through a pipe; usage errors named on stderr."""
+    global_help = run("--help")
+    for argv in (("-h",), ("help",)):
+        alias = run(*argv)
+        if alias.returncode != 0 or alias.stderr \
+                or alias.stdout != global_help.stdout:
+            fail(f"claw {argv[0]} must print the global help on stdout",
+                 alias)
+    if global_help.returncode != 0 or global_help.stderr:
+        fail("claw --help must succeed on stdout only", global_help)
+    if "\x1b" in global_help.stdout:
+        fail("piped --help must contain no escape bytes", global_help)
+    if "--native-backend" in global_help.stdout:
+        fail("help still offers a backend-selection flag", global_help)
+    for needle in ("Claw, the C@ compiler", "Usage:", "Commands:",
+                   "claw build [--release] <input> [output]",
+                   "claw llvm [--release] <input>",
+                   "claw help [command]"):
+        if needle not in global_help.stdout:
+            fail(f"global help missing {needle!r}", global_help)
+    for command in COMMANDS:
+        via_flag = run(command, "--help")
+        via_short = run(command, "-h")
+        via_help = run("help", command)
+        for label, result in (("--help", via_flag), ("-h", via_short),
+                              ("help", via_help)):
+            if result.returncode != 0 or result.stderr or not result.stdout:
+                fail(f"claw {command} {label} must print help on stdout, "
+                     f"exit 0", result)
+            if "\x1b" in result.stdout:
+                fail(f"piped claw {command} help must be plain", result)
+        if not (via_flag.stdout == via_short.stdout == via_help.stdout):
+            fail(f"claw {command} help spellings disagree", via_flag)
+        if f"claw {command}" not in via_flag.stdout:
+            fail(f"claw {command} --help must name its usage", via_flag)
+    # Usage errors: named, stderr, exit 1, did-you-mean when close.
+    typo = run("chek", root / "hello.cat")
+    if typo.returncode != 1 or typo.stdout \
+            or "error: unknown command 'chek'" not in typo.stderr \
+            or "did you mean 'claw check'?" not in typo.stderr \
+            or "Usage:" not in typo.stderr:
+        fail("typo command must error with did-you-mean + usage", typo)
+    far = run("frobnicate")
+    if far.returncode != 1 or far.stdout \
+            or "error: unknown command 'frobnicate'" not in far.stderr \
+            or "did you mean" in far.stderr:
+        fail("far unknown command must error without a suggestion", far)
+    extra = run("--help", "hello.cat")
+    if extra.returncode != 1 or extra.stdout \
+            or "unexpected argument 'hello.cat' after '--help'" not in extra.stderr:
+        fail("--help with an extra argument must be a usage error", extra)
+    unknown_help = run("help", "chek")
+    if unknown_help.returncode != 1 or unknown_help.stdout \
+            or "did you mean 'claw check'?" not in unknown_help.stderr:
+        fail("claw help <typo> must suggest the near command", unknown_help)
+    for argv in (("check", "--bogus", "x.cat"), ("llvm", "--bogus", "x.cat"),
+                 ("doc", "--bogus"), ("fmt", "--bogus"), ("clean", "--bogus"),
+                 ("init", "--bogus"), ("check", "a.cat", "b.cat")):
+        result = run(*argv)
+        if result.returncode != 1 or result.stdout \
+                or "error:" not in result.stderr \
+                or "Usage:" not in result.stderr:
+            fail(f"claw {' '.join(argv)} must be a named usage error",
+                 result)
+
+
+def run_pty(args: list[str], env_extra: dict[str, str],
+            cwd: Path) -> tuple[int, bytes]:
+    """Run claw with stdout+stderr on one raw pty (POSIX only)."""
+    import pty as pty_module
+    import select
+    import tty as tty_module
+    master, slave = pty_module.openpty()
+    tty_module.setraw(slave)
+    env = dict(os.environ, TERM="xterm")
+    env.pop("NO_COLOR", None)
+    env.update(env_extra)
+    process = subprocess.Popen(
+        [str(CLAW), *args], stdin=subprocess.DEVNULL, stdout=slave,
+        stderr=slave, cwd=cwd, env=env, close_fds=True)
+    os.close(slave)
+    output = bytearray()
+    try:
+        while True:
+            ready, _, _ = select.select([master], [], [], 30)
+            if not ready:
+                process.kill()
+                raise AssertionError(f"pty run timed out: {args}")
+            try:
+                chunk = os.read(master, 8192)
+            except OSError:
+                break
+            if not chunk:
+                break
+            output.extend(chunk)
+    finally:
+        os.close(master)
+    return process.wait(), bytes(output)
+
+
+def strip_ansi(data: bytes) -> bytes:
+    return re.sub(rb"\x1b\[[0-9;]*m", b"", data)
+
+
+def run_pty_color_tests(root: Path, frontend_only: bool) -> None:
+    """TTY help/usage errors are colored in the Claw palette;
+    NO_COLOR is byte-exact plain; progress emits no ESC[K unless
+    the terminal is color-capable."""
+    if os.name == "nt" or sys.platform.startswith(("msys", "cygwin")):
+        return
+    pipe_help = run("--help").stdout.encode()
+    rc, colored = run_pty(["--help"], {}, root)
+    if rc != 0:
+        raise AssertionError(f"pty --help rc={rc}: {colored!r}")
+    for code in (b"\x1b[1;36m", b"\x1b[1;32m", b"\x1b[33m", b"\x1b[37m"):
+        if code not in colored:
+            raise AssertionError(
+                f"pty --help missing palette code {code!r}: {colored!r}")
+    if strip_ansi(colored) != pipe_help:
+        raise AssertionError(
+            "pty --help stripped of color must equal the pipe text")
+    rc, plain = run_pty(["--help"], {"NO_COLOR": "1"}, root)
+    if rc != 0 or b"\x1b" in plain or plain != pipe_help:
+        raise AssertionError(
+            f"NO_COLOR pty --help must be exact plain text: {plain!r}")
+    rc, command_help = run_pty(["build", "--help"], {}, root)
+    if rc != 0 or b"\x1b[1;36m" not in command_help \
+            or strip_ansi(command_help) != run("build", "--help").stdout.encode():
+        raise AssertionError(f"pty build --help wrong: {command_help!r}")
+    rc, usage_error = run_pty(["chek", "x.cat"], {}, root)
+    if rc != 1 or b"\x1b[1;31merror:\x1b[0m" not in usage_error \
+            or b"did you mean 'claw check'?" not in strip_ansi(usage_error):
+        raise AssertionError(f"pty usage error must be colored: {usage_error!r}")
+    rc, plain_error = run_pty(["chek", "x.cat"], {"NO_COLOR": "1"}, root)
+    if rc != 1 or b"\x1b" in plain_error:
+        raise AssertionError(f"NO_COLOR usage error must be plain: {plain_error!r}")
+    if frontend_only:
+        return
+    hello = root / "pty-hello.cat"
+    hello.write_text('fn main() -> Int32 { println("pty") return 0 }\n',
+                     encoding="utf-8")
+    rc, progress = run_pty(
+        ["build", str(hello), str(root / "pty-out")], {"NO_COLOR": "1"}, root)
+    if rc != 0 or b"\x1b" in progress or b"\r" in progress \
+            or b"Completed" not in progress:
+        raise AssertionError(
+            f"NO_COLOR pty build must emit no escapes at all: {progress!r}")
+    if (root / "pty-out.ll").exists():
+        raise AssertionError("pty build wrote a sibling .ll")
+    rc, progress = run_pty(
+        ["build", str(hello), str(root / "pty-out")], {}, root)
+    if rc != 0 or b"\x1b[K" not in progress or b"Completed" not in progress:
+        raise AssertionError(
+            f"color pty build must animate with ESC[K: {progress!r}")
+
+
+def run_artifact_guard_tests(root: Path) -> None:
+    """Implicit artifact paths never clobber source/user files;
+    explicit output is the user's instruction; rebuilds over prior
+    artifacts keep working."""
+    collide = root / "collide"
+    collide.mkdir()
+    hello = collide / "hello.cat"
+    hello.write_text('fn main() -> Int32 { println("guard") return 0 }\n',
+                     encoding="utf-8")
+    # Source named like the old sibling .ll: build succeeds and the
+    # source is byte-identical afterwards (no .ll is written).
+    foo_ll = collide / "foo.ll"
+    foo_ll.write_text('fn main() -> Int32 { println(7) return 0 }\n',
+                      encoding="utf-8")
+    built = run("build", foo_ll, collide / "foo")
+    assert_build(built, collide / "foo", "debug + unoptimized")
+    if "println(7)" not in foo_ll.read_text(encoding="utf-8"):
+        fail("build replaced the foo.ll source", built)
+    # Output naming the source itself is refused, source intact.
+    refused = run("build", hello, hello)
+    if refused.returncode != 1 or "same file as the input source" not in refused.stderr:
+        fail("output == source must be refused with a tutor", refused)
+    if "println(\"guard\")" not in hello.read_text(encoding="utf-8"):
+        fail("refused build modified the source", refused)
+    # User file at the implicit .cat.o path: refused, both intact.
+    # (A loaded source at that path hits the same guard's
+    # same-file-as-source refusal.)
+    bar = collide / "bar"
+    bar.write_bytes(b"prior-executable\n")
+    bar_obj = collide / "bar.cat.o"
+    bar_obj.write_bytes(b"user data\n")
+    refused = run("build", hello, bar)
+    if refused.returncode != 1 \
+            or "refusing to overwrite" not in refused.stderr \
+            or "not a prior Claw build artifact" not in refused.stderr:
+        fail("user file at .cat.o path must be refused with a tutor", refused)
+    if bar.read_bytes() != b"prior-executable\n" \
+            or bar_obj.read_bytes() != b"user data\n":
+        fail(".cat.o guard refusal modified a sentinel", refused)
+    # Symlinked artifact destinations are refused, link + target intact.
+    victim = collide / "victim.txt"
+    victim.write_bytes(b"victim\n")
+    link_obj = collide / "link.cat.o"
+    link_obj.symlink_to(victim)
+    refused = run("build", hello, collide / "link")
+    if refused.returncode != 1 or "is a symlink" not in refused.stderr:
+        fail("symlinked .cat.o must be refused", refused)
+    if not link_obj.is_symlink() or victim.read_bytes() != b"victim\n":
+        fail("symlink guard modified the link or its target", refused)
+    link_out = collide / "link-out"
+    link_out.symlink_to(victim)
+    refused = run("build", hello, link_out)
+    if refused.returncode != 1 or "is a symlink" not in refused.stderr:
+        fail("symlinked output must be refused", refused)
+    if not link_out.is_symlink() or victim.read_bytes() != b"victim\n":
+        fail("output symlink guard modified the link or its target", refused)
+    # Default (implicit) output over a user file is refused.
+    project = collide / "standalone"
+    (project / "build").mkdir(parents=True)
+    (project / "app.cat").write_text(
+        'fn main() -> Int32 { println("app") return 0 }\n', encoding="utf-8")
+    default_out = project / "build" / f"app{EXE_SUFFIX}"
+    default_out.write_bytes(b"user file, not an executable\n")
+    refused = run("build", project / "app.cat", cwd=project)
+    if refused.returncode != 1 \
+            or "not a prior Claw build artifact" not in refused.stderr:
+        fail("default output over a user file must be refused", refused)
+    if default_out.read_bytes() != b"user file, not an executable\n":
+        fail("default-output guard modified the user file", refused)
+    # Rebuild over prior artifacts (ELF executable + .cat.o) works,
+    # and still writes no .ll.
+    out = collide / "rebuild"
+    assert_build(run("build", hello, out), out, "debug + unoptimized")
+    assert_build(run("build", "--release", hello, out), out, "optimized")
+    assert_build(run("build", hello, out), out, "debug + unoptimized")
+    if (collide / "rebuild.ll").exists():
+        fail("rebuild wrote a sibling .ll")
+    if not Path(str(out) + ".cat.o").is_file():
+        fail("rebuild omitted the .cat.o object")
+
+
+def run_cli_surface_tests(root: Path) -> None:
+    """No backend flag on any verb; default build writes no .ll;
+    `claw llvm [--release]` is the on-demand IR surface. On the
+    frontend-only build the default itself is rejected honestly,
+    while the flag still fails as an unknown option first."""
     frontend_only = is_frontend_only_variant()
+    run_help_surface_tests(root)
+    run_pty_color_tests(root, frontend_only)
     hello = root / "unknown-backend-hello.cat"
     hello.write_text('fn main() -> Int32 { println("unknown-backend-hello") return 0 }\n',
                      encoding="utf-8")
@@ -590,25 +1022,41 @@ def run_unknown_backend_tests(root: Path) -> None:
     }
     for path, content in sentinels.items():
         path.write_bytes(content)
-    unknown = run("build", "--native-backend=clang", hello, unknown_output)
-    assert_unknown_backend(unknown, "clang")
-    for path, content in sentinels.items():
-        if path.read_bytes() != content:
-            fail(f"unknown backend rejection overwrote prior artifact: {path}",
-                 unknown)
-
-    release = run("build", "--native-backend=clang", "--release", hello,
-                  root / "unknown-backend-release.exe")
-    assert_unknown_backend(release, "clang")
+    # Every value -- including the one backend's own name, empty,
+    # and the space-separated form -- on build, build --release,
+    # run, check, and llvm.
+    for token in ("llvm-direct-lld", "clang", "llvm-direct",
+                  "llvm-object", "bogus", ""):
+        unknown = run("build", f"--native-backend={token}", hello,
+                      unknown_output)
+        assert_unknown_backend(unknown, token)
+        for path, content in sentinels.items():
+            if path.read_bytes() != content:
+                fail(f"unknown backend rejection overwrote prior artifact: {path}",
+                     unknown)
+    release = run("build", "--native-backend=llvm-direct-lld", "--release",
+                  hello, root / "unknown-backend-release.exe")
+    assert_unknown_backend(release, "llvm-direct-lld")
     if (root / "unknown-backend-release.exe").exists():
         fail("unknown backend release rejection created an executable",
              release)
+    ran = run("run", "--native-backend=llvm-direct-lld", hello, cwd=root)
+    assert_unknown_backend(ran, "llvm-direct-lld", verb="run")
+    spaced = run("build", "--native-backend", "llvm-direct-lld", hello,
+                 root / "spaced.exe")
+    if spaced.returncode != 1 \
+            or "error: unknown build option --native-backend" not in spaced.stderr:
+        fail("space-separated backend flag must be unknown", spaced)
+    for verb in ("check", "llvm"):
+        result = run(verb, "--native-backend=llvm-direct-lld", hello)
+        if result.returncode != 1 or result.stdout \
+                or "unknown option --native-backend=llvm-direct-lld" not in result.stderr:
+            fail(f"claw {verb} must reject the backend flag generically",
+                 result)
 
-    ran = run("run", "--native-backend=clang", hello, cwd=root)
-    assert_unknown_backend(ran, "clang")
-
-    # Default build (no flag). Product builds and runs;
-    # frontend-only rejects build/run by name instead.
+    # Default build (no flag). Product builds and runs, writing the
+    # executable + .cat.o and no .ll; frontend-only rejects
+    # build/run by name instead.
     default_output = root / "unknown-backend-default.exe"
     default = run("build", hello, default_output)
     if frontend_only:
@@ -617,34 +1065,16 @@ def run_unknown_backend_tests(root: Path) -> None:
                  default)
     else:
         assert_build(default, default_output, "debug + unoptimized")
+        if default_output.with_suffix(".ll").exists():
+            fail("default build wrote a sibling .ll", default)
+        if not Path(str(default_output) + ".cat.o").is_file():
+            fail("default build omitted the .cat.o object", default)
         executed = subprocess.run([native_arg(default_output)],
                                   executable=str(default_output),
                                   capture_output=True, text=True, timeout=30)
         if executed.returncode != 0 or executed.stdout.replace("\r\n", "\n") != "unknown-backend-hello\n":
             fail("default build behavior changed", executed)
-        # Explicitly naming the one backend is accepted too.
-        explicit_output = root / "explicit-default.exe"
-        explicit = run("build", "--native-backend=llvm-direct-lld", hello,
-                       explicit_output)
-        assert_build(explicit, explicit_output, "debug + unoptimized")
-
-    # The backend flag may be given only once: a wrapper appending
-    # its own must not silently change the toolchain asked for.
-    duplicate = run("build", "--native-backend=llvm-direct-lld",
-                    "--native-backend=llvm-direct-lld", hello,
-                    root / "dup.exe")
-    if (duplicate.returncode == 0
-            or "was given more than once" not in duplicate.stderr):
-        fail("duplicate backend flag must fail", duplicate)
-
-    # Any other backend value is the same generic unknown option.
-    for token in ("llvm-direct", "llvm-object", "bogus"):
-        rejected = run("build", f"--native-backend={token}", hello,
-                       root / f"unknown-{token}.exe")
-        assert_unknown_backend(rejected, token)
-        if (root / f"unknown-{token}.exe").exists():
-            fail(f"unknown {token} rejection created an executable",
-                 rejected)
+        run_artifact_guard_tests(root)
     # An unknown command is the generic unknown-command error plus
     # usage; `claw llvm` below is the one IR-printing name.
     alias = run("emit-llvm", hello)
@@ -653,22 +1083,49 @@ def run_unknown_backend_tests(root: Path) -> None:
             or "Usage:" not in alias.stderr):
         fail("unknown command must print the generic error and usage",
              alias)
-    # claw llvm: product prints direct-builder IR; frontend-only
-    # rejects honestly (inspection needs the builder).
+    # claw llvm: product prints direct-builder IR; --release prints
+    # the exact whole-program module; frontend-only rejects both.
     inspected = run("llvm", hello)
+    inspected_release = run("llvm", "--release", hello)
     if frontend_only:
-        if (inspected.returncode != 1 or inspected.stdout
-                or "'claw llvm' is unavailable" not in inspected.stderr
-                or "frontend-only" not in inspected.stderr):
-            fail("frontend-only claw llvm must be rejected honestly",
-                 inspected)
+        for result in (inspected, inspected_release):
+            if (result.returncode != 1 or result.stdout
+                    or "'claw llvm' is unavailable" not in result.stderr
+                    or "frontend-only" not in result.stderr):
+                fail("frontend-only claw llvm must be rejected honestly",
+                     result)
     else:
         if (inspected.returncode != 0
                 or "define i32 @main" not in inspected.stdout
                 or "target datalayout" not in inspected.stdout):
             fail("claw llvm must print direct-builder IR", inspected)
+        # Debug IR declares the runtime; release IR is the merged
+        # whole program: runtime definitions internalized in, no
+        # claw.runtime declarations left to link against.
+        if "declare" not in inspected.stdout \
+                or "@claw.runtime." not in inspected.stdout:
+            fail("debug claw llvm must declare the runtime it links",
+                 inspected)
+        if (inspected_release.returncode != 0
+                or not re.search(r"^define .*@main\(\)",
+                                 inspected_release.stdout, re.MULTILINE)
+                or "target datalayout" not in inspected_release.stdout):
+            fail("claw llvm --release must print whole-program IR",
+                 inspected_release)
+        if re.search(r"^declare .*@claw\.runtime\.", inspected_release.stdout,
+                     re.MULTILINE):
+            fail("release IR must not declare claw.runtime symbols; "
+                 "the runtime is merged in", inspected_release)
+        if not re.search(r"^define .*@claw\.runtime\.stack_guard\.install\(\)",
+                         inspected_release.stdout, re.MULTILINE):
+            fail("release IR must define the merged runtime, not "
+                 "declare it", inspected_release)
+        if inspected_release.stdout == inspected.stdout:
+            fail("release IR must differ from debug program IR",
+                 inspected_release)
         # Library inspection: no fn main prints the admitted
-        # functions with no native entry wrapper.
+        # functions with no native entry wrapper; --release follows
+        # release-build admission and requires the entry point.
         library = root / "library.cat"
         library.write_text(
             "share fn answer() -> Int32 {\n    return 42\n}\n",
@@ -678,6 +1135,11 @@ def run_unknown_backend_tests(root: Path) -> None:
                 or "library::answer" not in inspected_library.stdout
                 or "define i32 @main" in inspected_library.stdout):
             fail("claw llvm library inspection wrong", inspected_library)
+        library_release = run("llvm", "--release", library)
+        if library_release.returncode == 0 or library_release.stdout:
+            fail("claw llvm --release on a library must follow "
+                 "release-build admission (entry required)",
+                 library_release)
 
 
 def main() -> int:
@@ -685,7 +1147,7 @@ def main() -> int:
     workspace = FIXTURES / "revise_nested_scoped_workspace"
     with tempfile.TemporaryDirectory(prefix="claw-build-ux-") as directory:
         root = Path(directory)
-        run_unknown_backend_tests(root)
+        run_cli_surface_tests(root)
         default_output = root / "default.exe"
         default = run("build", single, default_output)
         assert_build(default, default_output, "debug + unoptimized")
@@ -778,6 +1240,7 @@ def main() -> int:
         run_dead_code_and_run_tests(root)
         run_dead_code_error_order_tests(root)
         run_semantic_warning_release_tests(root)
+        run_run_exec_and_validate_tests(root)
 
     print("[build-ux/pass] native build UX contract")
     return 0

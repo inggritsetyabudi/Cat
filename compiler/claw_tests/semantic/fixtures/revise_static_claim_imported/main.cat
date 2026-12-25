@@ -1,0 +1,11 @@
+// One imported static Pool claim through a local
+// forwarding wrapper stays legal and exact.
+import src.lib.{ claim }
+
+fn wrap() -> ref Pool[Int32, 4] { return claim() }
+
+fn main() -> Int32 {
+    val claimed = wrap()
+    println(claimed.len())
+    return 0
+}

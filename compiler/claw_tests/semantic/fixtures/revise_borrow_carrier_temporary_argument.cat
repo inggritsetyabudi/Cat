@@ -1,0 +1,43 @@
+// A direct temporary carrier as a by-value argument is
+// legal: the carrier's view is guarded for the call and
+// released after it, whether the owner is a local, a
+// temporary owner inside the carrier, or the carrier
+// arrives through a generic identity. The dangerous pair
+// is a `ref mut` argument aliasing the carrier's owner
+// in the same call (CAT0202, pinned with the carrier
+// merge may-set fixtures).
+fn len_of(m: Maybe[Str]) -> USize {
+    pick m {
+        Some(s) { return s.len() }
+        None { return 0 }
+    }
+}
+
+fn first(s: Span[Int32]) -> Int32 { return s[0] }
+
+fn read_maybe(m: Maybe[Span[Int32]]) -> Int32 {
+    pick m {
+        Some(s) { return s[0] }
+        None { return 9 }
+    }
+}
+
+fn identity[T](value: T) -> T { return value }
+
+fn make_values() -> Vec[Int32] { return vec[41, 2] }
+
+fn main() -> Int32 {
+    var text = "alpha".to_string()
+    println(len_of(Some(text.as_str())))
+    text = "beta".to_string()
+    println(text.as_str())
+    println(first(vec[41, 2].span()))
+    println(len_of(Some("alpha".to_string().as_str())))
+    var values = vec[41, 2]
+    println(read_maybe(Some(values.span())))
+    values.push(3)
+    println(values.len())
+    println(len_of(identity(Some(text.as_str()))))
+    println(read_maybe(Some(make_values().span())))
+    return 0
+}

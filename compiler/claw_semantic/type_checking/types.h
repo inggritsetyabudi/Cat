@@ -96,6 +96,16 @@ struct ResolvedType {
     // same-spelled types teaches instead of reading "expected Point,
     // got Point".
     std::string describeWithOrigin() const;
+    // User-facing diagnostic spelling (integrasi28): like
+    // describe()/describeWithOrigin(), but the redundant `ref`
+    // prefix on the already-borrowed view types `Str`/`Span`
+    // is dropped -- a literal's type reads `Str`, and the type
+    // the user spelled `Map[Str, Int32]` reads back as written,
+    // not as the internal `Map[ref Str, Int32]`. describe()
+    // itself keeps the `ref` spelling: it is the MIR/LIR type
+    // protocol string the backends match on.
+    std::string describeDiagnostic() const;
+    std::string describeDiagnosticWithOrigin() const;
 };
 
 struct ShapeInfo {
@@ -195,6 +205,20 @@ struct BoundInfo {
 struct ViewSourceExpr {
     bool unknown = false;
     std::set<size_t> params;
+    // Static Pool roots (`module::name`) this value may
+    // exclusively claim through `take()`, directly or
+    // through a forwarding call whose equation carries the
+    // claim. A claim is not a parameter source: the static
+    // lives for the whole program, so the collapsed may-set
+    // stays empty, but the claim is exclusive -- a second
+    // live claim of the same root conflicts exactly as a
+    // second live `take()` handle does, even when the
+    // returned view is downgraded to a shared `ref`. Without
+    // naming the root, a `share fn claim() -> ref Pool`
+    // returning a downgraded take handle looked like a
+    // proven static return borrowing no owner, and two live
+    // claims passed `check` to panic at runtime.
+    std::set<std::string> staticClaims;
     struct CallTerm {
         std::string calleeIdentity;
         // One input expression per callee parameter index
@@ -244,6 +268,16 @@ struct ViewReturnEquationInfo {
     // the fallback when its equation cannot be evaluated
     // to a proven subset at some instantiation.
     std::vector<size_t> fallbackSources;
+};
+
+// One evaluated return equation: the parameter may-set
+// plus the static Pool roots the value may exclusively
+// claim (ViewSourceExpr::staticClaims, propagated through
+// forwarding and resolved contract dispatch).
+struct ViewSourceEvaluation {
+    std::set<size_t> sources;
+    std::set<std::string> staticClaims;
+    bool operator==(const ViewSourceEvaluation&) const = default;
 };
 
 // Union of two source expressions (branch merge, several
@@ -314,6 +348,13 @@ struct FunctionSignature {
     // it per instantiation and binds exactly the subset
     // the resolved implementations return.
     std::optional<ViewSourceExpr> viewReturnSourceExpr;
+    // Evaluated static Pool claims of the return equation
+    // (see ViewSourceExpr::staticClaims): the roots a caller
+    // must guard exclusively while the returned view lives.
+    // Set wherever the may-set is proven or specialized, so
+    // a contract-bound dispatch stamps the resolved
+    // implementation's claims on the per-call copy.
+    std::set<std::string> viewReturnStaticClaims;
     // Equations of sibling declarations this signature's
     // equation references by identity, for the ones an
     // importer cannot resolve by name (private siblings of

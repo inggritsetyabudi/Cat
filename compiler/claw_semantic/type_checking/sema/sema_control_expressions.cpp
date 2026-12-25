@@ -28,7 +28,7 @@ ResolvedType SemanticAnalyzer::analyzeIfExpr(IfExpr* ifExpr, const ResolvedType*
     if (conditionType.isOpaqueExternal()) {
         reportError(ifExpr->condition.get(), opaqueExternalValueUseMessage(conditionType, "'if' condition"), "CAT0115");
     } else if (!isConditionLike(conditionType)) {
-        reportError(ifExpr->condition.get(), "'if' condition must be Bool, got " + conditionType.describe() + ". Hint: write a comparison such as `x > 0`, or use a Bool value directly; Cat does not treat numbers or text as conditions.", "CAT0101");
+        reportError(ifExpr->condition.get(), "'if' condition must be Bool, got " + conditionType.describeDiagnostic() + ". Hint: write a comparison such as `x > 0`, or use a Bool value directly; Cat does not treat numbers or text as conditions.", "CAT0101");
     }
 
     if (!ifExpr->elseBlock && valueRequired) {

@@ -1,0 +1,53 @@
+// If-merge closure transfer, exact debug and release: the
+// merged closure may borrow either branch owner, the guard
+// travels through the transferred binding, and both owners
+// may change after the merged closure's last use. The
+// carrier-capture (Span) form of the same merge is
+// check-only today (staged native capture) and lives in
+// the frontend fixture
+// revise_borrow_closure_env_if_merge_carrier_transfer.cat.
+fn main() -> Int32 {
+    // Borrow-capture branches, transferred to a new binding.
+    var a = "left".to_string()
+    var b = "right!".to_string()
+    var f = if a.len() == 4 { || a.len() } else { || b.len() }
+    var g = f
+    println(g())
+    a = "changed".to_string()
+    b = "changed!".to_string()
+    println(a.len() + b.len())
+
+    // Merge of existing borrow-capture closure bindings,
+    // taking the else branch.
+    var c = "x".to_string()
+    var d = "yy".to_string()
+    var h = || c.len()
+    var i = || d.len()
+    var j = if c.len() == 2 { h } else { i }
+    println(j())
+    c = "zzz".to_string()
+    d = "w".to_string()
+    println(c.len() + d.len())
+
+    // Assign the merge into an existing binding.
+    var e = "abc".to_string()
+    var k = "defg".to_string()
+    var m: fn() -> USize = || 0 as USize
+    m = if e.len() == 3 { || e.len() } else { || k.len() }
+    println(m())
+    e = "h".to_string()
+    k = "ij".to_string()
+    println(e.len() + k.len())
+
+    // Move-environment branches, transferred; the result
+    // roots at the transferred slot until it is rebound.
+    var p = "left".to_string()
+    var q = "right".to_string()
+    var r = if p.len() == 4 { move || p.as_str() } else { move || q.as_str() }
+    var s = r
+    val part = s()
+    println(part)
+    s = || "done"
+    println(s())
+    return 0
+}

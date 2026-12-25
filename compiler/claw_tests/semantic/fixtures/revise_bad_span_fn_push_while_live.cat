@@ -1,0 +1,11 @@
+// A live Span[fn] borrows its Vec owner exactly like a
+// Span[Int32]: pushing may reallocate the element buffer
+// under the span, so it is rejected while the span is live
+// even when every element closure is non-capturing.
+fn main() -> Int32 {
+    var fs: Vec[fn(Int32) -> Int32] = vec[|x: Int32| x + 1]
+    val view: Span[fn(Int32) -> Int32] = fs.span()
+    fs.push(|x: Int32| x + 2)
+    println(view[0](41))
+    return 0
+}

@@ -42,16 +42,15 @@ size_t ProjectLoader::loadUnitRecursive(const std::filesystem::path& sourcePath)
 }
 
 std::filesystem::path ProjectLoader::resolveWorkspaceEntryPath(const std::filesystem::path& workspaceRoot) const {
-    auto candidate = normalizePath(workspaceRoot / "main.cat");
-    if (!std::filesystem::exists(candidate)) {
-        const auto srcCandidate = normalizePath(workspaceRoot / "src" / "main.cat");
-        if (std::filesystem::exists(srcCandidate)) candidate = srcCandidate;
-    }
+    // The one fn main of a project lives in root main.cat
+    // (entry = "main.cat" in claw.toml); there is no src/main.cat
+    // fallback layout.
+    const auto candidate = normalizePath(workspaceRoot / "main.cat");
     if (!std::filesystem::exists(candidate) || !std::filesystem::is_regular_file(candidate)) {
         throwDiagnostic(
             workspaceRoot,
             "workspace",
-            "Workspace must contain main.cat or src/main.cat as the entry source file. Hint: run `claw init` or add src/main.cat.");
+            "Workspace must contain main.cat in the project root as the entry source file; fn main lives only in root main.cat. Hint: run `claw init` in an empty folder, or move src/main.cat to main.cat in the root and set entry = \"main.cat\" in claw.toml.");
     }
     return candidate;
 }

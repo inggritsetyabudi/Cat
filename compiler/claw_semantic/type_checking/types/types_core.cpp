@@ -148,8 +148,11 @@ bool ResolvedType::isView() const {
 
 namespace {
 
-// mode: 0 = surface spelling, 1 = module-qualified IR spelling,
-// 2 = diagnostic spelling with defining module.
+// mode: 0 = surface/IR spelling, 1 = module-qualified IR
+// spelling, 2 = spelling with defining module, 3 = diagnostic
+// spelling, 4 = diagnostic spelling with defining module.
+// Diagnostic modes drop the redundant `ref` on `Str`/`Span`
+// (already borrowed views; see describeDiagnostic).
 std::string identityModule(const ResolvedType& type) {
     const std::size_t sep = type.nominalIdentity.rfind("::");
     return sep == std::string::npos ? std::string{} : type.nominalIdentity.substr(0, sep);
@@ -158,7 +161,12 @@ std::string identityModule(const ResolvedType& type) {
 std::string describeImpl(
     const ResolvedType& type, int mode, const std::string& parentModule = {}) {
     std::ostringstream out;
-    if (!type.viewKind.empty()) {
+    const bool diagnostic = mode >= 3;
+    const bool redundantViewPrefix = diagnostic &&
+        type.viewKind == "ref" && type.viewScope.empty() &&
+        type.scopeName.empty() &&
+        (type.name == "Str" || type.name == "Span");
+    if (!type.viewKind.empty() && !redundantViewPrefix) {
         out << surfaceViewPrefix(type.viewKind);
         if (!type.viewScope.empty()) {
             out << "[" << type.viewScope << "]";
@@ -192,7 +200,7 @@ std::string describeImpl(
         // never the internal Fn[A, B, R] encoding.
         out.str("");
         out.clear();
-        if (!type.viewKind.empty()) {
+        if (!type.viewKind.empty() && !redundantViewPrefix) {
             out << surfaceViewPrefix(type.viewKind) << ' ';
         }
         out << "fn(";
@@ -215,7 +223,7 @@ std::string describeImpl(
         }
         out << "]";
     }
-    if (mode == 2 && !type.nominalIdentity.empty() &&
+    if ((mode == 2 || mode == 4) && !type.nominalIdentity.empty() &&
         type.name != "IntLiteral" && type.name != "FloatLiteral" &&
         !type.isOpaqueExternal()) {
         // Skip a nested origin that repeats the enclosing type's
@@ -240,6 +248,14 @@ std::string ResolvedType::describeQualified() const {
 
 std::string ResolvedType::describeWithOrigin() const {
     return describeImpl(*this, 2);
+}
+
+std::string ResolvedType::describeDiagnostic() const {
+    return describeImpl(*this, 3);
+}
+
+std::string ResolvedType::describeDiagnosticWithOrigin() const {
+    return describeImpl(*this, 4);
 }
 
 ResolvedType makeUnknownType(const std::string& name) {
@@ -528,6 +544,8 @@ ViewSourceExpr unionViewSources(ViewSourceExpr left,
                                 const ViewSourceExpr& right) {
     left.unknown = left.unknown || right.unknown;
     left.params.insert(right.params.begin(), right.params.end());
+    left.staticClaims.insert(right.staticClaims.begin(),
+                             right.staticClaims.end());
     left.calls.insert(left.calls.end(), right.calls.begin(),
                       right.calls.end());
     return left;

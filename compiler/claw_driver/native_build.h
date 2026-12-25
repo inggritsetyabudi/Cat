@@ -41,11 +41,19 @@ std::map<std::string, std::string> moduleSourcePaths(
 
 std::filesystem::path defaultNativeOutputPath(const claw::workspace::LoadedProject& project, NativeBuildProfile profile = NativeBuildProfile::Debug);
 
+// explicitOutput is true when the user named the output path
+// themselves: replacing that exact file is their instruction, so
+// only source/manifest collisions and non-regular destinations are
+// refused. A default output path and the implicit <output>.cat.o
+// object are paths the user never named, so an existing file there
+// that is not a recognizable prior build artifact is refused
+// instead of silently overwritten.
 std::filesystem::path buildNativeExecutable(
     const claw::workspace::LoadedProject& project,
     std::string_view entryModule,
     const std::vector<claw::frontend::MirUnitView>& units,
     const std::filesystem::path& outputPath,
+    bool explicitOutput,
     NativeBuildProfile profile,
     const std::function<void(NativeBuildStage)>& onStage,
     const std::function<void()>& beforeLinkOutput);

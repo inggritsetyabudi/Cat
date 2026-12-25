@@ -47,6 +47,7 @@ std::optional<SourceSpan> OwnershipChecker::borrowOrigin(const BorrowToken& toke
 
 void OwnershipChecker::check(ModuleDecl* module, const SemanticAnalyzer& semanticAnalyzer) {
     semantic = &semanticAnalyzer;
+    moduleName = module ? module->name : std::string{};
     diagnostics.clear();
     varStates.clear();
     pathReachable = true;
@@ -115,8 +116,17 @@ void OwnershipChecker::checkFnDecl(FnDecl* fn) {
         TrackedVar state;
         state.type = type;
         state.storageState = StorageState::Initialized;
-        state.bindingIdentity = "static:" + name;
-        varStates[name] = std::move(state);
+        const std::string identity =
+            nominalTypeIdentity(moduleName, name);
+        state.bindingIdentity = "static:" + identity;
+        varStates[name] = state;
+        // The root entry every static token keys on, by
+        // identity: a forwarded claim of this root (a
+        // `claim()` returning a downgraded handle) and a
+        // direct `take()` then share one active-borrow list,
+        // and an imported root seeds the same entry on
+        // demand in acquireCarrierCandidateTokens.
+        varStates[identity] = std::move(state);
     }
     enterScope(fn ? fn->body.get() : nullptr, ScopeKind::FunctionBoundary);
 
@@ -243,7 +253,9 @@ void OwnershipChecker::registerTuplePatternBindings(const PickPattern* pattern, 
 
 void OwnershipChecker::registerPickPatternBindings(
     const PickPattern* pattern, const ResolvedType& type, int depth, bool dropFlatWildcards,
-    const BorrowToken* carrierBorrow, const std::string& scrutineeCarrierKey) {
+    const BorrowToken* carrierBorrow, const std::string& scrutineeCarrierKey,
+    bool borrowed) {
+    const bool columnBorrowed = borrowed || type.isView();
     if (!pattern) {
         return;
     }
@@ -252,17 +264,28 @@ void OwnershipChecker::registerPickPatternBindings(
         // switch slot named "_" by MIR lowering; tracking it here
         // schedules its drop at the end of the branch. Nested
         // wildcards are dropped by the decision-tree lowering over
-        // payload temporaries instead.
+        // payload temporaries instead. Under a borrowed scrutinee
+        // the wildcard drops nothing: the owner still holds the
+        // payload, so tracking it would double-free.
         std::unordered_set<std::string> visiting;
-        if (depth == 1 && dropFlatWildcards && pickTypeContainsOwned(type, visiting)) {
+        if (!columnBorrowed && depth == 1 && dropFlatWildcards &&
+            pickTypeContainsOwned(type, visiting)) {
             defineTrackedVar(
                 "_", TrackedVar{type, false, StorageState::Initialized, {}, std::nullopt, {}});
         }
         return;
     }
     if (pattern->kind == PickPatternKind::Binding) {
-        TrackedVar state{type, false, StorageState::Initialized, {}, std::nullopt, pattern->backendBindingKey};
-        if (carrierBorrow && isBorrowCarrierType(type)) {
+        // Mirror sema's binding type exactly: under a borrowed
+        // scrutinee an owned-containing payload is a read-only
+        // `ref payload` view, so no drop is scheduled for it and
+        // move/mutation through it hits the ordinary `ref` rules.
+        const ResolvedType bindingType =
+            columnBorrowed && semantic
+                ? semantic->borrowedPickBindingType(type)
+                : type;
+        TrackedVar state{bindingType, false, StorageState::Initialized, {}, std::nullopt, pattern->backendBindingKey};
+        if (carrierBorrow && isBorrowCarrierType(bindingType)) {
             state.lexicalBorrow = *carrierBorrow;
         }
         defineTrackedVar(pattern->name, state);
@@ -286,7 +309,7 @@ void OwnershipChecker::registerPickPatternBindings(
             !pattern->backendBindingKey.empty() &&
             pattern->backendBindingKey != scrutineeCarrierKey &&
             (typeContainsFnDeep(type) ||
-             isBorrowCarrierType(type))) {
+             isBorrowCarrierType(bindingType))) {
             std::vector<std::pair<std::string, BorrowToken>> clones;
             for (const auto& [ownerName, ownerState] : varStates) {
                 for (const BorrowToken& active : ownerState.activeBorrows) {
@@ -312,7 +335,7 @@ void OwnershipChecker::registerPickPatternBindings(
             return;
         }
         for (size_t i = 0; i < pattern->elements.size() && i < type.params.size(); ++i) {
-            registerPickPatternBindings(pattern->elements[i].get(), type.params[i], depth + 1, dropFlatWildcards, carrierBorrow, scrutineeCarrierKey);
+            registerPickPatternBindings(pattern->elements[i].get(), type.params[i], depth + 1, dropFlatWildcards, carrierBorrow, scrutineeCarrierKey, columnBorrowed);
         }
         return;
     }
@@ -329,55 +352,144 @@ void OwnershipChecker::registerPickPatternBindings(
     for (size_t i = 0; i < pattern->elements.size() && i < payloadTypes.size(); ++i) {
         registerPickPatternBindings(
             pattern->elements[i].get(), substituteType(payloadTypes[i], choiceBindings), depth + 1,
-            dropFlatWildcards, carrierBorrow, scrutineeCarrierKey);
+            dropFlatWildcards, carrierBorrow, scrutineeCarrierKey, columnBorrowed);
     }
 }
 
 bool OwnershipChecker::pickTypeContainsOwned(
     const ResolvedType& type, std::unordered_set<std::string>& visiting, int depth) {
-    // Choice and tuple types carry the Owned category as containers;
-    // what matters is whether a payload inside them owns data.
-    const bool container = type.name == "Tuple" ||
-        (semantic && semantic->lookupChoiceForType(type) != nullptr);
-    if (type.name == "Id" || type.name == "Span" ||
-        (type.isView() && !container)) {
-        // Plain handles and borrowed views: Id stores no
-        // payload, and Span / ref T / Str own nothing even when
-        // the referent is owned, so Maybe[Id[T]], Maybe[Span[T]]
-        // and the Map.get result Maybe[ref Vec[T]] own nothing
-        // and may be picked straight from a try_alloc/try_span
-        // call. Recursing into such a view's parameters would
-        // mistake the owner's data for the carrier's. A view
-        // of a choice/tuple is different: the pattern
-        // destructures inside the referent, so
-        // ref Result[String, E] still contains the owned
-        // payload it would move out.
+    (void)visiting;
+    (void)depth;
+    // One predicate, owned by sema, so the binding type sema
+    // assigns, the drop ownership schedules, and the MIR
+    // scrutinee-consumption stamp can never drift apart.
+    return semantic ? semantic->pickTypeContainsOwned(type)
+                    : type.isOwned();
+}
+
+bool OwnershipChecker::pickBindsBorrowedPayload(
+    const std::vector<PickBranch>& branches,
+    const ResolvedType& pickedType) {
+    if (!pickedType.isView()) {
         return false;
     }
-    if (!container && type.isOwned()) {
-        return true;
-    }
-    for (const auto& param : type.params) {
-        if (pickTypeContainsOwned(param, visiting)) {
-            return true;
+    const std::function<bool(const PickPattern*, const ResolvedType&, bool)>
+        binds = [&](const PickPattern* pattern, const ResolvedType& type,
+                    bool borrowed) -> bool {
+        if (!pattern || pattern->kind == PickPatternKind::Wildcard) {
+            return false;
         }
-    }
-    const ChoiceInfo* choiceInfo = semantic ? semantic->lookupChoiceForType(type) : nullptr;
-    // Growing generic recursion (`choice C[T] { node(Vec[C[Vec[T]]]) }`)
-    // yields a new instantiation key per level; bound expansion depth.
-    if (!choiceInfo || depth >= 128 ||
-        !visiting.insert(type.describeQualified()).second) {
-        return false;
-    }
-    const auto choiceBindings = buildTypeBindings(choiceInfo->typeParams, type.params);
-    for (const auto& [tag, variant] : choiceInfo->variants) {
-        for (const auto& payloadType : variant.payloadTypes) {
-            if (pickTypeContainsOwned(substituteType(payloadType, choiceBindings), visiting, depth + 1)) {
+        const bool columnBorrowed = borrowed || type.isView();
+        if (pattern->kind == PickPatternKind::Binding) {
+            if (!columnBorrowed || !semantic) {
+                return false;
+            }
+            const ResolvedType bindingType =
+                semantic->borrowedPickBindingType(type);
+            // A `ref payload` view, or a payload that already
+            // carries a borrow stored in the scrutinee (ref T,
+            // Span, Maybe[ref T]): both read storage the owner
+            // could free by replacing the scrutinee value.
+            return bindingType.isView() || typeCarriesBorrow(bindingType);
+        }
+        if (pattern->kind == PickPatternKind::Tuple) {
+            if (type.name != "Tuple") {
+                return false;
+            }
+            for (size_t i = 0;
+                 i < pattern->elements.size() && i < type.params.size();
+                 ++i) {
+                if (binds(pattern->elements[i].get(), type.params[i],
+                          columnBorrowed)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        const ChoiceInfo* choiceInfo =
+            semantic ? semantic->lookupChoiceForType(type) : nullptr;
+        if (!choiceInfo) {
+            return false;
+        }
+        const auto variantIt = choiceInfo->variants.find(pattern->name);
+        if (variantIt == choiceInfo->variants.end()) {
+            return false;
+        }
+        const auto choiceBindings =
+            buildTypeBindings(choiceInfo->typeParams, type.params);
+        const auto& payloadTypes = variantIt->second.payloadTypes;
+        for (size_t i = 0;
+             i < pattern->elements.size() && i < payloadTypes.size();
+             ++i) {
+            if (binds(pattern->elements[i].get(),
+                      substituteType(payloadTypes[i], choiceBindings),
+                      columnBorrowed)) {
                 return true;
             }
         }
+        return false;
+    };
+    for (const PickBranch& branch : branches) {
+        if (binds(branch.pattern.get(), pickedType, true)) {
+            return true;
+        }
     }
     return false;
+}
+
+std::vector<BorrowToken> OwnershipChecker::acquirePickGuardBorrows(
+    Expr* scrutinee, const std::string& scrutineeCarrierKey,
+    std::optional<BorrowToken>& carrierBorrow) {
+    // Guard every candidate owner the named carrier may borrow:
+    // the tokens already tagged with the carrier's key (a local
+    // view, a merged may-set), cloned read-only and nested under
+    // the carrier's own borrow so acquiring them does not
+    // conflict with the `ref mut` scrutinee they guard against.
+    // A parameter carrier has no tagged token; its root is the
+    // parameter itself, which is exactly what a write through
+    // the parameter would mutate.
+    std::vector<BorrowToken> sources;
+    if (!scrutineeCarrierKey.empty()) {
+        for (const auto& [ownerName, ownerState] : varStates) {
+            (void)ownerName;
+            for (const BorrowToken& active : ownerState.activeBorrows) {
+                if (active.carrierBindingKey == scrutineeCarrierKey) {
+                    sources.push_back(active);
+                }
+            }
+        }
+    }
+    if (sources.empty()) {
+        if (auto token = resolveBorrowPath(scrutinee)) {
+            sources.push_back(*token);
+        }
+    }
+    std::vector<BorrowToken> acquired;
+    for (BorrowToken source : sources) {
+        BorrowToken guard = source;
+        guard.viewKind = "ref";
+        if (source.borrowId != 0 &&
+            std::find(guard.reborrowAncestorIds.begin(),
+                      guard.reborrowAncestorIds.end(),
+                      source.borrowId) ==
+                guard.reborrowAncestorIds.end()) {
+            guard.reborrowAncestorIds.push_back(source.borrowId);
+        }
+        guard.borrowId = nextBorrowId++;
+        // Synthetic carrier key: the guard is released after the
+        // pick, so pattern-binding token cloning (keyed by the
+        // scrutinee carrier) must not clone it into a binding
+        // token that outlives the branch.
+        guard.carrierBindingKey =
+            "$pick-guard-" + std::to_string(guard.borrowId);
+        if (acquireBorrowToken(guard, scrutinee)) {
+            acquired.push_back(guard);
+        }
+    }
+    if (!carrierBorrow.has_value() && !acquired.empty()) {
+        carrierBorrow = acquired.front();
+    }
+    return acquired;
 }
 
 } // namespace claw::frontend

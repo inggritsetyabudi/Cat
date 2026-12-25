@@ -1,0 +1,11 @@
+// replace under a live Span[fn] over plain closures: the
+// element needs no drop/environment, but the span still
+// points into the owner buffer replace mutates.
+fn main() -> Int32 {
+    var v: Vec[fn() -> Int32] = vec[move || 1]
+    val sp = v.span()
+    val old = v.replace(0, move || 2)
+    println(old())
+    println(sp[0]())
+    return 0
+}

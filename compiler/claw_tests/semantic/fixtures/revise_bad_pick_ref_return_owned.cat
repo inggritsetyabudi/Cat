@@ -1,0 +1,11 @@
+fn steal(maybe: ref Maybe[String]) -> String {
+    pick maybe {
+        Some(text) { return text }
+        None { return "none".to_string() }
+    }
+}
+fn main() -> Int32 {
+    val maybe: Maybe[String] = Some("hi".to_string())
+    println(steal(ref maybe).as_str())
+    return 0
+}

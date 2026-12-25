@@ -1,0 +1,383 @@
+// Pick over a borrowed choice (`ref`/`ref mut` scrutinee) binds an
+// owned-containing payload as a read-only `ref payload` view of the
+// owner's slot: no move, no shallow copy, no drop. Plain payloads
+// still copy, a wildcard drops nothing, and the owner stays intact
+// and mutable after the pick. This is what makes a hand-written
+// Hash/Equal for a choice key with a String payload writable, so
+// Set/Map over that key run natively. Exact debug and release.
+choice Key {
+    named(String),
+    numbered(Int32),
+    empty
+}
+
+implements Key with Hash {
+    fn hash(self: ref) -> UInt64 {
+        pick self {
+            named(text) { return text.hash() }
+            numbered(value) { return value.hash() }
+            empty { return 0 }
+        }
+    }
+}
+
+implements Key with Equal {
+    fn equal(self: ref, other: ref Key) -> Bool {
+        pick self {
+            named(left) {
+                pick other {
+                    named(right) { return left.as_str() == right.as_str() }
+                    numbered(_) { return false }
+                    empty { return false }
+                }
+            }
+            numbered(left) {
+                pick other {
+                    named(_) { return false }
+                    numbered(right) { return left == right }
+                    empty { return false }
+                }
+            }
+            empty {
+                pick other {
+                    named(_) { return false }
+                    numbered(_) { return false }
+                    empty { return true }
+                }
+            }
+        }
+    }
+}
+
+choice Tagged {
+    alpha(Int32, String),
+    beta(Int32),
+    gamma
+}
+
+shape Holder {
+    key: Key
+    tag: Int32
+}
+
+choice Box[T] {
+    full(T),
+    empty
+}
+
+fn box_hash[T](box: ref Box[T]) -> UInt64 with T: Hash {
+    pick box {
+        full(value) { return value.hash() }
+        empty { return 0 }
+    }
+}
+
+shape Point {
+    x: Int32
+    name: String
+}
+
+choice Payloads {
+    point(Point),
+    words(Vec[String]),
+    names(Array[String, 2]),
+    nothing
+}
+
+shape Empty {
+}
+
+fn empty_code(_: ref Empty) -> Int32 {
+    return 7
+}
+
+choice Extra {
+    callback(fn(Int32) -> Int32),
+    pooled(Pool[String, 2]),
+    anchored(Anchor[String]),
+    blank(Empty),
+    nothing
+}
+
+fn describe_extra(extra: ref Extra) {
+    pick extra {
+        callback(f) { println(f(41)) }
+        pooled(p) { println(p.len()) }
+        anchored(a) { println(a.get().as_str()) }
+        blank(e) { println(empty_code(e)) }
+        nothing { println("nothing") }
+    }
+}
+
+fn describe(key: ref Key) -> Str {
+    pick key {
+        named(text) { return text.as_str() }
+        numbered(_) { return "num" }
+        empty { return "empty" }
+    }
+}
+
+fn first_text(key: ref Key) -> Maybe[ref String] {
+    pick key {
+        named(text) { return Some(text) }
+        numbered(_) { return None }
+        empty { return None }
+    }
+}
+
+fn borrow_key(key: ref Key) -> ref Key {
+    return key
+}
+
+fn main() -> Int32 {
+    // Set/Map over the String-payload choice key: Equal decides
+    // identity by payload, Hash reads the payload through the
+    // borrowed binding.
+    var keys = Set[Key].default()
+    println(keys.insert(named("alpha".to_string())))
+    println(keys.insert(named("alpha".to_string())))
+    println(keys.insert(named("beta".to_string())))
+    println(keys.insert(numbered(7)))
+    println(keys.insert(empty))
+    println(keys.len())
+    val probe: Key = named("beta".to_string())
+    println(keys.contains(ref probe))
+    var table = Map[Key, Int32].default()
+    val first = table.insert(named("alpha".to_string()), 1)
+    pick first {
+        Some(old) { println(old) }
+        None { println(0) }
+    }
+    val second = table.insert(named("alpha".to_string()), 2)
+    pick second {
+        Some(old) { println(old) }
+        None { println(0) }
+    }
+    val alpha_key: Key = named("alpha".to_string())
+    pick table.get(ref alpha_key) {
+        Some(value) { println(value) }
+        None { println(0 - 1) }
+    }
+    pick table.get(ref probe) {
+        Some(value) { println(value) }
+        None { println(0 - 1) }
+    }
+    println(table.len())
+    scan stored over keys {
+        pick stored {
+            named(text) { println(text.as_str()) }
+            numbered(value) { println(value) }
+            empty { println("empty") }
+        }
+    }
+    scan entry over table {
+        pick ref entry.0 {
+            named(text) { println(text.as_str()) }
+            numbered(value) { println(value) }
+            empty { println("empty") }
+        }
+        println(entry.1)
+    }
+
+    // Inline `pick ref`, a local carrier, explicit clone from the
+    // binding, wildcard over the borrowed scrutinee: the owner
+    // payload is intact after every form.
+    var key: Key = named("alpha".to_string())
+    println(describe(ref key))
+    pick ref key {
+        named(text) { println(text.as_str()) }
+        numbered(value) { println(value) }
+        empty { println("e") }
+    }
+    val borrowed = ref key
+    pick borrowed {
+        named(text) {
+            val copy = text.clone()
+            println(copy.as_str())
+            println(text.len())
+        }
+        numbered(value) { println(value) }
+        empty { println("e") }
+    }
+    pick borrowed {
+        named(_) { println("named-wild") }
+        _ { println("other-wild") }
+    }
+    println(describe(ref key))
+
+    // A `ref mut` scrutinee still binds read-only; the owner is
+    // mutable again after the pick.
+    val mut_borrow = ref mut key
+    pick mut_borrow {
+        named(text) { println(text.as_str()) }
+        numbered(value) { println(value) }
+        empty { println("e") }
+    }
+    key = numbered(7)
+    println(describe(ref key))
+
+    // The original blocker shape: copy payload bound, owned
+    // payload wildcarded, then read in a second pick.
+    var tagged: Tagged = alpha(3, "payload".to_string())
+    val tagged_ref = ref tagged
+    pick tagged_ref {
+        alpha(id, _) { println(id) }
+        beta(id) { println(id) }
+        gamma { println(0 - 1) }
+    }
+    pick tagged_ref {
+        alpha(_, text) { println(text.as_str()) }
+        beta(id) { println(id) }
+        gamma { println("g") }
+    }
+    tagged = beta(9)
+    pick ref tagged {
+        alpha(_, text) { println(text.as_str()) }
+        beta(id) { println(id) }
+        gamma { println("g") }
+    }
+    tagged = gamma
+    pick ref tagged {
+        alpha(_, text) { println(text.as_str()) }
+        beta(id) { println(id) }
+        gamma { println("g") }
+    }
+
+    // Nested borrowed payloads, whole-payload binding, and a
+    // pick expression whose branch tail is the binding itself.
+    val nested: Result[Maybe[String], Int32] = Ok(Some("deep".to_string()))
+    pick ref nested {
+        Ok(Some(text)) { println(text.as_str()) }
+        Ok(None) { println("none") }
+        Fail(code) { println(code) }
+    }
+    pick ref nested {
+        Ok(inner) {
+            pick inner {
+                Some(text) { println(text.as_str()) }
+                None { println("none") }
+            }
+        }
+        Fail(code) { println(code) }
+    }
+    val maybe: Maybe[String] = Some("expr".to_string())
+    val fallback = "none".to_string()
+    val chosen = pick ref maybe {
+        Some(text) { text }
+        None { ref fallback }
+    }
+    println(chosen.as_str())
+
+    // Projection scrutinee and a returned `ref Key` scrutinee.
+    var holder = Holder { key: named("held".to_string()), tag: 5 }
+    pick ref holder.key {
+        named(text) { println(text.as_str()) }
+        numbered(value) { println(value) }
+        empty { println("e") }
+    }
+    println(holder.tag)
+    val held_key: Key = named("returned".to_string())
+    pick first_text(ref held_key) {
+        Some(text) { println(text.as_str()) }
+        None { println("none") }
+    }
+    pick borrow_key(ref held_key) {
+        named(text) { println(text.as_str()) }
+        numbered(value) { println(value) }
+        empty { println("e") }
+    }
+
+    // Generic payload binds `ref T`; concrete plain payload
+    // still copies.
+    val boxed: Box[String] = full("boxed".to_string())
+    println(box_hash(ref boxed) != 0)
+    val boxed_int: Box[Int32] = full(41)
+    pick ref boxed_int {
+        full(value) { println(value) }
+        empty { println(0) }
+    }
+
+    // Owned aggregate payloads bind by borrow too: shape, Vec,
+    // and Array payloads read through the owner's slot.
+    var payload: Payloads = point(Point { x: 3, name: "pt".to_string() })
+    pick ref payload {
+        point(p) {
+            println(p.x)
+            println(p.name.as_str())
+        }
+        words(ws) { println(ws.len()) }
+        names(ns) { println(ns[0].as_str()) }
+        nothing { println("nothing") }
+    }
+    payload = words(vec["a".to_string(), "bb".to_string()])
+    pick ref payload {
+        point(p) { println(p.x) }
+        words(ws) {
+            println(ws.len())
+            println(ws[1].as_str())
+        }
+        names(ns) { println(ns[0].as_str()) }
+        nothing { println("nothing") }
+    }
+    payload = names(["x".to_string(), "yy".to_string()])
+    pick ref payload {
+        point(p) { println(p.x) }
+        words(ws) { println(ws.len()) }
+        names(ns) {
+            println(ns[1].as_str())
+            scan n over ns { println(n.as_str()) }
+        }
+        nothing { println("nothing") }
+    }
+
+    payload = nothing
+    pick ref payload {
+        point(p) { println(p.x) }
+        words(ws) { println(ws.len()) }
+        names(ns) { println(ns[0].as_str()) }
+        nothing { println("nothing") }
+    }
+
+    // Fn, Pool, Anchor, and zero-size shape payloads bind by
+    // borrow as well: the Fn binding is callable, the Pool and
+    // Anchor bindings read through the owner's slot, and the
+    // zero-size binding passes as `ref Empty`.
+    var extra: Extra = callback(move |x: Int32| x + 1)
+    describe_extra(ref extra)
+    var pool: Pool[String, 2] = Pool[String, 2].new()
+    val pooled_id = pool.alloc("pooled".to_string())
+    println(pool.get(pooled_id).as_str())
+    extra = pooled(pool)
+    describe_extra(ref extra)
+    extra = anchored(Anchor.new("anchored".to_string()))
+    describe_extra(ref extra)
+    extra = blank(Empty { })
+    describe_extra(ref extra)
+    extra = nothing
+    describe_extra(ref extra)
+
+    // The binding can be stored into an outer `ref String` and
+    // used after the pick while the owner lives; the owner is
+    // replaceable after the binding's last use.
+    var deferred_maybe: Maybe[String] = Some("deferred".to_string())
+    var view: ref String
+    pick ref deferred_maybe {
+        Some(text) { view = text }
+        None { view = ref fallback }
+    }
+    println(view.as_str())
+    deferred_maybe = None
+    println("after")
+
+    // A closure capturing the owner picks over `ref` inside.
+    val closure_key: Key = named("closure".to_string())
+    val read = || -> {
+        pick ref closure_key {
+            named(text) { return text.len() }
+            numbered(_) { return 0 as USize }
+            empty { return 0 as USize }
+        }
+    }
+    println(read())
+    return 0
+}

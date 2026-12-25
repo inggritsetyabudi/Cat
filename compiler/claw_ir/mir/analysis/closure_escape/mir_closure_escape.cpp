@@ -923,9 +923,11 @@ struct EscapeAnalysis {
     // literal, rebound at the loop tail, on the second is
     // proven), and an alias taken before the rebind keeps its
     // own derived identity. Blocks no CFG path reaches are not
-    // judged: a creation there never executes. (A constant-
-    // false branch is still a CFG edge, so its body is judged
-    // exactly as admission judges it.)
+    // judged: a creation there never executes. A literal
+    // branch condition takes only one CFG edge (mir_cfg.cpp),
+    // so a store in a constant-dead branch is not judged
+    // here; admission prunes the same edge, so `check` and
+    // `build` agree on the dead store.
     //
     // `forwardingQueries`, when given, collects every
     // (callee instance, parameter) pair a derived value was

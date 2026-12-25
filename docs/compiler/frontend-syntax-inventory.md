@@ -115,7 +115,7 @@ sebenarnya; contoh dokumen sumber hanya ilustrasi). Butir 1–8 dan
 implementasi per baris bentuk di bawah tidak berubah dan tidak ada
 label G2 yang naik. Butir 9 tertutup sebagian (`Unit` diputuskan
 sebagai nilai; aritmetika `Char` tetap terbuka). Butir 16 (runtime
-C/legacy) tidak dicakup keputusan ini; **tertutup Fase 3 20 Des 2026** (runtime C + `--native-backend=clang` pensiun, flag ditolak sebagai opsi build tak dikenal generik; Fase 4 slice 2–4 selesai 20 Des 2026: token `llvm-direct`/`llvm-object` pensiun tanpa jeda deprekasi (sejak 23 Des 2026 opsi build tak dikenal generik), ekor link `clang` eksternal dan emitter teks dihapus, `claw llvm` mencetak IR terverifikasi builder direct (admission sama dengan build), alias lama perintah IR pensiun (sejak 23 Des 2026 perintah tak dikenal generik), varian frontend-only menolak `claw llvm` secara jujur. Satu-satunya backend `llvm-direct-lld` (tanpa `clang` eksternal).). Teks butir
+C/legacy) tidak dicakup keputusan ini; **tertutup Fase 3 20 Des 2026** (runtime C + backend legacy clang pensiun; tidak ada flag pemilih backend, opsi tak dikenal ditolak generik; Fase 4 slice 2–4 selesai 20 Des 2026: token `llvm-direct`/`llvm-object` pensiun tanpa jeda deprekasi (sejak 23 Des 2026 opsi build tak dikenal generik), ekor link `clang` eksternal dan emitter teks dihapus, `claw llvm` mencetak IR terverifikasi builder direct (admission sama dengan build), alias lama perintah IR pensiun (sejak 23 Des 2026 perintah tak dikenal generik), varian frontend-only menolak `claw llvm` secara jujur. Satu-satunya backend `llvm-direct-lld` (tanpa `clang` eksternal).). Teks butir
 asli dipertahankan sebagai catatan audit; baris **Resolusi** sesudah
 tiap butir adalah keadaan sesudah §22.
 
@@ -268,7 +268,7 @@ tiap butir adalah keadaan sesudah §22.
 16. **[conflict — tertutup Fase 3 20 Des 2026] Runtime C/legacy vs arahan pensiun.** Arahan Setya
     19 Des 16:42: runtime C/legacy harus benar-benar pensiun.
     Rencana `RENCANA-PENSIUN-RUNTIME-C.md` (audit main `4f413f4`):
-    runtime C 680 baris hanya dipakai `--native-backend=clang`;
+    runtime C 680 baris hanya dipakai backend legacy clang;
     emitter teks 5.114 baris juga dipakai `llvm-object`; divergensi
     teks-vs-direct belum terenumerasi mekanis (contoh diketahui:
     `Span[Float64]` indexing, `Vec.len` pada parameter). Selama
@@ -277,7 +277,7 @@ tiap butir adalah keadaan sesudah §22.
     sekadar utang backend.
 
    **Status 19 Des 2026:** butir 16 tidak dicakup 13 keputusan + revisi Arena; saat itu tetap terbuka, deprekasi legacy berkode warning dan probe divergensi Fase 0/1 dicatat di STATUS.
-   **Penutupan Fase 3 20 Des 2026:** runtime C dan jalur legacy `--native-backend=clang` pensiun; flag ditolak sebagai opsi build tak dikenal generik (backend satu-satunya `llvm-direct-lld`). Varian tanpa LLVM frontend-only (check/fmt/doc/mir-check + inspeksi IR; build/run native ditolak jujur, rebuild SDK LLVM tepat 23.1.3). Fase 4 slice 2–4 selesai 20 Des 2026: token `llvm-direct`/`llvm-object` pensiun tanpa jeda deprekasi (sejak 23 Des 2026 opsi build tak dikenal generik), ekor link `clang` eksternal dan emitter teks dihapus, `claw llvm` mencetak IR terverifikasi builder direct (admission sama dengan build), alias lama perintah IR pensiun (sejak 23 Des 2026 perintah tak dikenal generik), varian frontend-only menolak `claw llvm` secara jujur. Satu-satunya backend `llvm-direct-lld` (tanpa `clang` eksternal). Windows belum backend native, CI Windows parkir; target terbukti hanya GNU/Linux x86_64. Label G2 tidak naik (74/297/124, 495 ID). Butir 16 tertutup.
+   **Penutupan Fase 3 20 Des 2026:** runtime C dan jalur legacy clang pensiun; tidak ada flag pemilih backend (opsi tak dikenal ditolak generik) (backend satu-satunya `llvm-direct-lld`). Varian tanpa LLVM frontend-only (check/fmt/doc/mir-check + inspeksi IR; build/run native ditolak jujur, rebuild SDK LLVM tepat 23.1.3). Fase 4 slice 2–4 selesai 20 Des 2026: token `llvm-direct`/`llvm-object` pensiun tanpa jeda deprekasi (sejak 23 Des 2026 opsi build tak dikenal generik), ekor link `clang` eksternal dan emitter teks dihapus, `claw llvm` mencetak IR terverifikasi builder direct (admission sama dengan build), alias lama perintah IR pensiun (sejak 23 Des 2026 perintah tak dikenal generik), varian frontend-only menolak `claw llvm` secara jujur. Satu-satunya backend `llvm-direct-lld` (tanpa `clang` eksternal). Windows belum backend native, CI Windows parkir; target terbukti hanya GNU/Linux x86_64. Label G2 tidak naik (74/297/124, 495 ID). Butir 16 tertutup.
    **Fase 4 selesai 20 Des 2026:** Fase 4 slice 2–4 selesai 20 Des 2026: token `llvm-direct`/`llvm-object` pensiun tanpa jeda deprekasi (sejak 23 Des 2026 opsi build tak dikenal generik), ekor link `clang` eksternal dan emitter teks dihapus, `claw llvm` mencetak IR terverifikasi builder direct (admission sama dengan build), alias lama perintah IR pensiun (sejak 23 Des 2026 perintah tak dikenal generik), varian frontend-only menolak `claw llvm` secara jujur. Satu-satunya backend `llvm-direct-lld` (tanpa `clang` eksternal). Label G2 tidak naik (74/297/124, 495 ID).
 
 ## A. Leksikal

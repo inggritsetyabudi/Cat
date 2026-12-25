@@ -1,0 +1,18 @@
+// Replacing an owned field through a `ref mut` owner drops
+// the old value, so it conflicts with a live borrow of that
+// field exactly like a local field store does.
+shape Holder {
+    s: String
+}
+
+fn replace_while_borrowed(h: ref mut Holder) {
+    val view = ref h.s
+    h.s = "new".to_string()
+    println(view)
+}
+
+fn main() -> Int32 {
+    var holder = Holder { s: "old".to_string() }
+    replace_while_borrowed(ref mut holder)
+    return 0
+}

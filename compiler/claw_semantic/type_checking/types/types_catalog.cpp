@@ -109,6 +109,23 @@ ResolvedType TypeCatalog::resolveType(
         return makeUnknownType();
     }
 
+    // One root, one diagnostic (integrasi28): the same invalid
+    // spelled type is resolved once per spelling site -- an
+    // annotation plus `Map[Str, Int32].default()` is one
+    // mistake, not two identical CAT0114s. Identical message
+    // and code already reported in this analysis is not
+    // repeated; the type still resolves Unknown either way.
+    const auto pushDiagnosticOnce = [diagnostics](Diagnostic diagnostic) {
+        if (!diagnostics) return;
+        for (const auto& existing : *diagnostics) {
+            if (existing.message == diagnostic.message &&
+                existing.code == diagnostic.code) {
+                return;
+            }
+        }
+        diagnostics->push_back(std::move(diagnostic));
+    };
+
     if (node->isTuple) {
         ResolvedType tuple;
         tuple.name = "Tuple";
@@ -123,7 +140,7 @@ ResolvedType TypeCatalog::resolveType(
                 : isPlainConcreteTupleField(elementType);
             if (!fieldSupported) {
                 if (diagnostics) {
-                    diagnostics->push_back(Diagnostic{
+                    pushDiagnosticOnce(Diagnostic{
                         "semantic",
                         "Tuple fields must be concrete plain values or Anchor[T] with concrete plain T; views, Span, generic fields, and other owned types are not supported.",
                         node->params[i] ? node->params[i]->span : node->span, {}, DiagnosticSeverity::Error, {}, {}, "CAT0111"});
@@ -173,7 +190,7 @@ ResolvedType TypeCatalog::resolveType(
             folded == "fn" ? "Fn" : folded == "tuple" ? "Tuple" : "";
         if (!canonical.empty()) {
             if (diagnostics) {
-                diagnostics->push_back(Diagnostic{
+                pushDiagnosticOnce(Diagnostic{
                     "semantic",
                     canonical == "Fn"
                         ? "`Fn` is not a type you can write: a function "
@@ -258,20 +275,20 @@ ResolvedType TypeCatalog::resolveType(
                        "and imported by name, for example "
                        "`import src.api.{ " + node->name + " }`.";
             }
-            diagnostics->push_back(Diagnostic{
+            pushDiagnosticOnce(Diagnostic{
                 "semantic", "Unknown type: " + node->name + hint, node->span, {}, DiagnosticSeverity::Error, {}, {}, "CAT0102"});
         }
     }
 
     if (isViewShape && !viewShapeScopeArgument && diagnostics) {
-        diagnostics->push_back(Diagnostic{
+        pushDiagnosticOnce(Diagnostic{
             "semantic",
             "View shape '" + node->name + "' requires a scope name like '" + node->name + "[" +
                 viewShapeIt->second + "]'.",
             node->span, {}, DiagnosticSeverity::Error, {}, {}, "CAT0111"});
     } else if (!isViewShape && expectedArity.has_value() && node->params.size() != *expectedArity && diagnostics) {
         const bool arenaTyped = type.name == "Arena" || type.name == "Id";
-        diagnostics->push_back(Diagnostic{
+        pushDiagnosticOnce(Diagnostic{
             "semantic",
             type.name == "Pool"
                 ? "`Pool` needs a payload type and a compile-time capacity, for example "
@@ -306,7 +323,7 @@ ResolvedType TypeCatalog::resolveType(
                 : std::nullopt;
             if (!length.has_value() || *length == 0) {
                 if (diagnostics) {
-                    diagnostics->push_back(Diagnostic{
+                    pushDiagnosticOnce(Diagnostic{
                         "semantic",
                         type.name == "Pool"
                             ? "Pool capacity must be a positive integer literal; "
@@ -354,7 +371,7 @@ ResolvedType TypeCatalog::resolveType(
                 if (stride.has_value() &&
                     !fixedArrayByteSize(*length, *stride, target).has_value()) {
                     if (diagnostics) {
-                        diagnostics->push_back(Diagnostic{
+                        pushDiagnosticOnce(Diagnostic{
                             "semantic",
                             fixedArrayOverflowDiagnostic(type, *length, *stride),
                             lengthNode ? lengthNode->span : node->span, {}, DiagnosticSeverity::Error, {}, {}, "CAT0107"});
@@ -367,7 +384,7 @@ ResolvedType TypeCatalog::resolveType(
         for (size_t i = 0; i < node->params.size(); ++i) {
             ResolvedType paramType = resolveType(node->params[i].get(), localTypeParams, diagnostics, target);
             if (containsOwnedTupleValue(paramType) && diagnostics) {
-                diagnostics->push_back(Diagnostic{
+                pushDiagnosticOnce(Diagnostic{
                     "semantic",
                     "Tuples with owned fields are supported only as direct tuple values; embedding them in another type is not supported.",
                     node->params[i] ? node->params[i]->span : node->span, {}, DiagnosticSeverity::Error, {}, {}, "CAT0113"});
@@ -380,7 +397,7 @@ ResolvedType TypeCatalog::resolveType(
         const ResolvedType& elementType = type.params.front();
         if (!isSupportedRangeElementType(elementType)) {
             if (diagnostics) {
-                diagnostics->push_back(Diagnostic{
+                pushDiagnosticOnce(Diagnostic{
                     "semantic",
                     "Only Range[Int8], Range[Int16], Range[Int32], Range[Int64], Range[Int128], Range[UInt8], Range[UInt16], Range[UInt32], Range[UInt64], Range[UInt128], Range[USize], and Range[Char] are supported.",
                     node->span, {}, DiagnosticSeverity::Error, {}, {}, "CAT0111"});
@@ -432,9 +449,9 @@ ResolvedType TypeCatalog::resolveType(
             return containsBorrowedPayload(containsBorrowedPayload, param);
         })) {
         if (diagnostics) {
-            diagnostics->push_back(Diagnostic{
+            pushDiagnosticOnce(Diagnostic{
                 "semantic",
-                "Type `" + type.describe() + "` cannot store a borrowed view inside its payload. Hint: use `String` for owned text, or keep `Str` as a local view and pass it directly.",
+                "Type `" + type.describeDiagnostic() + "` cannot store a borrowed view inside its payload. Hint: use `String` for owned text, or keep `Str` as a local view and pass it directly.",
                 node->span, {}, DiagnosticSeverity::Error, {}, {}, "CAT0114"});
         }
         type.category = TypeCategory::Unknown;
@@ -465,7 +482,7 @@ ResolvedType TypeCatalog::resolveType(
             return containsFloat128(containsFloat128, param);
         })) {
         if (diagnostics) {
-            diagnostics->push_back(Diagnostic{
+            pushDiagnosticOnce(Diagnostic{
                 "semantic",
                 type.name + " element type 'Float128' is staged: Float128 is "
                 "planned for v0.4 and cannot be stored in a collection yet. "

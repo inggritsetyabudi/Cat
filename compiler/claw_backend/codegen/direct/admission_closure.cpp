@@ -43,7 +43,11 @@ namespace {
 // capture of a view binding, and this keeps a view nested in an
 // aggregate from dangling inside an escaping environment. A
 // nested `fn` value is owned (its own environment drops with
-// this one), so it is admitted.
+// this one), so it is admitted. A borrow capture of a
+// top-level `Span` is admitted for the same reason a borrow
+// capture of an owned value is: the fat pointer bits are
+// copied read-only, the frontend guard keeps the owner
+// unmutated, and non-escape is proven below.
 bool contains_borrowed_storage(
     const DirectProgram& program, const std::string& type,
     std::unordered_set<std::string>& visiting) {
@@ -109,7 +113,7 @@ bool contains_borrowed_storage(
                "a view field) and zero-size captures are staged. "
                "Hint: capture the owning value by `move`, or use a "
                "named `fn` with explicit parameters today."
-             : "a borrow capture of borrowed storage (Str, Span, a "
+             : "a borrow capture of borrowed storage (Str, a "
                "`ref`/`ref mut` carrier, or a view field) and "
                "zero-size captures are staged. Hint: capture the "
                "owning value by borrow or by `move |...| ...` "
@@ -200,7 +204,15 @@ void validate_capture_use(
                 }
             } else if (
                 const auto* switch_inst = std::get_if<LirSwitchInst>(&inst)) {
-                if (owned_drop && is_capture(switch_inst->value)) {
+                // An owned pick consumes the per-call copy and
+                // would drop payloads the environment still
+                // holds. A borrowed pick (`ref` scrutinee) only
+                // reads the copy: payload bindings are `ref
+                // payload` views of the slot, nothing moves or
+                // drops, so it lowers exactly.
+                if (owned_drop && is_capture(switch_inst->value) &&
+                    !is_direct_ref_type(normalize_direct_type(
+                        switch_inst->value.type))) {
                     reject("picked apart");
                 }
             } else if (const auto* call = std::get_if<LirCallInst>(&inst)) {
@@ -322,6 +334,34 @@ struct DerivedUse {
     std::size_t inst = 0;
 };
 
+
+// Literal branch conditions (including `not` of a literal via
+// a temp) take only one edge, exactly as the MIR CFG the
+// frontend param-escape summary judges (mir_cfg.cpp, definite
+// assignment 2026-12-22) and as admission's own ownership
+// join prunes. Without the same pruning here a store in a
+// constant-dead branch (`if false { fs.push(f) }`) passed
+// `check` and rejected only at build: the summary never
+// judged the unreachable block, admission judged it.
+std::optional<bool> literal_branch_condition(
+    const LirFunction& function, const LirValue& condition) {
+    if (condition.text == "true") return true;
+    if (condition.text == "false") return false;
+    for (const LirBlock& block : function.blocks) {
+        for (const LirInst& inst : block.insts) {
+            if (const auto* unary = std::get_if<LirUnaryInst>(&inst)) {
+                if (unary->result == condition.text &&
+                    unary->op == "not" &&
+                    (unary->operand.text == "true" ||
+                     unary->operand.text == "false")) {
+                    return unary->operand.text == "false";
+                }
+            }
+        }
+    }
+    return std::nullopt;
+}
+
 // Tracks identities derived from `seed` inside `function`.
 // Returns true when a derived value escapes; call/forwarding
 // use positions are collected in `uses` when requested.
@@ -383,8 +423,14 @@ bool derived_value_escapes(
         }
         const LirInst& last = block.insts.back();
         if (const auto* branch = std::get_if<LirBranchInst>(&last)) {
-            add_edge(b, branch->trueLabel, {});
-            add_edge(b, branch->falseLabel, {});
+            const auto literal =
+                literal_branch_condition(function, branch->condition);
+            if (literal != std::optional<bool>(false)) {
+                add_edge(b, branch->trueLabel, {});
+            }
+            if (literal != std::optional<bool>(true)) {
+                add_edge(b, branch->falseLabel, {});
+            }
         } else if (const auto* go = std::get_if<LirGotoInst>(&last)) {
             add_edge(b, go->targetLabel, {});
         } else if (const auto* sw = std::get_if<LirSwitchInst>(&last)) {
@@ -826,8 +872,14 @@ bool use_reachable_after_owner_drop(
         }
         const LirInst& last = block.insts.back();
         if (const auto* branch = std::get_if<LirBranchInst>(&last)) {
-            jump(branch->trueLabel);
-            jump(branch->falseLabel);
+            const auto literal =
+                literal_branch_condition(function, branch->condition);
+            if (literal != std::optional<bool>(false)) {
+                jump(branch->trueLabel);
+            }
+            if (literal != std::optional<bool>(true)) {
+                jump(branch->falseLabel);
+            }
         } else if (const auto* go = std::get_if<LirGotoInst>(&last)) {
             jump(go->targetLabel);
         } else if (const auto* sw = std::get_if<LirSwitchInst>(&last)) {
@@ -1003,13 +1055,25 @@ void validate_closure_create(
         // capture is spelled `ref mut T` into its environment
         // slot and exists only for `move`; a borrow capture
         // spelled `ref`/`ref mut` is a carrier capture, which
-        // is borrowed storage and stays staged.
+        // is borrowed storage and stays staged. The one borrow
+        // exception is a top-level `Span` capture: the span
+        // fat pointer is copied into the stack environment
+        // like any plain bits, the frontend guard keeps the
+        // owner unmutated while the closure is live, and
+        // validate_borrow_escape proves the closure cannot
+        // outlive the span or its owner. A `move` capture of
+        // a Span may escape into an owned environment, so it
+        // stays staged, as does borrowed storage nested
+        // inside an aggregate.
+        const bool span_borrow_capture = !is_move &&
+            inner.has_value() && inner->kind == DirectTypeKind::Span;
         const bool admitted = inner.has_value() &&
             inner->size_bytes != 0 &&
             (is_move ? (!is_direct_ref_type(capture_type) || mutated)
                      : !is_direct_ref_type(capture_type)) &&
-            !contains_borrowed_storage(
-                context.program, inner_type, visiting);
+            (span_borrow_capture ||
+             !contains_borrowed_storage(
+                 context.program, inner_type, visiting));
         if (!admitted) {
             reject_staged_capture(context, tag, capture.type, is_move);
         }

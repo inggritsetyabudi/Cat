@@ -269,7 +269,7 @@ void SemanticAnalyzer::warnNonTailValueExpression(const Stmt* stmt, bool isDisca
         (isDiscardedTail || type->name != "Anchor")) {
         reportError(
             expressionStmt,
-            "Cannot discard owned temporary of type `" + type->describe() +
+            "Cannot discard owned temporary of type `" + type->describeDiagnostic() +
                 (isDiscardedTail
                      ? "` as the final expression of a block whose value is discarded. Hint: bind it to a name if you need it, or write "
                        "`val _ = ...` to drop it explicitly."

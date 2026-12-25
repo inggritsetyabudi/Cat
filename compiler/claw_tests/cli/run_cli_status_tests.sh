@@ -295,6 +295,138 @@ grep -q 'val text: string = "Int32 Vec".to_string()' "$strict_dir/builtin_case.c
 if ! "$CLAW_EXE" fmt --check "$strict_dir/builtin_case.cat" >/dev/null 2>&1; then
   fail "fmt is not idempotent for builtin type names"
 fi
+# fmt safety (2026-12-25): invalid source is a coded error with a
+# nonzero exit and byte-identical files, project traversal skips
+# target/, build/, and hidden trees, and spacing is normalized
+# without touching string/comment/f-string contents.
+fmt_dir="$TEST_DIR/fmt-safety"
+mkdir -p "$fmt_dir/proj/src" "$fmt_dir/proj/target/debug" \
+  "$fmt_dir/proj/.hidden" "$fmt_dir/proj/build" "$fmt_dir/proj2" \
+  "$fmt_dir/empty"
+printf 'fn main() -> Int32 { val x = ; return 0 }\n' > "$fmt_dir/bad.cat"
+cp "$fmt_dir/bad.cat" "$fmt_dir/bad.orig"
+if "$CLAW_EXE" fmt "$fmt_dir/bad.cat" >"$fmt_dir/bad.out" 2>"$fmt_dir/bad.err"; then
+  fail "fmt reported success on invalid source"
+fi
+cmp -s "$fmt_dir/bad.orig" "$fmt_dir/bad.cat" || fail "fmt rewrote invalid source"
+grep -q 'error\[CAT' "$fmt_dir/bad.err" || fail "fmt invalid-source error has no diagnostic code"
+grep -q 'no files were changed' "$fmt_dir/bad.err" || fail "fmt invalid-source error does not say files are unchanged"
+if "$CLAW_EXE" fmt --check "$fmt_dir/bad.cat" >/dev/null 2>&1; then
+  fail "fmt --check reported success on invalid source"
+fi
+cmp -s "$fmt_dir/bad.orig" "$fmt_dir/bad.cat" || fail "fmt --check rewrote invalid source"
+# One invalid file blocks the whole project: no partial formatting.
+printf 'fn main( )->Int32{\nreturn 0\n}\n' > "$fmt_dir/proj2/a.cat"
+cp "$fmt_dir/proj2/a.cat" "$fmt_dir/proj2/a.orig"
+cp "$fmt_dir/bad.cat" "$fmt_dir/proj2/b.cat"
+if "$CLAW_EXE" fmt "$fmt_dir/proj2" >/dev/null 2>&1; then
+  fail "fmt reported success on a project with an invalid file"
+fi
+cmp -s "$fmt_dir/proj2/a.orig" "$fmt_dir/proj2/a.cat" || fail "fmt partially formatted a project with an invalid file"
+# Traversal formats only real sources.
+for f in proj/src/a.cat proj/target/debug/c.cat proj/.hidden/d.cat \
+         proj/build/e.cat proj/.top.cat; do
+  printf 'fn f( )->Int32{return 0}\n' > "$fmt_dir/$f"
+  cp "$fmt_dir/$f" "$fmt_dir/$f.orig"
+done
+fmt_out="$("$CLAW_EXE" fmt "$fmt_dir/proj")"
+[[ "$fmt_out" == "Formatted 1 file" ]] || fail "fmt project traversal formatted the wrong set: $fmt_out"
+grep -q '^fn f() -> int32 { return 0 }$' "$fmt_dir/proj/src/a.cat" || fail "fmt did not format the project source"
+for f in proj/target/debug/c.cat proj/.hidden/d.cat proj/build/e.cat proj/.top.cat; do
+  cmp -s "$fmt_dir/$f.orig" "$fmt_dir/$f" || fail "fmt traversal rewrote $f"
+done
+# An explicitly named file is honored even inside target/.
+"$CLAW_EXE" fmt "$fmt_dir/proj/target/debug/c.cat" >/dev/null
+grep -q '^fn f() -> int32 { return 0 }$' "$fmt_dir/proj/target/debug/c.cat" || fail "fmt refused an explicitly named file"
+if [[ "$IS_POSIX" -eq 1 ]]; then
+  printf 'fn g( )->Int32{return 0}\n' > "$fmt_dir/outside.cat"
+  cp "$fmt_dir/outside.cat" "$fmt_dir/outside.orig"
+  ln -s "$fmt_dir/outside.cat" "$fmt_dir/proj/src/link.cat"
+  fmt_out="$("$CLAW_EXE" fmt "$fmt_dir/proj")"
+  [[ "$fmt_out" == "Formatted 0 files" ]] || fail "fmt traversal followed a symlink: $fmt_out"
+  cmp -s "$fmt_dir/outside.orig" "$fmt_dir/outside.cat" || fail "fmt traversal rewrote through a symlink"
+fi
+fmt_out="$("$CLAW_EXE" fmt "$fmt_dir/empty")"
+[[ "$fmt_out" == "Formatted 0 files" ]] || fail "fmt on an empty folder: $fmt_out"
+# Spacing normalization is exact, idempotent, and semantics-preserving.
+cat > "$fmt_dir/spacing.cat" <<'CAT'
+// Int32 comment { stays }
+shape Point{x:Int32,y:Int32}
+choice Signal{ready,done(Int32)}
+fn main( )->Int32{
+val p=Point{x:1,y:2}
+val values:Vec[Int32]=vec[1,2,3]
+val f:fn(Int32)->Int32=|x:Int32|x*2+1
+val bits:Int32=(p.x|p.y)&3
+val text:String=f"p.x={p.x}  Int32 {{x}}"
+val signal:Signal=done(42)
+println(text)
+println( f(values[0])+bits )
+scan i over 0..3{println(i)}
+pick signal{ready{println("ready")}done(v){println(v)}}
+val neg:Int32=-p.x+ -1
+if neg<0 and p.y>=2{println("neg")}else{println("pos")}
+return 0
+}
+CAT
+cat > "$fmt_dir/spacing.expected" <<'CAT'
+// Int32 comment { stays }
+shape Point { x: int32, y: int32 }
+choice Signal { ready, done(int32) }
+fn main() -> int32 {
+    val p = Point { x: 1, y: 2 }
+    val values: vec[int32] = vec[1, 2, 3]
+    val f: fn(int32) -> int32 = |x: int32| x * 2 + 1
+    val bits: int32 = (p.x | p.y) & 3
+    val text: string = f"p.x={p.x}  Int32 {{x}}"
+    val signal: Signal = done(42)
+    println(text)
+    println(f(values[0]) + bits)
+    scan i over 0..3 { println(i) }
+    pick signal { ready { println("ready") } done(v) { println(v) } }
+    val neg: int32 = -p.x + -1
+    if neg < 0 and p.y >= 2 { println("neg") } else { println("pos") }
+    return 0
+}
+CAT
+"$CLAW_EXE" fmt "$fmt_dir/spacing.cat" >/dev/null
+cmp -s "$fmt_dir/spacing.expected" "$fmt_dir/spacing.cat" || fail "fmt spacing output differs from the expected style"
+"$CLAW_EXE" fmt --check "$fmt_dir/spacing.cat" >/dev/null || fail "fmt spacing is not idempotent"
+"$CLAW_EXE" check "$fmt_dir/spacing.cat" >/dev/null 2>&1 || fail "fmt spacing output does not check"
+# Multi-line block comments keep their interior byte for byte.
+cat > "$fmt_dir/block_comment.cat" <<'CAT'
+fn main() -> int32 {
+/* multi
+   line { comment
+     kept as-is */
+val x:Int32=1 /* inline */+2
+return x-3
+}
+CAT
+cat > "$fmt_dir/block_comment.expected" <<'CAT'
+fn main() -> int32 {
+    /* multi
+   line { comment
+     kept as-is */
+    val x: int32 = 1 /* inline */ + 2
+    return x - 3
+}
+CAT
+"$CLAW_EXE" fmt "$fmt_dir/block_comment.cat" >/dev/null
+cmp -s "$fmt_dir/block_comment.expected" "$fmt_dir/block_comment.cat" || fail "fmt rewrote a block comment interior"
+"$CLAW_EXE" fmt --check "$fmt_dir/block_comment.cat" >/dev/null || fail "fmt block comment handling is not idempotent"
+# Import names keep their case exactly; only spacing is normalized.
+printf 'import src.lib.{Show,Token}\nfn main() -> int32 { return 0 }\n' > "$fmt_dir/import_case.cat"
+"$CLAW_EXE" fmt "$fmt_dir/import_case.cat" >/dev/null
+grep -q '^import src.lib.{ Show, Token }$' "$fmt_dir/import_case.cat" || fail "fmt changed import name case"
+# CRLF input becomes LF output.
+printf 'fn main() -> int32 {\r\nreturn 0\r\n}\r\n' > "$fmt_dir/crlf.cat"
+"$CLAW_EXE" fmt "$fmt_dir/crlf.cat" >/dev/null
+if grep -q $'\r' "$fmt_dir/crlf.cat"; then
+  fail "fmt kept CRLF line endings"
+fi
+grep -q '^    return 0$' "$fmt_dir/crlf.cat" || fail "fmt did not indent CRLF input"
+
 touch "$strict_dir/afile"
 if (cd "$strict_dir" && "$CLAW_EXE" init afile >/dev/null 2>&1); then
   fail "init reported success on an existing file"
@@ -318,5 +450,313 @@ if (cd "$strict_dir" && "$CLAW_EXE" run main.cat main.cat >/dev/null 2>&1); then
 fi
 grep -q '^fn main' "$strict_dir/main.cat" || fail "run overwrote its input source"
 
+
+# claw clean / claw init / claw.toml contract: clean only ever
+# removes the documented artifact folders of a project folder
+# (claw.toml present), never a file's parent folder, the
+# filesystem root, or the home folder; init creates root
+# main.cat with a claw.toml that parses back for any folder
+# name; invalid TOML is a coded CAT0005 rejection in check,
+# validate, and build, never a silent pass.
+clean_init_dir="$TEST_DIR/clean-init"
+mkdir -p "$clean_init_dir"
+make_probe_project() {
+  mkdir -p "$1"
+  printf '[project]\nname = "probe"\nversion = "0.1.0"\nedition = "2025"\nlicense = "MIT"\nentry = "main.cat"\n\n[dependencies]\n' > "$1/claw.toml"
+  printf 'fn main() -> Int32 { return 0 }\n' > "$1/main.cat"
+}
+clean_out="$clean_init_dir/clean.stdout"
+clean_err="$clean_init_dir/clean.stderr"
+
+proj="$clean_init_dir/proj"
+make_probe_project "$proj"
+mkdir -p "$proj/target/debug" "$proj/target/release" "$proj/target/build/cache" "$proj/build"
+touch "$proj/target/debug/a" "$proj/target/release/b" "$proj/target/build/cache/c" "$proj/build/d" "$proj/keep.txt"
+if "$CLAW_EXE" clean "$proj/main.cat" >"$clean_out" 2>"$clean_err"; then
+  fail "clean accepted a regular file as the project root"
+fi
+grep -Fq "never from a file's parent folder" "$clean_err" || fail "clean file rejection does not tutor the project folder"
+[[ -f "$proj/target/debug/a" && -f "$proj/build/d" ]] || fail "clean on a file removed parent artifacts"
+
+"$CLAW_EXE" clean "$proj" >"$clean_out" 2>"$clean_err"
+grep -Fq "target/debug (2 entries)" "$clean_out" || fail "clean default message does not name target/debug with its real count"
+grep -Fq "target/release (2 entries)" "$clean_out" || fail "clean default message does not name target/release with its real count"
+grep -Fq "3 artifact paths, 6 entries removed" "$clean_out" || fail "clean default summary count is not exact"
+if [[ "$IS_POSIX" -eq 1 ]]; then
+  grep -Fq "Removed $proj/target/debug (2 entries)" "$clean_out" || fail "clean message does not name the exact removed path"
+  grep -Fq "Removed $proj/build (2 entries)" "$clean_out" || fail "clean message does not name the exact legacy build path"
+fi
+[[ ! -e "$proj/target/debug" && ! -e "$proj/target/release" && ! -e "$proj/build" ]] || fail "clean default left in-scope artifacts"
+[[ -f "$proj/target/build/cache/c" && -f "$proj/keep.txt" && -f "$proj/main.cat" ]] || fail "clean default removed out-of-scope files"
+
+"$CLAW_EXE" clean --cache "$proj" >"$clean_out" 2>"$clean_err"
+grep -Fq "target/build/cache (2 entries)" "$clean_out" || fail "clean --cache message does not name the cache with its real count"
+[[ ! -e "$proj/target/build/cache" && -d "$proj/target/build" ]] || fail "clean --cache removed more or less than the cache"
+
+mkdir -p "$proj/target/debug" "$proj/build"
+touch "$proj/target/debug/a" "$proj/build/d"
+"$CLAW_EXE" clean --all "$proj" >"$clean_out" 2>"$clean_err"
+[[ ! -e "$proj/target" && ! -e "$proj/build" && -f "$proj/keep.txt" ]] || fail "clean --all did not remove exactly target/ plus legacy build/"
+"$CLAW_EXE" clean "$proj" >"$clean_out" 2>"$clean_err"
+grep -Fq "Nothing to clean in" "$clean_out" || fail "clean with no artifacts does not say so"
+grep -Fq "no target/debug, target/release, or build" "$clean_out" || fail "clean empty message does not name the scope"
+
+nomarker="$clean_init_dir/nomarker"
+mkdir -p "$nomarker/target/debug"
+touch "$nomarker/target/debug/keep"
+if "$CLAW_EXE" clean "$nomarker" >"$clean_out" 2>"$clean_err"; then
+  fail "clean accepted a folder without claw.toml"
+fi
+grep -Fq "no claw.toml" "$clean_err" || fail "clean no-marker rejection does not name claw.toml"
+[[ -f "$nomarker/target/debug/keep" ]] || fail "clean without a marker removed artifacts"
+if "$CLAW_EXE" clean "$clean_init_dir/nope" >"$clean_out" 2>"$clean_err"; then
+  fail "clean accepted a missing path"
+fi
+grep -Fq "path does not exist" "$clean_err" || fail "clean missing-path message changed"
+
+fake_home="$clean_init_dir/fake-home"
+make_probe_project "$fake_home"
+mkdir -p "$fake_home/target/debug"
+touch "$fake_home/target/debug/keep"
+if HOME="$fake_home" "$CLAW_EXE" clean "$fake_home" >"$clean_out" 2>"$clean_err"; then
+  fail "clean accepted the home folder"
+fi
+grep -Fq "home folder" "$clean_err" || fail "clean home rejection does not name the home folder"
+[[ -f "$fake_home/target/debug/keep" ]] || fail "clean on the home folder removed artifacts"
+if HOME="$fake_home" "$CLAW_EXE" clean "$clean_init_dir" >"$clean_out" 2>"$clean_err"; then
+  fail "clean accepted a folder containing the home folder"
+fi
+[[ -f "$fake_home/target/debug/keep" ]] || fail "clean on a home ancestor removed artifacts"
+if "$CLAW_EXE" clean / >"$clean_out" 2>"$clean_err"; then
+  fail "clean accepted the filesystem root"
+fi
+grep -Fq "filesystem root" "$clean_err" || fail "clean root rejection does not name the filesystem root"
+
+if [[ "$IS_POSIX" -eq 1 ]]; then
+  # A symlink root is judged by its real target and the message
+  # names the real paths; the link itself stays.
+  link_proj="$clean_init_dir/link-proj"
+  make_probe_project "$link_proj"
+  mkdir -p "$link_proj/target/debug"
+  touch "$link_proj/target/debug/a"
+  ln -s "$link_proj" "$clean_init_dir/link"
+  "$CLAW_EXE" clean "$clean_init_dir/link" >"$clean_out" 2>"$clean_err"
+  grep -Fq "Removed $link_proj/target/debug (2 entries)" "$clean_out" || fail "clean through a symlink root does not name the real path"
+  [[ ! -e "$link_proj/target/debug" && -L "$clean_init_dir/link" ]] || fail "clean through a symlink root removed the link or left artifacts"
+
+  # An artifact path that is a symlink loses only the link.
+  outside="$clean_init_dir/outside"
+  mkdir -p "$outside"
+  touch "$outside/keep"
+  art_proj="$clean_init_dir/art-proj"
+  make_probe_project "$art_proj"
+  mkdir -p "$art_proj/target/release"
+  touch "$art_proj/target/release/b"
+  ln -s "$outside" "$art_proj/target/debug"
+  "$CLAW_EXE" clean "$art_proj" >"$clean_out" 2>"$clean_err"
+  [[ ! -e "$art_proj/target/debug" && ! -L "$art_proj/target/debug" ]] || fail "clean left the artifact symlink"
+  [[ -f "$outside/keep" ]] || fail "clean deleted through an artifact symlink"
+  [[ ! -e "$art_proj/target/release" ]] || fail "clean skipped a real artifact beside a symlink"
+
+  # A symlinked intermediate would move the removal outside the
+  # project: refuse everything, including the in-scope build/.
+  mid_proj="$clean_init_dir/mid-proj"
+  make_probe_project "$mid_proj"
+  mkdir -p "$outside/debug" "$mid_proj/build"
+  touch "$outside/debug/keep" "$mid_proj/build/d"
+  ln -s "$outside" "$mid_proj/target"
+  if "$CLAW_EXE" clean "$mid_proj" >"$clean_out" 2>"$clean_err"; then
+    fail "clean accepted a symlinked target/ intermediate"
+  fi
+  grep -Fq "is a symlink" "$clean_err" || fail "clean intermediate-symlink rejection does not name the symlink"
+  [[ -f "$outside/debug/keep" && -f "$mid_proj/build/d" ]] || fail "clean with a symlinked intermediate removed anything"
+
+  # A regular file at an artifact path is not an artifact
+  # folder: refuse everything before removing anything.
+  file_proj="$clean_init_dir/file-proj"
+  make_probe_project "$file_proj"
+  mkdir -p "$file_proj/target" "$file_proj/build"
+  touch "$file_proj/target/debug" "$file_proj/build/d"
+  if "$CLAW_EXE" clean "$file_proj" >"$clean_out" 2>"$clean_err"; then
+    fail "clean accepted a regular file at target/debug"
+  fi
+  [[ -f "$file_proj/target/debug" && -f "$file_proj/build/d" ]] || fail "clean with a file artifact removed anything"
+fi
+
+fresh="$clean_init_dir/fresh"
+"$CLAW_EXE" init "$fresh" >"$clean_out" 2>"$clean_err"
+[[ -f "$fresh/claw.toml" && -f "$fresh/main.cat" && ! -e "$fresh/src" ]] || fail "init did not create claw.toml + root main.cat only"
+grep -Fq 'entry = "main.cat"' "$fresh/claw.toml" || fail "init claw.toml entry is not root main.cat"
+printf '[project]\nname = "fresh"\nversion = "0.1.0"\nedition = "2025"\nentry = "main.cat"\n\n[dependencies]\n' > "$clean_init_dir/fresh-expected.toml"
+cmp -s "$clean_init_dir/fresh-expected.toml" "$fresh/claw.toml" || fail "init claw.toml is not the exact license-free template"
+if grep -Fq 'license' "$fresh/claw.toml"; then fail "init template still writes a license field"; fi
+"$CLAW_EXE" run "$fresh" >"$clean_out" 2>"$clean_err" || fail "init project does not run"
+grep -Fqx "Hello, Cat!" "$clean_out" || fail "init project run output changed"
+"$CLAW_EXE" check "$fresh" >"$clean_out" 2>"$clean_err" || fail "init project does not pass claw check"
+"$CLAW_EXE" validate "$fresh" >"$clean_out" 2>"$clean_err" || fail "init project does not pass claw validate"
+grep -Fq "for project fresh (edition" "$clean_out" || fail "validate does not report the init project name"
+if "$CLAW_EXE" init "$fresh" >"$clean_out" 2>"$clean_err"; then
+  fail "init accepted an existing project"
+fi
+grep -Fq "already exists" "$clean_err" || fail "init existing-project rejection changed"
+
+# Folder names with quotes, backslashes, spaces, and unicode
+# round-trip through claw.toml escaping exactly.
+for folder_name in 'sp ace' 'proyek-ü'; do
+  named="$clean_init_dir/$folder_name"
+  "$CLAW_EXE" init "$named" >"$clean_out" 2>"$clean_err" || fail "init failed for folder name: $folder_name"
+  "$CLAW_EXE" validate "$named" >"$clean_out" 2>"$clean_err" || fail "validate failed for folder name: $folder_name"
+  grep -Fq "for project $folder_name (edition" "$clean_out" || fail "project name did not round-trip for: $folder_name"
+done
+if [[ "$IS_POSIX" -eq 1 ]]; then
+  for folder_name in 'bad"name' 'bad\name'; do
+    named="$clean_init_dir/$folder_name"
+    "$CLAW_EXE" init "$named" >"$clean_out" 2>"$clean_err" || fail "init failed for folder name: $folder_name"
+    "$CLAW_EXE" validate "$named" >"$clean_out" 2>"$clean_err" || fail "validate failed for folder name: $folder_name"
+    grep -Fq "for project $folder_name (edition" "$clean_out" || fail "project name did not round-trip for: $folder_name"
+  done
+  grep -Fq 'name = "bad\"name"' "$clean_init_dir/bad\"name/claw.toml" || fail "init did not escape a quote in the project name"
+  grep -Fq 'name = "bad\\name"' "$clean_init_dir/bad\name/claw.toml" || fail "init did not escape a backslash in the project name"
+
+  # A non-UTF-8 folder name is refused before anything is made.
+  bad_utf8_name="$(printf 'bad\xffname')"
+  if "$CLAW_EXE" init "$clean_init_dir/$bad_utf8_name" >"$clean_out" 2>"$clean_err"; then
+    fail "init accepted a non-UTF-8 folder name"
+  fi
+  grep -Fq "not valid UTF-8" "$clean_err" || fail "init non-UTF-8 rejection does not tutor UTF-8"
+  [[ ! -e "$clean_init_dir/$bad_utf8_name" ]] || fail "init created a folder for a refused name"
+
+  # An existing main.cat symlink is never written through, and
+  # the refused init writes no claw.toml either.
+  link_entry="$clean_init_dir/link-entry"
+  mkdir -p "$link_entry"
+  printf 'fn main() -> Int32 { return 7 }\n' > "$clean_init_dir/outside-main.cat"
+  ln -s "$clean_init_dir/outside-main.cat" "$link_entry/main.cat"
+  if "$CLAW_EXE" init "$link_entry" >"$clean_out" 2>"$clean_err"; then
+    fail "init accepted a symlinked main.cat"
+  fi
+  [[ ! -e "$link_entry/claw.toml" ]] || fail "refused init still wrote claw.toml"
+  grep -Fq "return 7" "$clean_init_dir/outside-main.cat" || fail "init wrote through a main.cat symlink"
+fi
+
+# A trailing separator still names the folder.
+"$CLAW_EXE" init "$clean_init_dir/trail/" >"$clean_out" 2>"$clean_err"
+grep -Fq 'name = "trail"' "$clean_init_dir/trail/claw.toml" || fail "init with a trailing separator derived the wrong name"
+
+# An existing regular main.cat is kept as-is.
+kept="$clean_init_dir/kept"
+mkdir -p "$kept"
+printf 'fn main() -> Int32 { println("kept-entry") return 0 }\n' > "$kept/main.cat"
+"$CLAW_EXE" init "$kept" >"$clean_out" 2>"$clean_err"
+grep -Fq "kept-entry" "$kept/main.cat" || fail "init overwrote an existing main.cat"
+grep -Fq "kept the existing main.cat" "$clean_out" || fail "init does not report keeping main.cat"
+
+# Invalid TOML never passes check/validate/build.
+toml_case_index=0
+check_bad_toml() {
+  toml_case_index=$((toml_case_index + 1))
+  local case_dir="$clean_init_dir/toml-bad-$toml_case_index"
+  mkdir -p "$case_dir"
+  printf 'fn main() -> Int32 { return 0 }\n' > "$case_dir/main.cat"
+  printf '%s\n' "$1" > "$case_dir/claw.toml"
+  if "$CLAW_EXE" check "$case_dir" >"$clean_out" 2>"$clean_err"; then
+    fail "check accepted invalid claw.toml: $1"
+  fi
+  grep -Fq "error[CAT0005]" "$clean_err" || fail "check invalid claw.toml is not CAT0005: $1"
+  grep -Fq "= help:" "$clean_err" || fail "check invalid claw.toml has no tutor help: $1"
+  if "$CLAW_EXE" validate "$case_dir" >"$clean_out" 2>"$clean_err"; then
+    fail "validate accepted invalid claw.toml: $1"
+  fi
+  grep -Fq "error[CAT0005]" "$clean_err" || fail "validate invalid claw.toml is not CAT0005: $1"
+}
+toml_head='[project]'
+toml_tail='version = "0.1.0"
+edition = "2025"
+license = "MIT"
+entry = "main.cat"
+
+[dependencies]'
+check_bad_toml "$toml_head
+name = \"bad\"name\"
+$toml_tail"
+check_bad_toml "$toml_head
+name = \"bad\\qname\"
+$toml_tail"
+check_bad_toml "$toml_head
+name = \"unterminated
+$toml_tail"
+check_bad_toml "$toml_head
+name = \"ok\" junk
+$toml_tail"
+check_bad_toml "$toml_head
+name = 123
+$toml_tail"
+check_bad_toml "$toml_head
+name = \"bad\\uD800\"
+$toml_tail"
+check_bad_toml "$toml_head
+name = \"dup\"
+name = \"dup2\"
+$toml_tail"
+check_bad_toml "$toml_head
+name = \"probe\"
+version = \"0.1.0\"
+edition = \"2025\"
+license = \"MIT\"
+entry = \"src/main.cat\"
+
+[dependencies]"
+check_bad_toml "$toml_head
+name = \"probe\"
+$toml_tail
+foo = \"1.0\"junk"
+check_bad_toml "$toml_head
+name = \"probe\"
+$toml_tail
+foo = { version = \"1\\q\" }"
+check_bad_toml "$toml_head
+name = \"probe\"
+$toml_tail
+foo = { version = \"1.0\", }"
+
+# The same invalid manifest fails build with CAT0005 and makes
+# no executable.
+bad_build="$clean_init_dir/toml-bad-build"
+mkdir -p "$bad_build"
+printf 'fn main() -> Int32 { return 0 }\n' > "$bad_build/main.cat"
+printf '[project]\nname = "bad"name"\nversion = "0.1.0"\nedition = "2025"\nentry = "main.cat"\n\n[dependencies]\n' > "$bad_build/claw.toml"
+if "$CLAW_EXE" build "$bad_build" >"$clean_out" 2>"$clean_err"; then
+  fail "build accepted invalid claw.toml"
+fi
+grep -Fq "error[CAT0005]" "$clean_err" || fail "build invalid claw.toml is not CAT0005"
+[[ ! -e "$bad_build/target/debug" ]] || fail "build with invalid claw.toml produced artifacts"
+
+# Valid TOML string forms decode exactly: literal strings keep
+# '#' and backslashes, basic escapes decode.
+literal_proj="$clean_init_dir/literal-proj"
+mkdir -p "$literal_proj"
+printf 'fn main() -> Int32 { return 0 }\n' > "$literal_proj/main.cat"
+printf "[project]\nname = 'lit#name'\nversion = \"0.1.0\"\nedition = \"2025\"\nentry = \"main.cat\"\n\n[dependencies]\n" > "$literal_proj/claw.toml"
+"$CLAW_EXE" validate "$literal_proj" >"$clean_out" 2>"$clean_err" || fail "validate rejected a literal-string project name"
+grep -Fq "for project lit#name (edition" "$clean_out" || fail "literal-string name did not decode exactly"
+escape_proj="$clean_init_dir/escape-proj"
+mkdir -p "$escape_proj"
+printf 'fn main() -> Int32 { return 0 }\n' > "$escape_proj/main.cat"
+printf '[project]\nname = "a\\"b\\\\c"\nversion = "0.1.0"\nedition = "2025"\nentry = "main.cat"\n\n[dependencies]\n' > "$escape_proj/claw.toml"
+"$CLAW_EXE" validate "$escape_proj" >"$clean_out" 2>"$clean_err" || fail "validate rejected escaped project name"
+grep -Fq 'for project a"b\c (edition' "$clean_out" || fail "escaped project name did not decode exactly"
+
+# src/main.cat alone is not a workspace entry any more.
+src_only="$clean_init_dir/src-only"
+mkdir -p "$src_only/src"
+printf 'fn main() -> Int32 { return 0 }\n' > "$src_only/src/main.cat"
+printf '[project]\nname = "probe"\nversion = "0.1.0"\nedition = "2025"\nentry = "main.cat"\n\n[dependencies]\n' > "$src_only/claw.toml"
+if "$CLAW_EXE" check "$src_only" >"$clean_out" 2>"$clean_err"; then
+  fail "check accepted src/main.cat as the workspace entry"
+fi
+grep -Fq "error[CAT0004]" "$clean_err" || fail "src-only workspace rejection is not CAT0004"
+grep -Fq "main.cat in the project root" "$clean_err" || fail "src-only workspace rejection does not tutor root main.cat"
+
+printf '%s\n' '[cli-status/pass] clean/init/claw.toml root, symlink, name-escape, and CAT0005 contract'
 
 printf '%s\n' 'All CLI status tests passed.'

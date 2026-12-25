@@ -1,0 +1,19 @@
+// Local staged-store shapes that stay legal: assigning a
+// borrow-capture closure into an existing local `fn`
+// binding of the same scope, and merging borrow-capture
+// closures through an `if` expression into one local
+// binding. Both are called before the owner moves, so
+// `check` and `build` agree they are exact; the stored
+// forms (tuple/shape/collection fields) reject by name
+// in the direct-store fixtures.
+fn main() -> Int32 {
+    val text = "alpha".to_string()
+    var g: fn() -> USize = || 0
+    g = || text.len()
+    println(g())
+    val h: fn() -> USize =
+        if text.len() == 5 { || text.len() } else { || 0 }
+    println(h())
+    println(text.as_str())
+    return 0
+}

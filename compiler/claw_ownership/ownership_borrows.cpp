@@ -106,20 +106,29 @@ bool OwnershipChecker::carrierNeedsCandidateTokens(
     }
     const auto candidates = borrowCandidateSet(source);
     if (typeContainsFnDeep(typeOfExpr(source))) {
-        // A closure value's provenance is its captures, never
-        // the slot it was copied from: with a proven candidate
-        // set (one capture, many, or none for a non-capturing
-        // closure) the receiving carrier guards exactly those
-        // owners. The single-token path would resolve an ident
-        // source to a borrow of the source slot itself, so an
-        // alias kept live across a rebind of that slot to
-        // another literal was rejected as assigning to a
-        // borrowed owner -- while a two-capture alias, already
-        // on this path, rebound cleanly. An unproven set (a fn
-        // parameter) keeps the conservative slot token.
+        // A borrow carrier containing an fn (`Span[fn]`,
+        // `ref Vec[fn]`, `ref fn`) guards the whole proven
+        // candidate set: the owner place the view borrows
+        // plus any capture owners tagged on it. The
+        // single-token path would name only one of those, so
+        // a one-candidate set still takes this path; an
+        // unproven set keeps the conservative slot token.
         return candidates.has_value();
     }
-    return candidates.has_value() && candidates->size() > 1;
+    if (!candidates.has_value()) {
+        return false;
+    }
+    if (candidates->size() > 1) {
+        return true;
+    }
+    // A single static Pool claim temporary (`use(claim())`
+    // beside a live claim, two claim arguments in one call)
+    // has no representative input token to hold: the claim
+    // token itself is the guard across the remaining
+    // arguments and the call.
+    return candidates->size() == 1 &&
+        candidates->front().rootBindingIdentity.rfind(
+            "static:", 0) == 0;
 }
 
 void OwnershipChecker::releaseBorrowTokenById(
@@ -237,6 +246,29 @@ bool borrowCandidatesUsable(
         [](const BorrowToken& token) {
             return !token.rootBindingIdentity.empty();
         });
+}
+
+// Exclusive root tokens for a signature's evaluated static
+// Pool claims: `ref mut` whatever the returned view kind,
+// because the claim itself is the one exclusive handle --
+// downgrading the view to a shared `ref` does not make a
+// second live claim legal. The root keys on the claim
+// identity (`src.lib::pool`), never on a local name another
+// module's same-named static could collide with.
+void addStaticClaimCandidates(
+    std::vector<BorrowToken>& candidates,
+    const FunctionSignature* signature) {
+    if (!signature) {
+        return;
+    }
+    for (const std::string& claim :
+         signature->viewReturnStaticClaims) {
+        BorrowToken token;
+        token.rootName = claim;
+        token.viewKind = "ref mut";
+        token.rootBindingIdentity = "static:" + claim;
+        addBorrowCandidate(candidates, token);
+    }
 }
 
 // Input expressions a call result may borrow from when the
@@ -425,6 +457,29 @@ OwnershipChecker::closureEnvKnowledgeOf(const Expr* expr) const {
     return ClosureEnvKnowledge::Unknown;
 }
 
+std::optional<BorrowToken>
+OwnershipChecker::ownerPlaceToken(Expr* expr) const {
+    if (!expr) {
+        return std::nullopt;
+    }
+    const ResolvedType type = typeOfExpr(expr);
+    if (type.isView()) {
+        return std::nullopt;
+    }
+    static const std::unordered_set<std::string> storageOwners = {
+        "Vec", "Array", "Map", "Set", "Queue", "Arena", "Pool"};
+    const bool storageOwner = storageOwners.count(type.name) ||
+        (semantic && semantic->lookupShapeForType(type));
+    if (!storageOwner) {
+        return std::nullopt;
+    }
+    const auto token = resolveBorrowPath(expr);
+    if (!token.has_value() || token->rootBindingIdentity.empty()) {
+        return std::nullopt;
+    }
+    return token;
+}
+
 std::optional<std::vector<BorrowToken>>
 OwnershipChecker::borrowCandidateSet(Expr* expr) const {
     if (!expr) return std::nullopt;
@@ -470,6 +525,37 @@ OwnershipChecker::borrowCandidateSet(Expr* expr) const {
                     }
                 }
             }
+        }
+        if (isBorrowCarrierType(it->second.type) &&
+            typeContainsFnDeep(it->second.type)) {
+            // A view carrier that merely contains an fn in its
+            // payload (`Span[fn]`, `Maybe[Span[fn]]`,
+            // `ref Vec[fn]`, `Result[ref fn, ArenaError]`)
+            // borrows its owner place first: the lexical token
+            // when the binding acquired one, else the parameter
+            // slot itself, exactly like the same carrier over a
+            // plain payload. Capture tokens tagged on the
+            // binding (a `ref` to a borrow-capture closure)
+            // guard their captured owners in addition, never
+            // instead: the closure provenance below names only
+            // captures, so a non-capturing payload proved the
+            // empty set and the span guarded no owner at all
+            // (push under a live `Span[fn]` passed `check`).
+            if (it->second.lexicalBorrow.has_value()) {
+                addBorrowCandidate(
+                    candidates, *it->second.lexicalBorrow);
+            } else if (candidates.empty() &&
+                       isBorrowRootType(it->second.type)) {
+                BorrowToken token;
+                token.rootName = ident->name;
+                token.rootBindingIdentity =
+                    it->second.bindingIdentity;
+                addBorrowCandidate(candidates, token);
+            }
+            if (!borrowCandidatesUsable(candidates)) {
+                return std::nullopt;
+            }
+            return candidates;
         }
         if (typeContainsFnDeep(it->second.type)) {
             // A closure value's candidates are its captures
@@ -531,6 +617,19 @@ OwnershipChecker::borrowCandidateSet(Expr* expr) const {
     if (auto* member = dynamic_cast<MemberExpr*>(expr)) {
         auto candidates = borrowCandidateSet(member->object.get());
         if (!candidates.has_value()) return std::nullopt;
+        if (candidates->empty()) {
+            // Projection of a proven-no-capture fn container
+            // (`holder.fs` over a non-capturing `Vec[fn]`):
+            // the field place itself is the owner a derived
+            // view borrows, so the empty capture set must not
+            // propagate as a proven no-owner set.
+            if (const auto place = resolveBorrowPath(expr);
+                place.has_value() &&
+                !place->rootBindingIdentity.empty()) {
+                return std::vector<BorrowToken>{*place};
+            }
+            return candidates;
+        }
         for (BorrowToken& token : *candidates) {
             token.accessPath.push_back(member->member);
         }
@@ -539,13 +638,49 @@ OwnershipChecker::borrowCandidateSet(Expr* expr) const {
     if (auto* index = dynamic_cast<IndexExpr*>(expr)) {
         auto candidates = borrowCandidateSet(index->object.get());
         if (!candidates.has_value()) return std::nullopt;
+        if (candidates->empty()) {
+            // Element place of a proven-no-capture fn
+            // container (`fs[0]`, `bags[0].span()` receiver):
+            // same owner-place rule as the field projection.
+            if (const auto place = resolveBorrowPath(expr);
+                place.has_value() &&
+                !place->rootBindingIdentity.empty()) {
+                return std::vector<BorrowToken>{*place};
+            }
+            return candidates;
+        }
         for (BorrowToken& token : *candidates) {
             token.accessPath.push_back("[]");
         }
         return candidates;
     }
     if (auto* borrow = dynamic_cast<BorrowExpr*>(expr)) {
-        return borrowCandidateSet(borrow->target.get());
+        auto candidates = borrowCandidateSet(borrow->target.get());
+        // An explicit `ref` borrows the target place itself,
+        // in addition to whatever the target value's closure
+        // provenance names: `ref fs` over a non-capturing
+        // `Vec[fn]` proved the empty capture set and guarded
+        // no owner, and `ref f` over a borrow-capture closure
+        // guarded only the captures, so rebinding the slot
+        // under the live ref passed. The place token leads,
+        // so a receiving carrier's lexical token names the
+        // borrowed place. A target whose value provenance is
+        // unknown (a fn parameter slot) still proves its
+        // place token.
+        const auto place = resolveBorrowPath(borrow->target.get());
+        if (!place.has_value() ||
+            place->rootBindingIdentity.empty()) {
+            return candidates;
+        }
+        if (!candidates.has_value()) {
+            return std::vector<BorrowToken>{*place};
+        }
+        std::vector<BorrowToken> withPlace;
+        addBorrowCandidate(withPlace, *place);
+        for (const BorrowToken& token : *candidates) {
+            addBorrowCandidate(withPlace, token);
+        }
+        return withPlace;
     }
     const auto branchTail = [](const BlockStmt* block) -> Expr* {
         if (!block || block->statements.empty()) return nullptr;
@@ -614,16 +749,25 @@ OwnershipChecker::borrowCandidateSet(Expr* expr) const {
                 if (source >= 2) {
                     return std::nullopt;
                 }
-                const auto inputSet = borrowCandidateSet(
-                    source == 0 ? binary->left.get()
-                                : binary->right.get());
+                Expr* operand = source == 0 ? binary->left.get()
+                                             : binary->right.get();
+                const auto inputSet = borrowCandidateSet(operand);
                 if (!inputSet.has_value()) {
                     return std::nullopt;
+                }
+                if (inputSet->empty()) {
+                    // A storage-owner operand whose fn payload
+                    // proved the empty capture set: the result
+                    // view borrows that place itself.
+                    if (const auto place = ownerPlaceToken(operand)) {
+                        addBorrowCandidate(candidates, *place);
+                    }
                 }
                 for (const BorrowToken& token : *inputSet) {
                     addBorrowCandidate(candidates, token);
                 }
             }
+            addStaticClaimCandidates(candidates, signature);
             if (!borrowCandidatesUsable(candidates)) {
                 return std::nullopt;
             }
@@ -701,10 +845,27 @@ OwnershipChecker::borrowCandidateSet(Expr* expr) const {
                     known = false;
                     break;
                 }
+                if (inputSet->empty()) {
+                    // A storage-owner source whose fn payload
+                    // proved the empty capture set (the
+                    // `fs.span()` receiver over a non-capturing
+                    // `Vec[fn]`, a `Map[String, fn]` get
+                    // receiver): the result view borrows that
+                    // place itself, so the proven set names it
+                    // instead of proving no owner.
+                    if (const auto place = ownerPlaceToken(input)) {
+                        addBorrowCandidate(candidates, *place);
+                    }
+                }
                 for (const BorrowToken& token : *inputSet) {
                     addBorrowCandidate(candidates, token);
                 }
             }
+            addStaticClaimCandidates(
+                candidates,
+                methodSignature.has_value()
+                    ? &methodSignature->function
+                    : signature);
             if (known && borrowCandidatesUsable(candidates)) {
                 return candidates;
             }
@@ -798,6 +959,11 @@ OwnershipChecker::borrowCandidateSet(Expr* expr) const {
                 addInput(arg);
             }
         }
+        addStaticClaimCandidates(
+            candidates,
+            methodSignature.has_value()
+                ? &methodSignature->function
+                : signature);
         if (!known || candidates.empty() ||
             !borrowCandidatesUsable(candidates)) {
             // No borrow-typed input at all also stays
@@ -1011,7 +1177,15 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowPath(Expr* expr) const
             return it->second.lexicalBorrow;
         }
         if (isBorrowRootType(it->second.type)) {
-            return BorrowToken{ident->name, {}, {}, it->second.bindingIdentity};
+            // A static Pool root keys on its identity, so a
+            // direct `take()` token and a forwarded claim
+            // token share one active-borrow list.
+            const std::string rootName =
+                it->second.bindingIdentity.rfind("static:", 0) == 0
+                    ? it->second.bindingIdentity.substr(7)
+                    : ident->name;
+            return BorrowToken{rootName, {}, {},
+                               it->second.bindingIdentity};
         }
         return std::nullopt;
     }
@@ -1158,6 +1332,20 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowPath(Expr* expr) const
             if (sourceInputs->size() == 1) {
                 return resolveBorrowPath(sourceInputs->front());
             }
+            if (sourceInputs->empty()) {
+                // A proven static return with one exclusive
+                // claim (`claim() -> ref Pool`) has exactly
+                // that claim as its representative token.
+                if (const auto candidates =
+                        borrowCandidateSet(call);
+                    candidates.has_value() &&
+                    candidates->size() == 1 &&
+                    candidates->front()
+                            .rootBindingIdentity.rfind(
+                                "static:", 0) == 0) {
+                    return candidates->front();
+                }
+            }
             return std::nullopt;
         }
         return std::nullopt;
@@ -1246,6 +1434,12 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowToken(
     token->viewKind = viewType.isView() ? viewType.viewKind
         : isBorrowedArenaResultType(viewType) ? viewType.params.front().viewKind
                                               : "ref";
+    // A static Pool claim stays exclusive even when the
+    // receiving view is the downgraded shared `ref`.
+    if (token->rootBindingIdentity.rfind("static:", 0) == 0 &&
+        sourceViewKind == "ref mut") {
+        token->viewKind = "ref mut";
+    }
     if (auto* borrowExpr = dynamic_cast<BorrowExpr*>(expr)) {
         token->viewKind = borrowExpr->isMutable ? "ref mut" : "ref";
     }
@@ -2274,7 +2468,7 @@ OwnershipChecker::acquireCarrierCandidateTokens(
             ownerPosition->first > targetDepth) {
             reportError(
                 node,
-                "Borrowed view `" + carrierType.describe() +
+                "Borrowed view `" + carrierType.describeDiagnostic() +
                     "` would still be in use after the value it "
                     "refers to is gone. Hint: keep the view inside "
                     "the block where its owner lives, or return a "
@@ -2288,6 +2482,24 @@ OwnershipChecker::acquireCarrierCandidateTokens(
             : isBorrowedArenaResultType(carrierType)
                 ? carrierType.params.front().viewKind
                 : "ref";
+        if (candidate.rootBindingIdentity.rfind("static:", 0) ==
+                0 &&
+            sourceKind == "ref mut") {
+            // The claim is exclusive whatever the receiving
+            // view kind; seed the root entry an imported
+            // claim names (a local root is seeded per
+            // function in checkFnDecl).
+            candidate.viewKind = "ref mut";
+            if (!varStates.contains(candidate.rootName)) {
+                TrackedVar root;
+                root.type.name = "Pool";
+                root.type.category = TypeCategory::Owned;
+                root.storageState = StorageState::Initialized;
+                root.bindingIdentity =
+                    candidate.rootBindingIdentity;
+                varStates[candidate.rootName] = std::move(root);
+            }
+        }
         candidate.borrowId = nextBorrowId++;
         // A token derived from a live carrier token (a copy, a
         // merge branch naming that carrier, a pick payload) is

@@ -1,0 +1,11 @@
+fn main() -> Int32 {
+    val maybe: Maybe[String] = Some("hi".to_string())
+    pick ref maybe {
+        Some(text) {
+            val stolen: String = text
+            println(stolen.as_str())
+        }
+        None { println("none") }
+    }
+    return 0
+}

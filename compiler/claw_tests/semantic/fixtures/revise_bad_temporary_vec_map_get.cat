@@ -1,0 +1,14 @@
+// A borrowing method on an element of an owned temporary Vec
+// still borrows from the temporary and is rejected.
+fn make() -> Vec[Map[String, Int32]] {
+    return vec[map{"k".to_string(): 7}]
+}
+fn main() -> Int32 {
+    val k: String = "k".to_string()
+    val got = make()[0].get(ref k)
+    pick got {
+        Some(v) { println(v) }
+        None { println("missing") }
+    }
+    return 0
+}

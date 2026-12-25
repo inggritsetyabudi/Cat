@@ -63,7 +63,10 @@ for name in "${!EXPECTED[@]}"; do
   [[ -f "$src" ]] || { echo "missing positive fixture: $src" >&2; exit 1; }
   for mode in check mir llvm; do "$CLAW_EXE" "$mode" "$src" >"$RUN_DIR/$name.$mode.log" 2>&1; done
   rm -f "$out" "$ll"; "$CLAW_EXE" build "$src" "$out" >"$RUN_DIR/$name.build.log" 2>&1
-  [[ -x "$out" && -s "$ll" ]] || { echo "positive build artifacts missing: $name" >&2; exit 1; }
+  [[ -x "$out" && ! -e "$ll" ]] || { echo "positive build artifacts wrong (executable + no sibling .ll expected): $name" >&2; exit 1; }
+  # IR for the sanitizer relink below is on demand via claw llvm.
+  "$CLAW_EXE" llvm "$src" >"$ll" 2>/dev/null
+  [[ -s "$ll" ]] || { echo "claw llvm IR missing: $name" >&2; exit 1; }
   actual="$($out | normalize)"; [[ "$actual" == "${EXPECTED[$name]}" ]] || { echo "stdout mismatch: $name" >&2; printf '%s\n' "$actual" >&2; exit 1; }
   echo "[check/mir/llvm/build/run/pass] $name"
 done
@@ -71,7 +74,7 @@ done
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) echo "[sanitizer/skip] Windows sanitizer runtime is explicitly skipped"; exit 0 ;;
 esac
-# Sanitizer relink links program .ll against runtime-ir.ll (IR
+# Sanitizer relink links program IR from `claw llvm` against runtime-ir.ll (IR
 # runtime text from the claw-runtime-ir helper beside claw;
 # CLAW_RUNTIME_IR overrides with a pre-generated .ll or helper path),
 # never the retired C runtime. Missing helper is a hard failure.

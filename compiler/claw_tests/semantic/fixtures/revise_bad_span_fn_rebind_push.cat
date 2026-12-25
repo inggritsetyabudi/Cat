@@ -1,0 +1,12 @@
+// Rebinding a Span[fn] variable to another owner's span
+// borrows the new owner: pushing it while the rebound span
+// is live is rejected.
+fn main() -> Int32 {
+    var fs: Vec[fn(Int32) -> Int32] = vec[|x: Int32| x + 1]
+    var other: Vec[fn(Int32) -> Int32] = vec[|x: Int32| x + 10]
+    var view: Span[fn(Int32) -> Int32] = fs.span()
+    view = other.span()
+    other.push(|x: Int32| x + 2)
+    println(view[0](41))
+    return 0
+}
