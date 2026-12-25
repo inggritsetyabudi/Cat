@@ -1,0 +1,69 @@
+// Anonymous-temporary provenance: scan items over a temporary
+// or literal iterable (call result, vec literal, string
+// literal, projection of a temporary) and a pick payload over
+// a temporary scrutinee root at the temporary slot itself, so
+// the MIR borrow gate tracks them instead of counting the
+// pick payload untracked and not counting the scan borrows at
+// all. Every use stays inside the scan/pick that keeps the
+// temporary owner alive, and mutating a disjoint field while
+// scanning a projection of a named owner stays legal.
+// run_mir_check_tests.sh pins scan-borrows and
+// untracked-borrow-bindings. The escaping pair is
+// mir-temporary-borrow-maybe-escape.cat (CAT0202 at check);
+// mutating the scanned owner itself is
+// mir-scan-projection-mutate.cat (CAT0202 at check).
+shape Holder {
+    values: Vec[String],
+    other: Vec[String]
+}
+
+shape Box {
+    text: String
+}
+
+implements Box {
+    fn view(self: ref) -> Str {
+        return self.text.as_str()
+    }
+}
+
+fn make_values() -> Vec[String] {
+    return vec["hello".to_string(), "world".to_string()]
+}
+
+fn make_holder() -> Holder {
+    return Holder { values: vec["hello".to_string()], other: vec[] }
+}
+
+fn make_box() -> Box {
+    return Box { text: "hello".to_string() }
+}
+
+fn ident_holder(holder: ref Holder) -> ref Holder {
+    return holder
+}
+
+fn main() {
+    scan item over make_values() {
+        println(item.len())
+    }
+    scan item over vec["a".to_string(), "b".to_string()] {
+        println(item.len())
+    }
+    scan byte over "hello" {
+        println(byte)
+    }
+    scan item over make_holder().values {
+        println(item.len())
+    }
+    pick make_box().view().get(0..2) {
+        Some(slice) { println(slice) }
+        None { println("none") }
+    }
+    var holder = make_holder()
+    scan item over ident_holder(ref holder).values {
+        holder.other.push("x".to_string())
+        println(item.len())
+    }
+    println(holder.other.len())
+}

@@ -338,18 +338,21 @@ std::vector<MirOperandEvent> mirInstEvents(
     } else if (const auto* branch = std::get_if<MirBranchInst>(&inst)) {
         out.value(branch->condition, Context::Read);
     } else if (const auto* scan = std::get_if<MirScanInst>(&inst)) {
-        if (scan->borrowsIterable &&
-            (!scan->iterable.bindingKey.empty() ||
-             !scan->iterableRootKey.empty())) {
+        if (scan->borrowsIterable) {
             // Shared borrow of the iterable owner for the whole
             // body; the item binding carries it, so owner
             // mutation/move/drop while the item is still used is
             // a borrow conflict (the AST scan token, at liveness
             // precision). The header repeats per iteration; the
             // creation event is exempt from conflicting with the
-            // item borrow it re-creates.
-            if (stats && (!scan->iterable.bindingKey.empty() ||
-                          !scan->iterableRootKey.empty())) {
+            // item borrow it re-creates. A literal/temporary
+            // iterable without a named root still creates the
+            // borrow: the item roots at the temporary slot (or
+            // the projection root behind it, which value()
+            // stamps from borrowRootKey/Name/Path), so it is
+            // tracked and an item assigned out of the scan is a
+            // temporary escape, not silently rooted at itself.
+            if (stats) {
                 ++stats->scanBorrows;
             }
             const size_t borrowIndex = out.events.size();
@@ -362,8 +365,8 @@ std::vector<MirOperandEvent> mirInstEvents(
                 borrow.key = scan->iterableRootKey;
                 borrow.name = scan->iterableRootName;
                 borrow.valueText = scan->iterableRootName;
+                borrow.path = scan->iterablePath;
             }
-            out.events[borrowIndex].path = scan->iterablePath;
             out.events[borrowIndex].scopedCarrier = true;
         } else {
             out.value(scan->iterable, Context::Read);

@@ -1,0 +1,23 @@
+// Guard: re-wrapping a pick payload whose scrutinee may
+// borrow either of two owners keeps both candidates
+// guarded on the outer carrier.
+fn inner2(a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    var c: Maybe[Span[Int32]] = None
+    if flag { c = Some(a.span()) } else { c = Some(b.span()) }
+    return c
+}
+
+fn main() -> Int32 {
+    var a = vec[1, 2, 3]
+    var b = vec[7, 8, 9]
+    val out: Maybe[Span[Int32]] = pick inner2(ref a, ref b, a.len() == 3) {
+        Some(s) { Some(s) }
+        None { None }
+    }
+    b.push(10)
+    pick out {
+        Some(s) { println(s[0]) }
+        None { println(9) }
+    }
+    return 0
+}

@@ -1,8 +1,10 @@
 // A contract method's carrier result has no body-proven
 // single source here (the implementation borrows the
 // argument, not the receiver), so merging it with `None`
-// must not collapse provenance to the receiver token and
-// skip the multi-candidate guard: the merge stays rejected.
+// binds the whole candidate set (receiver and argument):
+// mutating the argument owner while the merged carrier is
+// live conflicts instead of collapsing provenance to the
+// receiver token.
 contract Viewer {
     fn maybe_view(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]]
 }

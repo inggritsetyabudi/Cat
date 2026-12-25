@@ -1,0 +1,17 @@
+// Guard: copying a merged carrier copies the whole
+// candidate set; mutating the second candidate while the
+// copy is live conflicts even after the original's last
+// use.
+fn main() -> Int32 {
+    var a = vec[1, 2, 3]
+    var b = vec[7, 8, 9]
+    val flag = a.len() == 3
+    val m: Maybe[Span[Int32]] = if flag { Some(a.span()) } else { Some(b.span()) }
+    val n = m
+    b.push(10)
+    pick n {
+        Some(s) { println(s[0]) }
+        None { println(9) }
+    }
+    return 0
+}

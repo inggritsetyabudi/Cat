@@ -5,10 +5,26 @@ The appendix is the canonical per-form syntax status summary
 (N native / C check-staged / R rejected by name / ? unverified).
 This check keeps it from rotting silently: every entry row in the
 ten numbered groups must carry a valid status, the per-group count
-table must match the entries mechanically, the recorded basis
-commit must be present, and every local Markdown link in the file
-must resolve. It does not verify the statuses themselves against
+table must match the entries mechanically, every local Markdown
+link in the file must resolve, and the recorded basis commit must
+not be stale. It does not verify the statuses themselves against
 the compiler; that stays a review duty against STATUS/changelogs.
+
+Basis discipline (the header went stale once: it kept naming the
+PR #121 basis while the entries had moved through several
+integrations): the `Basis: commit` header names the commit the
+entries were last reconciled against, and every `basis `<hash>``
+mention before the Delta section (header + count paragraph) must
+name that same commit; historical bases belong in Delta. When a
+git history is available and the basis object is in it, the basis
+must also be an ancestor of HEAD, every first-parent commit after
+the basis that touches the appendix must change the `Basis:` line
+in the same commit, and an uncommitted appendix edit must change
+it too -- so a slice that updates entries bumps the basis to its
+own base in the same commit instead of leaving the header behind.
+Shallow checkouts (CI fetches depth 1) and tarballs have no basis
+object to compare against; the git part is skipped there and only
+the consistency rule applies.
 
 Usage: python3 compiler/claw_tests/docs/check_syntax_appendix.py [--root DIR]
 Runs inside run_doc_tests.sh (PRD documentation tests suite).
@@ -19,14 +35,84 @@ import argparse
 import collections
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import sys
 
 APPENDIX = "docs/language/syntax-appendix.md"
 STATUSES = ("N", "C", "R", "?")
+BASIS_RE = re.compile(r"^Basis: commit `([0-9a-f]{7,40})`", re.M)
 
 
 def split_row(line: str) -> list[str]:
     return [c.strip() for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
+
+
+def git(root: Path, *args: str) -> str | None:
+    """Run git in root; return stdout, or None when unavailable/failing."""
+    if shutil.which("git") is None:
+        return None
+    try:
+        proc = subprocess.run(
+            ["git", "-C", str(root), *args],
+            capture_output=True, text=True, timeout=30)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def check_basis(root: Path, text: str, basis: str) -> list[str]:
+    errors: list[str] = []
+
+    # Consistency: pre-Delta basis mentions must all name the header
+    # basis. Delta entries may cite the historical basis they landed on.
+    pre_delta = text.split("\n## Delta status", 1)[0]
+    for m in re.finditer(r"[Bb]asis:?(?: commit)? `([0-9a-f]{7,40})`",
+                         pre_delta):
+        if m.group(1) != basis:
+            errors.append(
+                f"basis mention `{m.group(1)}` before the Delta section "
+                f"!= header basis `{basis}` (stale header or count "
+                f"paragraph; historical bases belong in Delta)")
+
+    # Git staleness, only when the basis object is actually present
+    # (full clone). A shallow CI checkout cannot judge this part.
+    if git(root, "rev-parse", "--verify", "--quiet",
+           f"{basis}^{{commit}}") is None:
+        return errors
+    if git(root, "merge-base", "--is-ancestor", basis, "HEAD") is None:
+        errors.append(
+            f"header basis `{basis}` is not an ancestor of HEAD; "
+            f"reconcile the appendix against a commit in this history")
+        return errors
+    log = git(root, "log", "--first-parent", "--format=%H",
+              f"{basis}..HEAD", "--", APPENDIX) or ""
+    # Newest first. A commit that sets the Basis line to the current
+    # header basis (an integration reconciliation) covers every older
+    # appendix change in the range: lane commits cherry-picked onto a
+    # squash-merged main cannot name that main as their basis before
+    # it exists. Changes newer than that covering commit must bump.
+    for sha in log.split():
+        diff = git(root, "diff", f"{sha}^1", sha, "--", APPENDIX)
+        if diff is None:
+            continue  # root commit or unreadable; nothing to judge
+        if re.search(rf"^\+Basis: commit `{basis}`", diff, re.M):
+            break
+        if not re.search(r"^[+-]Basis: commit", diff, re.M):
+            errors.append(
+                f"appendix changed in {sha[:7]} after header basis "
+                f"`{basis}` without updating the Basis line; bump the "
+                f"basis to that slice's base in the same commit")
+    # Same rule for an uncommitted edit, so it is caught pre-commit.
+    head_text = git(root, "show", f"HEAD:{APPENDIX}")
+    if head_text is not None and head_text != text:
+        head_basis = BASIS_RE.search(head_text)
+        if head_basis and head_basis.group(1) == basis:
+            errors.append(
+                "uncommitted appendix edit does not update the Basis "
+                f"line (still `{basis}`); bump the basis to the commit "
+                "the entries now describe")
+    return errors
 
 
 def check(root: Path) -> list[str]:
@@ -36,8 +122,11 @@ def check(root: Path) -> list[str]:
     text = path.read_text()
     errors: list[str] = []
 
-    if not re.search(r"Basis: commit `[0-9a-f]{7,40}`", text):
+    basis_match = BASIS_RE.search(text)
+    if basis_match is None:
         errors.append("basis commit line missing or malformed")
+    else:
+        errors.extend(check_basis(root, text, basis_match.group(1)))
 
     counts: dict[int, collections.Counter] = {}
     table: dict[int, tuple[int, int, int, int, int]] = {}

@@ -235,5 +235,6 @@ void testStaticAndParamProvenance();
 void testMustEnterScanRebind();
 void testClosureCallProvenance();
 void testTemporaryBorrowEscape();
+void testAnonymousTemporaryProvenance();
 
 } // namespace claw::frontend::mir_analysis_tests

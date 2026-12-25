@@ -47,10 +47,27 @@ closure pengembali teks statis tetap konservatif), return
 statis fn/method di-stamp statis bukan borrow receiver, dan
 definite konflik borrow di gerbang ini adalah diagnostik
 pengguna `CAT0202` bertutor, bukan internal error (view hasil
-method pengguna juga ditolak checker AST lebih dulu). Yang
-masih dihitung untracked hanya proyeksi temporary anonim dan
-scan literal/temporary tanpa root bernama, dan root yang
-diketahui dari provenance parsial tetap dicek konflik. Sweep
+method pengguna juga ditolak checker AST lebih dulu). Proyeksi
+temporary anonim dan scan literal/temporary tanpa root
+bernama dilacak sejak 25 Des 2026: borrow-nya ber-root slot
+temporary itu sendiri (`$anon:%tN`, unik per fungsi), scan
+atas iterable literal/temporary selalu membuat borrow item
+(terhitung `scan-borrows`, termasuk proyeksi temporary dan
+proyeksi hasil call ref yang root bernama + path-nya
+di-stamp nilai iterable), dan drop/move/mutasi slot atau
+borrow `ref mut` kedua atas slot yang sama selagi borrow
+hidup adalah konflik definite seperti root bernama. Root
+slot bukan owner bernama yang bisa dipertahankan program:
+menyimpan borrow-nya melampaui statement/konstruk pembuatnya
+tetap `temporary-borrow-escape` definite (item scan yang
+di-assign ke binding luar kini tertangkap di gerbang ini
+juga, sebelumnya item ber-root dirinya sendiri dan lolos
+diam-diam). Yang masih dihitung untracked hanya sumber yang
+benar-benar tidak bisa diikuti (hasil call borrow tanpa
+stamp sumber), dan root yang diketahui dari provenance
+parsial tetap dicek konflik; rebind carrier dari nilai tak
+dikenal ber-root slot temporary tidak membersihkan root
+sebelumnya (union konservatif). Sweep
 ulang slice closure-call: 1.223 file korpus, 465 mencapai MIR,
 untracked 0, terlacak 830, definite hanya fixture konflik
 yang disengaja + escape closure yang diketahui.

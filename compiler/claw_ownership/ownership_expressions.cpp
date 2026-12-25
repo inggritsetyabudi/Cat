@@ -79,26 +79,20 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
         const auto literal = literalBoolCondition(ifExpr->condition.get());
         const bool thenFlows = thenResult.second && literal != std::optional<bool>(false);
         const bool elseFlows = elseResult.second && literal != std::optional<bool>(true);
-        // A branch that provably borrows no owner (`None`,
-        // `Fail(...)`, `Some("static")`, a static `Str`) merges
-        // with a view-carrying branch: the merged carrier may
-        // borrow exactly the view branch's owner, so that
-        // owner's token is the merged provenance and mutating
-        // or moving it while the carrier is live still
-        // conflicts. The same holds when the view branch is
-        // an unproven call whose candidate may-set -- its
-        // borrow-typed inputs, the set the MIR gate stamps --
-        // names one distinct owner: the payload-less side
-        // adds no borrow, so the merged provenance is that
-        // sole candidate. An unproven call with several
-        // distinct candidates, two different owners, or a
-        // view branch merged with an unknown-provenance
-        // branch stays rejected instead of collapsing to one
-        // root. Merges that were already legal with a wider
-        // may-set (both branches resolving to the same token,
-        // a multi-candidate carrier ident merged with `None`)
-        // keep their legacy token; the MIR gate tracks the
-        // full set for those.
+        // A branch merge is legal when the union of the
+        // branches' proven candidate may-sets is complete,
+        // however many owners it names: two different owners,
+        // an unproven call whose borrow-typed inputs name
+        // several owners (the set the MIR gate stamps), and a
+        // payload-less branch (`None`, `Fail(...)`,
+        // `Some("static")`, a static `Str`, which adds no
+        // owner) all merge, and the receiving binding,
+        // assignment, argument, or scrutinee acquires one
+        // token per candidate, so mutating or moving any
+        // candidate while the carrier is live conflicts at
+        // `check`. Only a branch whose provenance is not
+        // proven (a foreign/closure result, an unknown input)
+        // stays rejected instead of collapsing to one root.
         const BorrowProvenance thenProvenance = thenExpr
             ? borrowProvenanceOf(thenExpr)
             : BorrowProvenance{};
@@ -125,8 +119,7 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                 if (!present) mergedCandidates.push_back(token);
             }
         }
-        const bool singleCandidateMerge =
-            candidatesKnown && mergedCandidates.size() <= 1;
+        const bool provenMerge = candidatesKnown;
         const bool payloadLessMerge =
             (thenToken.has_value() && !elseToken.has_value() && elseStatic &&
              borrowProvenanceIsExact(thenExpr)) ||
@@ -140,7 +133,7 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
             (!thenToken.has_value() && !elseToken.has_value() &&
              thenStatic != elseStatic);
         const bool mergeMismatch =
-            legacyMismatch && !singleCandidateMerge;
+            legacyMismatch && !provenMerge;
         if (isBorrowCarrierType(resultType) && thenFlows && elseFlows &&
             mergeMismatch) {
             reportError(ifExpr, "Cannot merge borrowed views from different branch owners. Hint: use one owner that exists across all branches, or return an owned `String` copy.");
@@ -218,19 +211,71 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
         }
         // Same carrier-borrow rule as the pick statement: a direct
         // try_get scrutinee borrows the arena for the whole pick.
-        std::optional<BorrowToken> pickBorrow;
+        // A temporary scrutinee carrier guards every
+        // candidate owner for the whole pick (a merge of two
+        // owners, an unproven call with two borrow inputs):
+        // mutating any candidate inside a branch while the
+        // payload binding is live conflicts at `check`. The
+        // tokens carry a synthetic scrutinee key so the
+        // branch payload binding clones the whole set (see
+        // registerPickPatternBindings) and a re-wrapped
+        // payload keeps every candidate. A named carrier
+        // already holds its tagged tokens; its key is the
+        // scrutinee key.
+        std::vector<BorrowToken> pickBorrows;
         std::optional<BorrowToken> carrierBorrow;
+        std::string scrutineeCarrierKey;
         if (isBorrowCarrierType(pickedType)) {
             if (auto* ident = dynamic_cast<IdentExpr*>(pickExpr->value.get())) {
                 const auto it = varStates.find(ident->name);
                 if (it != varStates.end()) {
                     carrierBorrow = it->second.lexicalBorrow;
                 }
-            } else if (auto token = resolveBorrowToken(pickExpr->value.get(), pickedType)) {
-                token->borrowId = nextBorrowId++;
-                if (acquireBorrowToken(*token, pickExpr->value.get())) {
-                    pickBorrow = token;
-                    carrierBorrow = token;
+                scrutineeCarrierKey = ident->backendBindingKey;
+            } else {
+                scrutineeCarrierKey = "$pick-scrutinee-" +
+                    std::to_string(nextBorrowId);
+                // A proven single-candidate scrutinee keeps
+                // the legacy resolved token exactly, including
+                // a mutable Span proof (`try_span` on a
+                // `ref mut` receiver) the candidate set does
+                // not carry. A wider may-set or an unproven
+                // call acquires every candidate.
+                if (!carrierNeedsCandidateTokens(pickExpr->value.get())) {
+                    if (auto token = resolveBorrowToken(
+                            pickExpr->value.get(), pickedType)) {
+                        token->borrowId = nextBorrowId++;
+                        token->carrierBindingKey =
+                            scrutineeCarrierKey;
+                        if (acquireBorrowToken(
+                                *token, pickExpr->value.get())) {
+                            pickBorrows.push_back(*token);
+                        }
+                    }
+                } else {
+                    pickBorrows = acquireCarrierCandidateTokens(
+                        pickExpr->value.get(), pickedType,
+                        scrutineeCarrierKey, pickExpr->value.get(),
+                        scopeStack.empty() ? 0
+                                           : scopeStack.size() - 1,
+                        false);
+                    if (pickBorrows.empty() &&
+                        !borrowCandidateSet(pickExpr->value.get())
+                             .has_value()) {
+                        if (auto token = resolveBorrowToken(
+                                pickExpr->value.get(), pickedType)) {
+                            token->borrowId = nextBorrowId++;
+                            token->carrierBindingKey =
+                                scrutineeCarrierKey;
+                            if (acquireBorrowToken(
+                                    *token, pickExpr->value.get())) {
+                                pickBorrows.push_back(*token);
+                            }
+                        }
+                    }
+                }
+                if (!pickBorrows.empty()) {
+                    carrierBorrow = pickBorrows.front();
                 }
             }
         }
@@ -276,14 +321,11 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                 // the inserted `val` in the body instead. Nested
                 // patterns lower through the decision tree, which
                 // drops discarded payload temporaries itself.
-                const auto* scrutineeIdent =
-                    dynamic_cast<const IdentExpr*>(pickExpr->value.get());
                 registerPickPatternBindings(
                     branch.pattern.get(), pickedType, 0,
                     !pickUsesDecisionTree,
                     carrierBorrow.has_value() ? &*carrierBorrow : nullptr,
-                    scrutineeIdent ? scrutineeIdent->backendBindingKey
-                                   : std::string{});
+                    scrutineeCarrierKey);
             }
 
             if (branch.body) {
@@ -384,27 +426,25 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                 }
             }
             // As in the `if` merge: a proven candidate union
-            // of at most one owner (an unproven call whose
-            // borrow-typed inputs name one owner, merged with
-            // payload-less branches) is legal and binds that
-            // candidate; a wider or unknown union keeps the
-            // legacy rejection, and already-legal wider merges
-            // keep their legacy token.
-            const bool singleCandidateMerge =
-                candidatesKnown && mergedCandidates.size() <= 1;
+            // is legal however many owners it names, and the
+            // receiving binding/assignment/argument/scrutinee
+            // acquires one token per candidate; only an
+            // unknown-provenance branch keeps the legacy
+            // rejection.
+            const bool provenMerge = candidatesKnown;
             const bool legacyMismatch = tokenMismatch ||
                 (commonToken.has_value() && sawUnknown) ||
                 (commonToken.has_value() && sawPayloadLess &&
                  !tokenBranchesExact) ||
                 (!commonToken.has_value() && sawPayloadLess && sawUnknown);
             const bool mergeMismatch =
-                legacyMismatch && !singleCandidateMerge;
+                legacyMismatch && !provenMerge;
             if (isBorrowCarrierType(resultType) && mergeMismatch) {
                 reportError(pickExpr, "Cannot merge borrowed views from different branch owners. Hint: use one owner that exists across all branches, or return an owned `String` copy.");
             }
             if (isBorrowCarrierType(resultType) &&
                 (commonToken.has_value() || sawPayloadLess ||
-                 singleCandidateMerge)) {
+                 provenMerge)) {
                 BorrowProvenance merged;
                 merged.candidatesKnown = candidatesKnown;
                 merged.candidates = mergedCandidates;
@@ -427,11 +467,12 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
         }
         pathReachable = mergedState.has_value() || (pickExpr->branches.empty() && baselineReachable);
         varStates = mergedState.has_value() ? std::move(*mergedState) : baseline;
-        if (pickBorrow.has_value()) {
-            // The pick result may itself carry the borrow out (a branch
-            // tail returning the Ok payload); provenance recorded above
-            // lets the receiving binding re-acquire it.
-            releaseBorrowToken(*pickBorrow);
+        // The pick result may itself carry the borrow out (a
+        // branch tail returning the payload); provenance
+        // recorded above lets the receiving binding
+        // re-acquire every candidate.
+        for (const BorrowToken& token : pickBorrows) {
+            releaseBorrowTokenById(token);
         }
         return;
     }

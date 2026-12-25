@@ -1316,6 +1316,7 @@ int main() {
     claw::frontend::mir_analysis_tests::testMustEnterScanRebind();
     claw::frontend::mir_analysis_tests::testClosureCallProvenance();
     claw::frontend::mir_analysis_tests::testTemporaryBorrowEscape();
+    claw::frontend::mir_analysis_tests::testAnonymousTemporaryProvenance();
     testClosureEscapeSummary();
     testClosureEscapeBoundDispatch();
     testClosureEscapeBoundAbstractAmbiguous();

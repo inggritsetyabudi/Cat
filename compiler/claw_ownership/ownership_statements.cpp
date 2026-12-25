@@ -300,12 +300,15 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
         state.isStaticBorrow = bind->value && isStaticBorrowExpr(bind->value.get());
         if (isBorrowCarrierType(bindingType) && bind->value) {
             // The initializer moves a source Span binding, so a proven
-            // mutable Span keeps its proof on the copy. An
-            // external/closure call result has no proven single
-            // source, so it takes the multi-candidate path below
-            // even when a conservative token resolves.
+            // mutable Span keeps its proof on the copy. A value
+            // whose may-set is wider than one owner (a branch
+            // merge of two owners, a copy of such a carrier) or
+            // an external/closure call result with no proven
+            // single source takes the multi-candidate path
+            // below even when a conservative token resolves:
+            // this binding guards every candidate owner.
             std::optional<BorrowToken> token;
-            if (!callResultSourceUnproven(bind->value.get()) &&
+            if (!carrierNeedsCandidateTokens(bind->value.get()) &&
                 (token = resolveBorrowToken(bind->value.get(), bindingType, false, true))) {
                 token->borrowId = nextBorrowId++;
                 token->carrierBindingKey = bind->backendBindingKey;
@@ -321,14 +324,16 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                     state.lexicalBorrow = token;
                 }
             } else if (!scopeStack.empty()) {
-                // No single root resolves: a view handed back
-                // from a closure call may borrow any borrow
-                // argument or capture, so guard every candidate
-                // owner until this binding's last use.
-                state.lexicalBorrow = acquireClosureCallResultTokens(
-                    bind->value.get(), bindingType,
-                    bind->backendBindingKey, bind,
-                    scopeStack.size() - 1);
+                // Guard every candidate owner until this
+                // binding's last use.
+                const auto acquired =
+                    acquireCarrierCandidateTokens(
+                        bind->value.get(), bindingType,
+                        bind->backendBindingKey, bind,
+                        scopeStack.size() - 1, true);
+                if (!acquired.empty()) {
+                    state.lexicalBorrow = acquired.front();
+                }
             }
         }
 
@@ -512,7 +517,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                     }
                     if (assign->value) {
                         std::optional<BorrowToken> token;
-                        if (!callResultSourceUnproven(assign->value.get()) &&
+                        if (!carrierNeedsCandidateTokens(assign->value.get()) &&
                             (token = resolveBorrowToken(assign->value.get(), state.type))) {
                             token->borrowId = nextBorrowId++;
                             token->carrierBindingKey = state.backendBindingKey;
@@ -528,11 +533,15 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                             if (const auto targetPosition =
                                     findBindingPosition(
                                         state.bindingIdentity)) {
-                                state.lexicalBorrow =
-                                    acquireClosureCallResultTokens(
+                                const auto acquired =
+                                    acquireCarrierCandidateTokens(
                                         assign->value.get(), state.type,
                                         state.backendBindingKey, assign,
-                                        targetPosition->first);
+                                        targetPosition->first, true);
+                                if (!acquired.empty()) {
+                                    state.lexicalBorrow =
+                                        acquired.front();
+                                }
                             }
                         }
                     }
@@ -988,23 +997,70 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 }
             }
         }
-        // A picked borrow carrier (try_get's Result[ref T, ArenaError])
-        // keeps the arena borrowed for the whole pick: the branch
-        // binding is that borrow. A named carrier binding already
-        // holds its lexical borrow; a direct call acquires one here.
-        std::optional<BorrowToken> pickBorrow;
+        // A picked borrow carrier (try_get's Result[ref T,
+        // ArenaError]) keeps its owners borrowed for the whole
+        // pick: the branch binding is that borrow. A named
+        // carrier binding already holds its tagged tokens; a
+        // temporary (a merge of two owners, an unproven call
+        // with two borrow inputs) acquires one token per
+        // candidate here, tagged with a synthetic scrutinee
+        // key so the branch payload binding clones the whole
+        // set and mutating any candidate inside a branch
+        // conflicts at `check`.
+        std::vector<BorrowToken> pickBorrows;
         std::optional<BorrowToken> carrierBorrow;
+        std::string scrutineeCarrierKey;
         if (isBorrowCarrierType(pickedType)) {
             if (auto* ident = dynamic_cast<IdentExpr*>(pick->value.get())) {
                 const auto it = varStates.find(ident->name);
                 if (it != varStates.end()) {
                     carrierBorrow = it->second.lexicalBorrow;
                 }
-            } else if (auto token = resolveBorrowToken(pick->value.get(), pickedType)) {
-                token->borrowId = nextBorrowId++;
-                if (acquireBorrowToken(*token, pick->value.get())) {
-                    pickBorrow = token;
-                    carrierBorrow = token;
+                scrutineeCarrierKey = ident->backendBindingKey;
+            } else {
+                scrutineeCarrierKey = "$pick-scrutinee-" +
+                    std::to_string(nextBorrowId);
+                // A proven single-candidate scrutinee keeps
+                // the legacy resolved token exactly, including
+                // a mutable Span proof (`try_span` on a
+                // `ref mut` receiver) the candidate set does
+                // not carry. A wider may-set or an unproven
+                // call acquires every candidate.
+                if (!carrierNeedsCandidateTokens(pick->value.get())) {
+                    if (auto token = resolveBorrowToken(
+                            pick->value.get(), pickedType)) {
+                        token->borrowId = nextBorrowId++;
+                        token->carrierBindingKey =
+                            scrutineeCarrierKey;
+                        if (acquireBorrowToken(
+                                *token, pick->value.get())) {
+                            pickBorrows.push_back(*token);
+                        }
+                    }
+                } else {
+                    pickBorrows = acquireCarrierCandidateTokens(
+                        pick->value.get(), pickedType,
+                        scrutineeCarrierKey, pick->value.get(),
+                        scopeStack.empty() ? 0
+                                           : scopeStack.size() - 1,
+                        false);
+                    if (pickBorrows.empty() &&
+                        !borrowCandidateSet(pick->value.get())
+                             .has_value()) {
+                        if (auto token = resolveBorrowToken(
+                                pick->value.get(), pickedType)) {
+                            token->borrowId = nextBorrowId++;
+                            token->carrierBindingKey =
+                                scrutineeCarrierKey;
+                            if (acquireBorrowToken(
+                                    *token, pick->value.get())) {
+                                pickBorrows.push_back(*token);
+                            }
+                        }
+                    }
+                }
+                if (!pickBorrows.empty()) {
+                    carrierBorrow = pickBorrows.front();
                 }
             }
         }
@@ -1050,14 +1106,11 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 // the inserted `val` in the body instead. Nested
                 // patterns lower through the decision tree, which
                 // drops discarded payload temporaries itself.
-                const auto* scrutineeIdent =
-                    dynamic_cast<const IdentExpr*>(pick->value.get());
                 registerPickPatternBindings(
                     branch.pattern.get(), pickedType, 0,
                     !pickUsesDecisionTree,
                     carrierBorrow.has_value() ? &*carrierBorrow : nullptr,
-                    scrutineeIdent ? scrutineeIdent->backendBindingKey
-                                   : std::string{});
+                    scrutineeCarrierKey);
             }
 
             for (auto& stmtInBlock : branch.body->statements) {
@@ -1081,8 +1134,8 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
 
         pathReachable = mergedState.has_value() || (pick->branches.empty() && baselineReachable);
         varStates = mergedState.has_value() ? std::move(*mergedState) : baseline;
-        if (pickBorrow.has_value()) {
-            releaseBorrowToken(*pickBorrow);
+        for (const BorrowToken& token : pickBorrows) {
+            releaseBorrowTokenById(token);
         }
         return;
     }
@@ -1148,7 +1201,23 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
         if (isBorrowCarrierType(okType)) {
             // `val node = try arena.try_get(id)`: the Ok payload is a
             // borrow of the arena and stays live with this binding.
-            if (auto* ident = dynamic_cast<IdentExpr*>(tryStmt->expr.get())) {
+            // A carrier whose may-set names several owners (a
+            // merge of two `Ok(ref ...)` branches, an unproven
+            // call, a copy of such a carrier) guards every
+            // candidate under this binding's key.
+            if (carrierNeedsCandidateTokens(tryStmt->expr.get())) {
+                const auto acquired =
+                    acquireCarrierCandidateTokens(
+                        tryStmt->expr.get(), outcomeType,
+                        tryStmt->backendBindingKey, tryStmt,
+                        scopeStack.empty()
+                            ? 0
+                            : scopeStack.size() - 1,
+                        true);
+                if (!acquired.empty()) {
+                    tryState.lexicalBorrow = acquired.front();
+                }
+            } else if (auto* ident = dynamic_cast<IdentExpr*>(tryStmt->expr.get())) {
                 const auto it = varStates.find(ident->name);
                 if (it != varStates.end() && it->second.lexicalBorrow.has_value()) {
                     tryState.lexicalBorrow = it->second.lexicalBorrow;

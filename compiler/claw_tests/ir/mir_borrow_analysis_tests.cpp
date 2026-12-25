@@ -1802,4 +1802,134 @@ void testTemporaryBorrowEscape() {
            "pick payload over temporary assigned to outer binding escapes");
 }
 
+void testAnonymousTemporaryProvenance() {
+    const std::string itemKey = "$local.binding.1";
+    const std::string outKey = "$local.binding.2";
+    const std::string sliceKey = "$local.binding.3";
+    const std::string savedKey = "$local.binding.4";
+
+    // Scan item over an anonymous temporary iterable
+    // (`scan item over make()`): the item borrow roots at the
+    // temporary slot itself, so it is tracked (scan-borrows
+    // counted, untracked 0) and using it inside the scan --
+    // with the temporary dropping at scan exit -- is clean.
+    MirScanInst scan;
+    scan.itemName = "item";
+    scan.itemType = "ref String";
+    scan.iterable = owned("%t0", "");
+    scan.iterable.type = "Vec[String]";
+    scan.bodyLabel = "body";
+    scan.exitLabel = "exit";
+    scan.itemBindingKey = itemKey;
+    scan.borrowsIterable = true;
+    scan.span = IrSpan{8, 1};
+    const MirFunction scanClean = fn({
+        block("entry", {go("head")}),
+        block("head", {scan}),
+        block("body", {useRef("item", itemKey, false), go("head")}),
+        block("exit", {drop("%t0", ""), ret()}),
+    });
+    expect(definite(allFindings(scanClean)) == 0,
+           "scan item over temporary used inside scan passes");
+    expect(untrackedOf(scanClean) == 0,
+           "scan item over temporary is tracked, not untracked");
+    {
+        const MirCfg cfg = buildMirCfg(scanClean);
+        expect(analyzeMirMoves("test", scanClean, cfg, {}).scanBorrows ==
+                   1,
+               "scan over temporary counts as a scan borrow");
+    }
+
+    // Assigning that item to a binding declared before the
+    // scan lets it escape the temporary owner, which drops at
+    // scan exit: definite temporary-borrow-escape, exactly
+    // like the pick payload form. Before the temporary root
+    // was tracked, the item rooted at itself and this passed
+    // the MIR gate silently.
+    MirStoreInst assignItem;
+    assignItem.target = "out";
+    assignItem.value = refValue("item", itemKey, false);
+    assignItem.targetBindingKey = outKey;
+    assignItem.span = IrSpan{9, 1};
+    const MirFunction scanEscaped = fn({
+        block("entry", {carrierBind("out", outKey, "\"static\"",
+                                    "ref Str"),
+                        go("head")}),
+        block("head", {scan}),
+        block("body", {assignItem, go("head")}),
+        block("exit", {drop("%t0", ""), useCarrier("out", outKey),
+                       ret()}),
+    });
+    expect(hasCode(allFindings(scanEscaped),
+                   "temporary-borrow-escape",
+                   MirFindingSeverity::Definite),
+           "scan item over temporary assigned to outer binding escapes");
+    expect(untrackedOf(scanEscaped) == 0,
+           "escaped scan item provenance is tracked, not untracked");
+
+    // Pick payload over a temporary scrutinee carrier
+    // (`pick make().view().get(..)` Some(slice)): the slice
+    // roots at the temporary owner slot, so a scoped copy is
+    // tracked and clean instead of counted untracked.
+    MirPickInst pick;
+    pick.value = value("%t2");
+    pick.value.type = "Maybe[ref Str]";
+    MirPickCase some;
+    some.tag = "Some";
+    some.bindings = {"slice"};
+    some.targetLabel = "some";
+    some.bindingKeys = {sliceKey};
+    some.bindingPlaceKinds = {MirPlaceKind::Ref};
+    MirPickCase none;
+    none.tag = "None";
+    none.targetLabel = "none";
+    pick.cases = {some, none};
+    pick.span = IrSpan{10, 1};
+    MirBindingInst copy;
+    copy.name = "again";
+    copy.type = "ref Str";
+    copy.init = refValue("slice", sliceKey, false);
+    copy.bindingKey = outKey;
+    copy.placeKind = MirPlaceKind::Ref;
+    copy.span = IrSpan{11, 1};
+    const MirFunction pickScoped = fn({
+        block("entry", {pick}),
+        block("some", {copy, useRef("again", outKey, false),
+                       go("join")}),
+        block("none", {go("join")}),
+        block("join", {ret()}),
+    });
+    expect(definite(allFindings(pickScoped)) == 0,
+           "pick payload over temporary used inside pick passes");
+    expect(untrackedOf(pickScoped) == 0,
+           "pick payload over temporary is tracked, not untracked");
+
+    // The dangerous pair stays definite: storing a temporary
+    // projection borrow into a Maybe carrier
+    // (`saved = Some(make().view())`) escapes, even though
+    // its provenance root (the temporary slot) is now tracked
+    // instead of counted untracked.
+    MirCallInst methodCall;
+    methodCall.result = "%t1";
+    methodCall.callee = "Box.view";
+    methodCall.args = {owned("%t0", "")};
+    methodCall.argParamKinds = {MirPlaceKind::Ref};
+    methodCall.borrowFromReceiver = true;
+    methodCall.type = "ref Str";
+    methodCall.span = IrSpan{12, 1};
+    const MirFunction maybeEscaped = fn({block("entry", {
+        methodCall,
+        choiceMake("%t2", "Maybe[ref Str]", "Some",
+                   {refValue("%t1", "", false)}),
+        carrierBind("saved", savedKey, "%t2", "Maybe[ref Str]"),
+        useCarrier("saved", savedKey), ret(),
+    })});
+    expect(hasCode(allFindings(maybeEscaped),
+                   "temporary-borrow-escape",
+                   MirFindingSeverity::Definite),
+           "temporary projection stored in Maybe carrier escapes");
+    expect(untrackedOf(maybeEscaped) == 0,
+           "escaped Maybe carrier provenance is tracked, not untracked");
+}
+
 } // namespace claw::frontend::mir_analysis_tests

@@ -7,8 +7,10 @@ coverage-guided fuzzing campaign: every case is generated from a
 fixed seed (default 20261223) so a failure reproduces byte-for-byte
 with the same command, and the case count is sized to finish inside
 a CI job. The original families keep their exact case stream; the
-2026-12-24 extension families draw from their own seeded streams
-appended after them. Families:
+2026-12-24 and 2026-12-25 extension families draw from their own
+seeded streams appended after them (628 cases before the
+2026-12-25 extension, 778 after, at scale 1; the first 628 stay
+byte-identical). Families:
 
 - valid    structured programs (ownership/move/drop, borrow/span,
            definite assignment, choice payloads, boundary
@@ -74,6 +76,49 @@ appended after them. Families:
            the generic `-reject-build` kind remains
            for a future family whose rejection lives at native
            admission rather than `check`.
+- coll-model-valid
+           Set/Map/Queue random operation sequences (insert /
+           contains / remove / get / push / try_push / pop over
+           small key domains, Int32 and owned String elements)
+           checked op-by-op against a Python model, ending in a
+           scan that pins insertion order (Set/Map) or FIFO
+           order (Queue).
+- zero-size-valid / zero-size-reject
+           zero-size elements (`Empty`, `OnlyUnit`, nested and
+           generic `Wrap[Empty]`) across Vec/Array/Span/Set/Map
+           (key and value)/Queue/Arena/Pool with modelled
+           counts (Set holds one, Map[Empty, V] one key, pool
+           full, stale arena id); reject twins mutate the owner
+           under a live scan/span/get borrow -- zero-size gets
+           no borrow exception.
+- bare-case-valid / bare-case-reject
+           bare case elements of vec/array/set literals and
+           map key/value pools resolved from a determining
+           sibling in either order (payload case, ambiguous
+           name, shadowed variable); reject twins are all-bare
+           literals, a sibling determining another choice, map
+           pools cross-determining, a single bare element, and
+           a numeric sibling.
+- carrier-merge-valid / carrier-merge-reject
+           a carrier result from a call whose provenance is the
+           candidate may-set (contract method through a generic
+           bound, both borrow inputs naming one owner) merged
+           with a payload-less branch (`None`, `Fail(...)`,
+           static `Str`) in `if`/`pick`, `Some(call)`, and
+           `Ok(call)` forms, mutating a non-candidate owner
+           while live; reject twins mutate the sole candidate,
+           mutate one of two distinct may-set candidates
+           (including nested), or name a branch-local
+           candidate.
+- closure-bound-valid / closure-bound-reject
+           borrow-capture closure through bound dispatch beyond
+           the single forwarding shape: two forwarding hops,
+           generic-impl `Wrap[T]` forwarding (nested), an owned
+           String capture, a bound method with an extra
+           argument, and two bounds in one generic function --
+           always with a storing implementation in the program
+           receiving a `move` closure; the storing
+           instantiation of each shape is the reject twin.
 - mutate   seeded mutations of valid sources (truncation, byte
            flips/insertions/deletions, token duplication, nesting,
            giant literals, invalid UTF-8). Property: `claw check`
@@ -87,6 +132,10 @@ appended after them. Families:
            closure valid sources (one file of the workspace
            mutated, entry checked/built as a whole), so the newer
            syntax is mutation-covered too.
+- mutate-extended
+           the same mutation property over the 2026-12-25 valid
+           sources (coll-model / zero-size / bare-case /
+           carrier-merge / closure-bound).
 - garbage  random bytes and token soup under the same check
            property as mutate.
 - corpus   fixed regression fixtures in corpus/ (seeds that once
@@ -1436,6 +1485,1269 @@ fn main() -> Int32 {{
 
 
 # ------------------------------------------------------------------
+# Extension generators (2026-12-25): Set/Map/Queue model ops,
+# zero-size containers, bare-case collection siblings, carrier
+# merge with a payload-less branch, and closure escape through
+# bound dispatch beyond the single forwarding shape. Own seeded
+# streams appended after the 628-case stream, which stays
+# byte-identical. Expected stdout is computed by the Python
+# model in each generator, never copied from compiler output.
+# Valid families are dead-code clean because a sampled slice
+# builds --release, where warnings are errors.
+# ------------------------------------------------------------------
+
+def _bool(value):
+    return "true" if value else "false"
+
+
+def probe_value(lines):
+    """Last `probe = N` assignment in generated lines (model aid)."""
+    value = 0
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith("probe = "):
+            value = int(stripped.removeprefix("probe = "))
+    return value
+
+
+def probe_word(lines):
+    word = "a"
+    for line in lines:
+        stripped = line.strip()
+        if stripped.startswith('probe = "'):
+            word = stripped.split('"')[1]
+    return word
+
+
+def gen_coll_model_valid(rng, i):
+    """Random Set/Map/Queue op sequences checked against a model.
+
+    Small key domains force duplicates, removal of absent keys,
+    and reinsertion; the final scan pins insertion order (Set/Map)
+    or FIFO order (Queue), not just membership.
+    """
+    family = i % 4
+    lines, out = [], []
+    if family == 0:  # Set[Int32]
+        init = [rng.randint(0, 6) for _ in range(5)]
+        model = []
+        for key in init:
+            if key not in model:
+                model.append(key)
+        lines.append(f"    var values = set({', '.join(map(str, init))})")
+        lines.append("    var probe: Int32 = 0")
+        lines.append("    println(values.len())")
+        out.append(str(len(model)))
+        for _ in range(12):
+            op, key = rng.randrange(4), rng.randint(0, 6)
+            if op == 0:
+                lines.append(f"    println(values.insert({key}))")
+                out.append(_bool(key not in model))
+                if key not in model:
+                    model.append(key)
+            elif op == 1:
+                lines.append(f"    probe = {key}")
+                lines.append("    println(values.contains(ref probe))")
+                out.append(_bool(key in model))
+            elif op == 2:
+                lines.append(f"    probe = {key}")
+                lines.append("    println(values.remove(ref probe))")
+                out.append(_bool(key in model))
+                if key in model:
+                    model.remove(key)
+            else:
+                lines.append("    println(values.len())")
+                out.append(str(len(model)))
+        lines.append("    scan item over values {")
+        lines.append("        println(item)")
+        lines.append("    }")
+        out.extend(map(str, model))
+        lines.append("    println(values.is_empty())")
+        out.append(_bool(not model))
+        lines.append("    println(probe)")
+        out.append(str(probe_value(lines)))
+    elif family == 1:  # Map[Int32, Int32]
+        init = [(rng.randint(0, 5), rng.randint(10, 99))
+                for _ in range(4)]
+        model = {}
+        for key, value in init:
+            model[key] = value
+        literal = ", ".join(f"{k}: {v}" for k, v in init)
+        lines.append(f"    var table = map{{{literal}}}")
+        lines.append("    var probe: Int32 = 0")
+        lines.append("    println(table.len())")
+        out.append(str(len(model)))
+        for _ in range(12):
+            op, key = rng.randrange(5), rng.randint(0, 5)
+            if op == 0:
+                value = rng.randint(10, 99)
+                lines.append(
+                    f"    pick table.insert({key}, {value}) {{")
+                lines.append("        Some(old) { println(old) }")
+                lines.append("        None { println(-1) }")
+                lines.append("    }")
+                out.append(str(model.get(key, -1)))
+                model[key] = value
+            elif op == 1:
+                lines.append(f"    probe = {key}")
+                lines.append("    pick table.get(ref probe) {")
+                lines.append("        Some(value) { println(value) }")
+                lines.append("        None { println(-1) }")
+                lines.append("    }")
+                out.append(str(model.get(key, -1)))
+            elif op == 2:
+                lines.append(f"    probe = {key}")
+                lines.append("    println(table.contains(ref probe))")
+                out.append(_bool(key in model))
+            elif op == 3:
+                lines.append(f"    probe = {key}")
+                lines.append("    pick table.remove(ref probe) {")
+                lines.append("        Some(value) { println(value) }")
+                lines.append("        None { println(-1) }")
+                lines.append("    }")
+                out.append(str(model.pop(key, -1)))
+            else:
+                lines.append("    println(table.len())")
+                out.append(str(len(model)))
+        lines.append("    scan entry over table {")
+        lines.append("        println(entry.0)")
+        lines.append("        println(entry.1)")
+        lines.append("    }")
+        for key, value in model.items():
+            out.append(str(key))
+            out.append(str(value))
+        lines.append("    println(table.is_empty())")
+        out.append(_bool(not model))
+        lines.append("    println(probe)")
+        out.append(str(probe_value(lines)))
+    elif family == 2:  # Queue[Int32] FIFO
+        model = [rng.randint(1, 90) for _ in range(3)]
+        lines.append("    var queue = Queue[Int32].default()")
+        for value in model:
+            lines.append(f"    queue.push({value})")
+        lines.append("    println(queue.len())")
+        out.append(str(len(model)))
+        for _ in range(12):
+            op = rng.randrange(5)
+            if op == 0:
+                value = rng.randint(1, 90)
+                lines.append(f"    queue.push({value})")
+                lines.append("    println(queue.len())")
+                model.append(value)
+                out.append(str(len(model)))
+            elif op == 1:
+                value = rng.randint(1, 90)
+                lines.append(f"    pick queue.try_push({value}) {{")
+                lines.append("        Some(item) { println(item) }")
+                lines.append("        None { println(-1) }")
+                lines.append("    }")
+                model.append(value)
+                out.append("-1")
+            elif op == 2:
+                lines.append("    pick queue.pop() {")
+                lines.append("        Some(item) { println(item) }")
+                lines.append("        None { println(-1) }")
+                lines.append("    }")
+                out.append(str(model.pop(0) if model else -1))
+            elif op == 3:
+                lines.append("    println(queue.len())")
+                out.append(str(len(model)))
+            else:
+                lines.append("    println(queue.is_empty())")
+                out.append(_bool(not model))
+        lines.append("    scan item over queue {")
+        lines.append("        println(item)")
+        lines.append("    }")
+        out.extend(map(str, model))
+    else:  # owned String elements in all three containers
+        words = ["a", "bb", "ccc", "dd", "e"]
+        set_model, map_model, queue_model = [], {}, []
+        lines.append("    var words = Set[String].default()")
+        lines.append("    var table = Map[String, Int32].default()")
+        lines.append("    var queue = Queue[String].default()")
+        lines.append('    var probe = "a".to_string()')
+        for _ in range(14):
+            op, word = rng.randrange(6), rng.choice(words)
+            if op == 0:
+                lines.append(
+                    f'    println(words.insert("{word}".to_string()))')
+                out.append(_bool(word not in set_model))
+                if word not in set_model:
+                    set_model.append(word)
+            elif op == 1:
+                lines.append(f'    probe = "{word}".to_string()')
+                lines.append("    println(words.contains(ref probe))")
+                out.append(_bool(word in set_model))
+            elif op == 2:
+                lines.append(f'    probe = "{word}".to_string()')
+                lines.append("    println(words.remove(ref probe))")
+                out.append(_bool(word in set_model))
+                if word in set_model:
+                    set_model.remove(word)
+            elif op == 3:
+                value = rng.randint(10, 99)
+                lines.append(
+                    f'    pick table.insert("{word}".to_string(), '
+                    f"{value}) {{")
+                lines.append("        Some(old) { println(old) }")
+                lines.append("        None { println(-1) }")
+                lines.append("    }")
+                out.append(str(map_model.get(word, -1)))
+                map_model[word] = value
+            elif op == 4:
+                lines.append(f'    probe = "{word}".to_string()')
+                lines.append("    pick table.get(ref probe) {")
+                lines.append("        Some(value) { println(value) }")
+                lines.append("        None { println(-1) }")
+                lines.append("    }")
+                out.append(str(map_model.get(word, -1)))
+            else:
+                if rng.random() < 0.5:
+                    lines.append(f'    queue.push("{word}".to_string())')
+                    lines.append("    println(queue.len())")
+                    queue_model.append(word)
+                    out.append(str(len(queue_model)))
+                else:
+                    lines.append(f"    val popped_{len(out)} = queue.pop()")
+                    lines.append(f"    pick popped_{len(out)} {{")
+                    lines.append(
+                        "        Some(item) { println(item.len()) }")
+                    lines.append("        None { println(-1) }")
+                    lines.append("    }")
+                    out.append(str(len(queue_model.pop(0))
+                                   if queue_model else -1))
+        lines.append("    scan item over words {")
+        lines.append("        println(item.len())")
+        lines.append("    }")
+        out.extend(str(len(word)) for word in set_model)
+        lines.append("    scan entry over table {")
+        lines.append("        println(entry.0.len())")
+        lines.append("        println(entry.1)")
+        lines.append("    }")
+        for word, value in map_model.items():
+            out.append(str(len(word)))
+            out.append(str(value))
+        lines.append("    scan item over queue {")
+        lines.append("        println(item.len())")
+        lines.append("    }")
+        out.extend(str(len(word)) for word in queue_model)
+        lines.append("    println(words.len() + table.len() "
+                     "+ queue.len())")
+        out.append(str(len(set_model) + len(map_model)
+                       + len(queue_model)))
+        lines.append("    println(probe.len())")
+        out.append(str(len(probe_word(lines))))
+    src = ("fn main() -> Int32 {\n" + "\n".join(lines)
+           + "\n    return 0\n}\n")
+    return Case(f"coll-model-valid-{family}-{i}", "coll-model-valid",
+                src, "\n".join(out) + "\n")
+
+
+ZERO_HEADER = """@derive(Hash, Equal, Show, Default)
+shape Empty {}
+
+@derive(Hash, Equal, Show, Default)
+shape OnlyUnit {
+    u: Unit
+}
+
+@derive(Hash, Equal, Show, Default)
+shape Nested {
+    e: Empty
+    o: OnlyUnit
+}
+
+@derive(Hash, Equal, Show, Default)
+shape Wrap[T] {
+    v: T
+}
+"""
+
+
+def gen_zero_size_valid(rng, i):
+    family = i % 3
+    lines, out = [], []
+    if family == 0:  # Vec / Set / Map[Empty, V] counts
+        n = rng.randint(3, 9)
+        pops = rng.randint(0, n + 2)
+        v1, v2, v3 = (rng.randint(10, 99) for _ in range(3))
+        lines.append("    val probe = Empty {}")
+        lines.append("    var values: Vec[Empty] = vec[]")
+        for _ in range(n):
+            lines.append("    values.push(Empty {})")
+        lines.append("    println(values.len())")
+        out.append(str(n))
+        remaining = n
+        for step in range(pops):
+            lines.append(f"    val popped_{step} = values.pop()")
+            lines.append(f"    pick popped_{step} {{")
+            lines.append("        Some(item) { "
+                         "println(item.equal(ref probe)) }")
+            lines.append("        None { println(false) }")
+            lines.append("    }")
+            out.append(_bool(remaining > 0))
+            remaining = max(0, remaining - 1)
+        lines.append("    var scanned: Int32 = 0")
+        lines.append("    scan item over values {")
+        lines.append("        if item.equal(ref probe) "
+                     "{ scanned += 1 }")
+        lines.append("    }")
+        lines.append("    println(scanned)")
+        out.append(str(remaining))
+        lines.append("    var set_values = set(Empty {}, Empty {})")
+        lines.append("    println(set_values.len())")
+        out.append("1")
+        lines.append("    println(set_values.insert(Empty {}))")
+        out.append("false")
+        lines.append("    println(set_values.remove(ref probe))")
+        out.append("true")
+        lines.append("    println(set_values.insert(Empty {}))")
+        out.append("true")
+        lines.append("    println(set_values.len())")
+        out.append("1")
+        lines.append(f"    var table: Map[Empty, Int32] = "
+                     f"map{{Empty {{}}: {v1}, Empty {{}}: {v2}}}")
+        lines.append("    println(table.len())")
+        out.append("1")
+        lines.append("    pick table.get(ref probe) {")
+        lines.append("        Some(value) { println(value) }")
+        lines.append("        None { println(-1) }")
+        lines.append("    }")
+        out.append(str(v2))
+        lines.append(f"    pick table.insert(Empty {{}}, {v3}) {{")
+        lines.append("        Some(old) { println(old) }")
+        lines.append("        None { println(-1) }")
+        lines.append("    }")
+        out.append(str(v2))
+        lines.append("    pick table.remove(ref probe) {")
+        lines.append("        Some(value) { println(value) }")
+        lines.append("        None { println(-1) }")
+        lines.append("    }")
+        out.append(str(v3))
+        lines.append("    println(table.is_empty())")
+        out.append("true")
+    elif family == 1:  # Queue / Pool / Arena zero-size payloads
+        n = rng.randint(2, 7)
+        pops = rng.randint(0, n + 2)
+        cap = rng.randint(2, 4)
+        lines.append("    val probe = Empty {}")
+        lines.append("    var queue = Queue[Empty].default()")
+        for _ in range(n):
+            lines.append("    queue.push(Empty {})")
+        lines.append("    val tried = queue.try_push(Empty {})")
+        lines.append("    pick tried {")
+        lines.append("        Some(_) { println(-1) }")
+        lines.append("        None { println(queue.len()) }")
+        lines.append("    }")
+        out.append(str(n + 1))
+        remaining = n + 1
+        for step in range(pops):
+            lines.append(f"    val popped_{step} = queue.pop()")
+            lines.append(f"    pick popped_{step} {{")
+            lines.append("        Some(item) { "
+                         "println(item.equal(ref probe)) }")
+            lines.append("        None { println(false) }")
+            lines.append("    }")
+            out.append(_bool(remaining > 0))
+            remaining = max(0, remaining - 1)
+        lines.append("    println(queue.len())")
+        out.append(str(remaining))
+        lines.append(f"    var pool: Pool[Empty, {cap}] = "
+                     f"Pool[Empty, {cap}].new()")
+        lines.append(f"    scan step over 0..{cap} {{")
+        lines.append("        val id = pool.alloc(Empty {})")
+        lines.append("        if step < 0 { println(-1) }")
+        lines.append("        println(pool.get(id).equal(ref probe))")
+        lines.append("    }")
+        out.extend(["true"] * cap)
+        lines.append("    val tried_alloc = pool.try_alloc(Empty {})")
+        lines.append("    pick tried_alloc {")
+        lines.append("        Some(id) { "
+                     "println(pool.get(id).equal(ref probe)) }")
+        lines.append("        None { println(false) }")
+        lines.append("    }")
+        out.append("false")
+        lines.append("    pool.reset()")
+        lines.append("    println(pool.len())")
+        out.append("0")
+        lines.append("    val fresh = pool.alloc(Empty {})")
+        lines.append("    println(pool.get(fresh).equal(ref probe))")
+        out.append("true")
+        lines.append("    var arena: Arena[Empty] = Arena[Empty].new()")
+        lines.append("    val first = arena.alloc(Empty {})")
+        extra = rng.randint(1, 4)
+        lines.append(f"    scan step over 0..{extra} {{")
+        lines.append("        val id = arena.alloc(Empty {})")
+        lines.append("        if step < 0 { println(-1) }")
+        lines.append("        println(arena.get(id).equal(ref probe))")
+        lines.append("    }")
+        out.extend(["true"] * extra)
+        lines.append("    println(arena.len())")
+        out.append(str(1 + extra))
+        lines.append("    arena.reset()")
+        lines.append("    val stale = arena.try_get(first)")
+        lines.append("    pick stale {")
+        lines.append("        Ok(item) { "
+                     "println(item.equal(ref probe)) }")
+        lines.append("        Fail(error) {")
+        lines.append("            pick error {")
+        lines.append("                StaleId { println(\"stale\") }")
+        lines.append("                ForeignId { println(\"foreign\") }")
+        lines.append("                OutOfBounds { println(\"oob\") }")
+        lines.append("            }")
+        lines.append("        }")
+        lines.append("    }")
+        out.append("stale")
+    else:  # Array/Span, nested, generic, Map[K, Empty]
+        n = rng.randint(2, 5)
+        keys = [rng.randint(0, 5) for _ in range(4)]
+        model = []
+        for key in keys:
+            if key not in model:
+                model.append(key)
+        lines.append("    val probe = Empty {}")
+        literal = ", ".join(["Empty {}"] * n)
+        lines.append(f"    var fixed: Array[Empty, {n}] = [{literal}]")
+        lines.append("    println(fixed.len())")
+        out.append(str(n))
+        lines.append("    var scanned: Int32 = 0")
+        lines.append(f"    scan item over fixed.span(1, {n}) {{")
+        lines.append("        if item.equal(ref probe) "
+                     "{ scanned += 1 }")
+        lines.append("    }")
+        lines.append("    println(scanned)")
+        out.append(str(n - 1))
+        lines.append("    fixed[0] = Empty {}")
+        lines.append("    println(fixed[0].equal(ref probe))")
+        out.append("true")
+        lines.append("    var nesteds: Vec[Nested] = "
+                     "vec[Nested.default()]")
+        lines.append("    nesteds.push(Nested { e: Empty {}, "
+                     "o: OnlyUnit { u: () } })")
+        lines.append("    println(nesteds.len())")
+        out.append("2")
+        lines.append("    val nested_probe = Nested.default()")
+        lines.append("    scan item over nesteds {")
+        lines.append("        println(item.equal(ref nested_probe))")
+        lines.append("    }")
+        out.extend(["true", "true"])
+        lines.append("    val collected = collect(Empty {}, "
+                     "Empty {}, Empty {})")
+        lines.append("    println(collected.len())")
+        out.append("3")
+        lines.append("    val collected_set = collect_set(Empty {}, "
+                     "Empty {})")
+        out.extend(["true", "false"])  # collect_set insert prints
+        lines.append("    println(collected_set.len())")
+        out.append("1")
+        lines.append("    var wraps: Vec[Wrap[Empty]] = "
+                     "vec[Wrap { v: Empty {} }, Wrap[Empty].default()]")
+        lines.append("    println(wraps.len())")
+        out.append("2")
+        lines.append("    val wrap_probe: Wrap[Empty] = "
+                     "Wrap { v: Empty {} }")
+        lines.append("    scan item over wraps {")
+        lines.append("        println(item.equal(ref wrap_probe))")
+        lines.append("    }")
+        out.extend(["true", "true"])
+        entries = ", ".join(f"{key}: Empty {{}}" for key in keys)
+        lines.append(f"    var table: Map[Int32, Empty] = "
+                     f"map{{{entries}}}")
+        lines.append("    println(table.len())")
+        out.append(str(len(model)))
+        lines.append("    scan entry over table {")
+        lines.append("        println(entry.0)")
+        lines.append("        println(entry.1.equal(ref probe))")
+        lines.append("    }")
+        for key in model:
+            out.append(str(key))
+            out.append("true")
+        lines.append("    var units = Queue[OnlyUnit].default()")
+        lines.append("    units.push(OnlyUnit { u: () })")
+        lines.append("    units.push(OnlyUnit.default())")
+        lines.append("    val popped_unit = units.pop()")
+        lines.append("    pick popped_unit {")
+        lines.append("        Some(item) { println(item.show()) }")
+        lines.append("        None { println(\"none\") }")
+        lines.append("    }")
+        out.append("OnlyUnit { u: () }")
+        lines.append("    println(units.len())")
+        out.append("1")
+    helpers = ""
+    header = ZERO_HEADER if family == 2 else """@derive(Hash, Equal, Show, Default)
+shape Empty {}
+
+"""
+    if family == 2:
+        helpers = """fn collect[T](first: T, second: T, third: T) -> Vec[T] {
+    var values = vec[first, second]
+    values.push(third)
+    return values
+}
+fn collect_set[T](first: T, second: T) -> Set[T] with T: Hash, T: Equal {
+    var values = Set[T].default()
+    println(values.insert(first))
+    println(values.insert(second))
+    return values
+}
+"""
+    src = (header + helpers + "fn main() -> Int32 {\n"
+           + "\n".join(lines) + "\n    return 0\n}\n")
+    return Case(f"zero-size-valid-{family}-{i}", "zero-size-valid",
+                src, "\n".join(out) + "\n")
+
+
+def gen_zero_size_reject(rng, i):
+    """Zero-size elements get no borrow exception."""
+    family = i % 6
+    n = rng.randint(2, 5)
+    literal = ", ".join(["Empty {}"] * n)
+    bodies = [
+        f"""    var values: Vec[Empty] = vec[{literal}]
+    scan item over values {{
+        values.push(Empty {{}})
+        println(item.hash())
+    }}""",
+        f"""    var values: Vec[Empty] = vec[{literal}]
+    val view = values.span()
+    values.push(Empty {{}})
+    println(view.len())""",
+        """    val probe = Empty {}
+    var table: Map[Empty, Int32] = map{Empty {}: 1}
+    val got = table.get(ref probe)
+    val old = table.insert(Empty {}, 2)
+    pick got {
+        Some(value) { println(value) }
+        None { println(-1) }
+    }
+    pick old {
+        Some(value) { println(value) }
+        None { println(-1) }
+    }""",
+        """    var queue = Queue[Empty].default()
+    queue.push(Empty {})
+    queue.push(Empty {})
+    scan item over queue {
+        queue.push(Empty {})
+        println(item.hash())
+    }""",
+        """    val probe = Empty {}
+    var pool: Pool[Empty, 4] = Pool[Empty, 4].new()
+    val id = pool.alloc(Empty {})
+    val item = pool.get(id)
+    pool.reset()
+    println(item.equal(ref probe))""",
+        """    val probe = Empty {}
+    var values = set(Empty {})
+    scan item over values {
+        println(values.insert(Empty {}))
+        println(item.equal(ref probe))
+    }""",
+    ]
+    src = (ZERO_HEADER + "fn main() -> Int32 {\n" + bodies[family]
+           + "\n    return 0\n}\n")
+    return Case(f"zero-size-reject-{family}-{i}", "zero-size-reject",
+                src)
+
+
+COLOR_HEADER = """@derive(Show)
+choice Color {
+    red
+    green
+    blue
+}
+"""
+
+COLOR_HASH_EQUAL = """implements Color with Hash {
+    fn hash(self: ref) -> UInt64 {
+        return pick self {
+            red { 1 }
+            green { 2 }
+            blue { 3 }
+        }
+    }
+}
+implements Color with Equal {
+    fn equal(self: ref, other: ref Color) -> Bool {
+        return pick self {
+            red { other is red }
+            green { other is green }
+            blue { other is blue }
+        }
+    }
+}
+"""
+
+MAKE_COLOR = """fn make() -> Color {
+    return red
+}
+"""
+
+
+def gen_bare_case_valid(rng, i):
+    """Bare case elements resolved from a determining sibling."""
+    family = i % 6
+    round_no = i // 6
+    color = rng.choice(["green", "blue"])
+    other = "blue" if color == "green" else "green"
+    if family == 0:  # vec, both orders
+        elems = (f"make(), {color}, {other}" if round_no % 2 == 0
+                 else f"{color}, make(), {other}")
+        order = (["red", color, other] if round_no % 2 == 0
+                 else [color, "red", other])
+        body = f"""    val values = vec[{elems}]
+    scan item over values {{
+        println(item.show())
+    }}"""
+        src = COLOR_HEADER + MAKE_COLOR + \
+            "fn main() -> Int32 {\n" + body + "\n    return 0\n}\n"
+        return Case(f"bare-case-valid-{family}-{i}",
+                    "bare-case-valid", src,
+                    "".join(f"{name}\n" for name in order))
+    if family == 1:  # array, both orders
+        elems = (f"make(), {color}, {other}" if round_no % 2 == 0
+                 else f"{color}, make(), {other}")
+        order = (["red", color, other] if round_no % 2 == 0
+                 else [color, "red", other])
+        body = f"""    val values = [{elems}]
+    println(values[0].show())
+    println(values[1].show())
+    println(values[2].show())
+    println(values.len())"""
+        src = COLOR_HEADER + MAKE_COLOR + \
+            "fn main() -> Int32 {\n" + body + "\n    return 0\n}\n"
+        return Case(f"bare-case-valid-{family}-{i}",
+                    "bare-case-valid", src,
+                    f"{order[0]}\n{order[1]}\n{order[2]}\n3\n")
+    if family == 2:  # set with a duplicate bare element
+        elems = (f"make(), {color}, {color}, {other}"
+                 if round_no % 2 == 0
+                 else f"{color}, make(), {color}, {other}")
+        order = (["red", color, other] if round_no % 2 == 0
+                 else [color, "red", other])
+        body = f"""    var values = set({elems})
+    println(values.len())
+    val probe: Color = {color}
+    println(values.contains(ref probe))
+    scan item over values {{
+        println(item.show())
+    }}"""
+        src = COLOR_HEADER + COLOR_HASH_EQUAL + MAKE_COLOR + \
+            "fn main() -> Int32 {\n" + body + "\n    return 0\n}\n"
+        return Case(f"bare-case-valid-{family}-{i}",
+                    "bare-case-valid", src,
+                    f"3\ntrue\n{order[0]}\n{order[1]}\n{order[2]}\n")
+    if family == 3:  # map value pool / map key pool
+        value = rng.randint(10, 99)
+        if round_no % 2 == 0:
+            body = f"""    var table = map{{1: make(), 2: {color}, 3: {other}}}
+    println(table.len())
+    val two = 2
+    pick table.get(ref two) {{
+        Some(item) {{ println(item.show()) }}
+        None {{ println("missing") }}
+    }}"""
+            src = COLOR_HEADER + MAKE_COLOR + \
+                "fn main() -> Int32 {\n" + body + "\n    return 0\n}\n"
+            return Case(f"bare-case-valid-{family}-{i}",
+                        "bare-case-valid", src, f"3\n{color}\n")
+        body = f"""    var table = map{{make(): {value}, {color}: {value + 1}, {other}: {value + 2}}}
+    println(table.len())
+    val probe: Color = {color}
+    pick table.get(ref probe) {{
+        Some(item) {{ println(item) }}
+        None {{ println(-1) }}
+    }}"""
+        src = COLOR_HEADER + COLOR_HASH_EQUAL + MAKE_COLOR + \
+            "fn main() -> Int32 {\n" + body + "\n    return 0\n}\n"
+        return Case(f"bare-case-valid-{family}-{i}",
+                    "bare-case-valid", src, f"3\n{value + 1}\n")
+    if family == 4:  # payload case beside a payload-less sibling
+        level_value = rng.randint(1, 99)
+        elems = (f"make_signal(), level({level_value})"
+                 if round_no % 2 == 0
+                 else f"level({level_value}), make_signal()")
+        first, second = ((0, level_value) if round_no % 2 == 0
+                         else (level_value, 0))
+        body = f"""    val values = vec[{elems}]
+    pick values[0] {{
+        none {{ println(0) }}
+        level(value) {{ println(value) }}
+    }}
+    pick values[1] {{
+        none {{ println(0) }}
+        level(value) {{ println(value) }}
+    }}"""
+        src = """choice Signal {
+    none
+    level(Int32)
+}
+fn make_signal() -> Signal {
+    return none
+}
+""" + "fn main() -> Int32 {\n" + body + "\n    return 0\n}\n"
+        return Case(f"bare-case-valid-{family}-{i}",
+                    "bare-case-valid", src, f"{first}\n{second}\n")
+    # Ambiguous name picked by the sibling; shadowed variable wins.
+    if round_no % 2 == 0:
+        body = """    val values = vec[make_shape(), none]
+    println(values[0].show())
+    println(values[1].show())"""
+        src = """@derive(Show)
+choice Shape {
+    none
+    other
+}
+fn make_shape() -> Shape {
+    return other
+}
+""" + "fn main() -> Int32 {\n" + body + "\n    return 0\n}\n"
+        return Case(f"bare-case-valid-{family}-{i}",
+                    "bare-case-valid", src, "other\nnone\n")
+    body = f"""    val third: Color = {color}
+    println(third.show())
+    val {color}: Color = {other}
+    val values = vec[make(), {color}]
+    println(values[0].show())
+    println(values[1].show())"""
+    src = COLOR_HEADER + MAKE_COLOR + \
+        "fn main() -> Int32 {\n" + body + "\n    return 0\n}\n"
+    return Case(f"bare-case-valid-{family}-{i}", "bare-case-valid",
+                src, f"{color}\nred\n{other}\n")
+
+
+def gen_bare_case_reject(rng, i):
+    family = i % 6
+    color = rng.choice(["green", "blue"])
+    other = "blue" if color == "green" else "green"
+    if family == 0:  # every element bare: nothing determines
+        header, body = COLOR_HEADER, f"""    val values = vec[{color}, {other}]
+    println(values.len())"""
+    elif family == 1:  # sibling determines a different choice
+        header = COLOR_HEADER + """choice Shape {
+    none
+    other
+}
+fn make_shape() -> Shape {
+    return other
+}
+"""
+        body = f"""    val values = vec[make_shape(), {color}]
+    println(values.len())"""
+    elif family == 2:  # map key/value pools do not cross-determine
+        header = COLOR_HEADER + COLOR_HASH_EQUAL + MAKE_COLOR
+        body = f"""    val values = map{{{color}: make()}}
+    println(values.len())"""
+    elif family == 3:  # a single bare element has no sibling
+        header, body = COLOR_HEADER, f"""    val values = vec[{color}]
+    println(values.len())"""
+    elif family == 4:  # numeric sibling does not declare the case
+        header, body = COLOR_HEADER, f"""    val values = vec[{rng.randint(1, 9)}, {color}]
+    println(values.len())"""
+    elif i // 6 % 2 == 0:  # set of bare cases
+        header = COLOR_HEADER + COLOR_HASH_EQUAL
+        body = f"""    val values = set({color}, {other})
+    println(values.len())"""
+    else:  # array of bare cases
+        header, body = COLOR_HEADER, f"""    val values = [{color}, {other}]
+    println(values.len())"""
+    src = header + "fn main() -> Int32 {\n" + body + \
+        "\n    return 0\n}\n"
+    return Case(f"bare-case-reject-{family}-{i}", "bare-case-reject",
+                src)
+
+
+CARRIER_INNER = """fn inner2(a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    var c: Maybe[Span[Int32]] = None
+    if flag { c = Some(a.span()) } else { c = Some(b.span()) }
+    return c
+}
+"""
+
+CARRIER_SOLO = """contract Solo {
+    fn maybe_view(self: ref) -> Maybe[Span[Int32]]
+    fn span_view(self: ref) -> Span[Int32]
+}
+shape Holder {
+    values: Vec[Int32]
+}
+implements Holder with Solo {
+    fn maybe_view(self: ref) -> Maybe[Span[Int32]] {
+        return Some(self.values.span())
+    }
+    fn span_view(self: ref) -> Span[Int32] {
+        return self.values.span()
+    }
+}
+"""
+
+
+def gen_carrier_merge_valid(rng, i):
+    """Call carrier merged with a payload-less branch, one owner.
+
+    The flag alternates by round so both the carrier branch and
+    the payload-less branch execute; mutating an owner outside
+    the candidate set while the merged carrier is live is legal
+    and part of every case.
+    """
+    family = i % 6
+    live = (i // 6) % 2 == 0
+    xs = [rng.randint(1, 30) for _ in range(3)]
+    ys = [rng.randint(1, 30) for _ in range(3)]
+    extra = rng.randint(1, 30)
+    flag_expr = "other.len() == 3" if live else "other.len() == 99"
+    if family in (0, 1, 2):
+        grab = [
+            """fn grab[T](h: ref T, flag: Bool) -> Maybe[Span[Int32]] with T: Solo {
+    return if flag { h.maybe_view() } else { None }
+}
+""",
+            """fn grab[T](h: ref T, input: Maybe[Int32]) -> Maybe[Span[Int32]] with T: Solo {
+    return pick input {
+        Some(_) { h.maybe_view() }
+        None { None }
+    }
+}
+""",
+            """fn grab[T](h: ref T, flag: Bool) -> Maybe[Span[Int32]] with T: Solo {
+    return if flag { Some(h.span_view()) } else { None }
+}
+""",
+        ][family]
+        call = ("grab(ref holder, flag)" if family != 1 else
+                "grab(ref holder, Some(1))" if live else
+                "grab(ref holder, None)")
+        flag_line = "" if family == 1 else f"    val flag = {flag_expr}\n"
+        body = f"""    var holder = Holder {{ values: vec[{", ".join(map(str, xs))}] }}
+    var other = vec[{", ".join(map(str, ys))}]
+{flag_line}    val merged = {call}
+    other.push({extra})
+    pick merged {{
+        Some(view) {{ println(view[0] + view[2]) }}
+        None {{ println(-1) }}
+    }}
+    println(other.len())
+    println(other[3])
+    println(holder.values[1])"""
+        src = CARRIER_SOLO + grab + "fn main() -> Int32 {\n" + body \
+            + "\n    return 0\n}\n"
+        want = xs[0] + xs[2] if live else -1
+        return Case(f"carrier-merge-valid-{family}-{i}",
+                    "carrier-merge-valid", src,
+                    f"{want}\n4\n{extra}\n{xs[1]}\n")
+    if family == 3:  # both borrow inputs name the same owner
+        body = f"""    var data = vec[{", ".join(map(str, xs))}]
+    var other = vec[{", ".join(map(str, ys))}]
+    val flag = {flag_expr}
+    val merged: Maybe[Span[Int32]] = if flag {{ inner2(ref data, ref data, flag) }} else {{ None }}
+    other.push({extra})
+    pick merged {{
+        Some(view) {{ println(view[0] + view[2]) }}
+        None {{ println(-1) }}
+    }}
+    println(other[3])
+    data.push({extra + 1})
+    println(data[3])"""
+        src = CARRIER_INNER + "fn main() -> Int32 {\n" + body \
+            + "\n    return 0\n}\n"
+        want = xs[0] + xs[2] if live else -1
+        return Case(f"carrier-merge-valid-{family}-{i}",
+                    "carrier-merge-valid", src,
+                    f"{want}\n{extra}\n{extra + 1}\n")
+    if family == 4:  # Ok(call) merged with Fail(...)
+        value, other_value = rng.randint(1, 90), rng.randint(1, 90)
+        flag_expr = (f"other.value == {other_value}" if live
+                     else "other.value == -1")
+        body = f"""    var holder = Holder {{ value: {value} }}
+    var other = Holder {{ value: {other_value} }}
+    val flag = {flag_expr}
+    val merged: Result[ref Int32, ArenaError] = if flag {{ Ok(inner_ref(ref holder, ref holder, flag)) }} else {{ Fail(StaleId) }}
+    other.value = {other_value + 1}
+    pick merged {{
+        Ok(item) {{ println(item + 1) }}
+        Fail(_) {{ println(-1) }}
+    }}
+    println(other.value)"""
+        src = """shape Holder {
+    value: Int32
+}
+fn inner_ref(a: ref Holder, b: ref Holder, flag: Bool) -> ref Int32 {
+    var r: ref Int32 = ref a.value
+    if flag { r = ref a.value } else { r = ref b.value }
+    return r
+}
+""" + "fn main() -> Int32 {\n" + body + "\n    return 0\n}\n"
+        want = value + 1 if live else -1
+        return Case(f"carrier-merge-valid-{family}-{i}",
+                    "carrier-merge-valid", src,
+                    f"{want}\n{other_value + 1}\n")
+    # Maybe[Str] / Str merged with a static text branch.
+    word = rng.choice(["alpha", "beta", "gamma"])
+    other_word = rng.choice(["one", "two", "three"])
+    header = """fn inner_str(a: ref String, b: ref String, flag: Bool) -> Str {
+    var s: Str = a.as_str()
+    if flag { s = a.as_str() } else { s = b.as_str() }
+    return s
+}
+"""
+    if i // 6 % 2 == 0:
+        body = f"""    var text = "{word}".to_string()
+    var other = "{other_word}".to_string()
+    val flag = other.len() == {len(other_word)}
+    val merged: Maybe[Str] = if flag {{ Some(inner_str(ref text, ref text, flag)) }} else {{ Some("static") }}
+    other = "changed".to_string()
+    pick merged {{
+        Some(view) {{ println(view) }}
+        None {{ println("none") }}
+    }}
+    println(other.as_str())
+    println(text.len())"""
+        want = word
+    else:
+        body = f"""    var text = "{word}".to_string()
+    var other = "{other_word}".to_string()
+    val flag = other.len() == 99
+    val merged: Str = if flag {{ inner_str(ref text, ref text, flag) }} else {{ "static" }}
+    other = "changed".to_string()
+    println(merged)
+    println(other.as_str())
+    println(text.len())"""
+        want = "static"
+    src = header + "fn main() -> Int32 {\n" + body \
+        + "\n    return 0\n}\n"
+    return Case(f"carrier-merge-valid-{family}-{i}",
+                "carrier-merge-valid", src,
+                f"{want}\nchanged\n{len(word)}\n")
+
+
+def gen_carrier_merge_reject(rng, i):
+    family = i % 6
+    xs = [rng.randint(1, 30) for _ in range(3)]
+    ys = [rng.randint(1, 30) for _ in range(3)]
+    if family == 0:  # mutate the sole candidate while live
+        header = CARRIER_INNER
+        body = f"""    var data = vec[{", ".join(map(str, xs))}]
+    val flag = data.len() == 3
+    val merged: Maybe[Span[Int32]] = if flag {{ inner2(ref data, ref data, flag) }} else {{ None }}
+    data.push(4)
+    pick merged {{
+        Some(view) {{ println(view[0]) }}
+        None {{ println(-1) }}
+    }}"""
+    elif family == 1:  # mutate one of two may-set candidates while live
+        header = CARRIER_INNER
+        body = f"""    var a = vec[{", ".join(map(str, xs))}]
+    var b = vec[{", ".join(map(str, ys))}]
+    val flag = a.len() == 3
+    val merged: Maybe[Span[Int32]] = if flag {{ inner2(ref a, ref b, flag) }} else {{ None }}
+    a.push(4)
+    pick merged {{
+        Some(view) {{ println(view[0]) }}
+        None {{ println(-1) }}
+    }}"""
+    elif family == 2:  # branch-local candidate owner
+        header = CARRIER_INNER
+        body = f"""    var other = vec[{", ".join(map(str, ys))}]
+    val flag = other.len() == 3
+    val merged: Maybe[Span[Int32]] = if flag {{
+        var local = vec[{", ".join(map(str, xs))}]
+        if flag {{ inner2(ref local, ref local, flag) }} else {{ None }}
+    }} else {{ None }}
+    b.push(4)
+    pick merged {{
+        Some(view) {{ println(view[0]) }}
+        None {{ println(-1) }}
+    }}"""
+    elif family == 3:  # write the candidate under an Ok merge
+        value = rng.randint(1, 90)
+        header = """shape Holder {
+    value: Int32
+}
+fn inner_ref(a: ref Holder, b: ref Holder, flag: Bool) -> ref Int32 {
+    var r: ref Int32 = ref a.value
+    if flag { r = ref a.value } else { r = ref b.value }
+    return r
+}
+"""
+        body = f"""    var holder = Holder {{ value: {value} }}
+    val flag = holder.value == {value}
+    val merged: Result[ref Int32, ArenaError] = if flag {{ Ok(inner_ref(ref holder, ref holder, flag)) }} else {{ Fail(StaleId) }}
+    holder.value = {value + 1}
+    pick merged {{
+        Ok(item) {{ println(item) }}
+        Fail(_) {{ println(-1) }}
+    }}"""
+    elif family == 4:  # push the contract receiver's owner
+        header = CARRIER_SOLO + """fn grab[T](h: ref T, flag: Bool) -> Maybe[Span[Int32]] with T: Solo {
+    return if flag { h.maybe_view() } else { None }
+}
+"""
+        body = f"""    var holder = Holder {{ values: vec[{", ".join(map(str, xs))}] }}
+    val flag = holder.values.len() == 3
+    val merged = grab(ref holder, flag)
+    holder.values.push(4)
+    pick merged {{
+        Some(view) {{ println(view[0]) }}
+        None {{ println(-1) }}
+    }}"""
+    else:  # nested two-candidate merge, mutate the other candidate
+        header = CARRIER_INNER
+        body = f"""    var a = vec[{", ".join(map(str, xs))}]
+    var b = vec[{", ".join(map(str, ys))}]
+    val flag = a.len() == 3
+    val merged: Maybe[Span[Int32]] = if flag {{
+        if flag {{ inner2(ref a, ref b, flag) }} else {{ None }}
+    }} else {{ None }}
+    b.push(4)
+    pick merged {{
+        Some(view) {{ println(view[0]) }}
+        None {{ println(-1) }}
+    }}"""
+    src = header + "fn main() -> Int32 {\n" + body \
+        + "\n    return 0\n}\n"
+    return Case(f"carrier-merge-reject-{family}-{i}",
+                "carrier-merge-reject", src)
+
+
+def bound_header(wrap=False, forward2=False, amount=False):
+    """Runner contract with a call-only and a storing impl."""
+    if amount:
+        header = """contract Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32, amount: Int32) -> Int32
+}
+shape Caller { n: Int32 }
+implements Caller with Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32, amount: Int32) -> Int32 {
+        return f(amount) + self.n
+    }
+}
+shape Stash {
+    fs: Vec[fn(Int32) -> Int32]
+}
+implements Stash with Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32, amount: Int32) -> Int32 {
+        self.fs.push(f)
+        return amount
+    }
+}
+fn forward[T](v: ref mut T, f: fn(Int32) -> Int32, amount: Int32) -> Int32 with T: Runner {
+    return v.run(f, amount)
+}
+"""
+        return header
+    header = """contract Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32
+}
+shape Caller { n: Int32 }
+implements Caller with Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        return f(2) + self.n
+    }
+}
+shape Stash {
+    fs: Vec[fn(Int32) -> Int32]
+}
+implements Stash with Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        self.fs.push(f)
+        return 0
+    }
+}
+"""
+    if wrap:
+        header += """shape Wrap[T] { inner: T }
+implements Wrap[T] with Runner with T: Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        return self.inner.run(f)
+    }
+}
+"""
+    header += """fn forward[T](v: ref mut T, f: fn(Int32) -> Int32) -> Int32 with T: Runner {
+    return v.run(f)
+}
+"""
+    if forward2:
+        header += """fn forward2[T](v: ref mut T, f: fn(Int32) -> Int32) -> Int32 with T: Runner {
+    return forward(v, f)
+}
+"""
+    return header
+
+
+BOUND_USIZE_HEADER = """contract Runner {
+    fn run(self: ref mut, f: fn() -> USize) -> USize
+}
+shape Caller { n: USize }
+implements Caller with Runner {
+    fn run(self: ref mut, f: fn() -> USize) -> USize {
+        return f() + self.n
+    }
+}
+shape Stash {
+    fs: Vec[fn() -> USize]
+}
+implements Stash with Runner {
+    fn run(self: ref mut, f: fn() -> USize) -> USize {
+        self.fs.push(f)
+        return 0 as USize
+    }
+}
+fn forward[T](v: ref mut T, f: fn() -> USize) -> USize with T: Runner {
+    return v.run(f)
+}
+"""
+
+
+def gen_closure_bound_valid(rng, i):
+    """Borrow closure through bound dispatch that only calls it.
+
+    A storing implementation of the same contract is always in
+    the program and receives a `move` closure, so acceptance
+    must come from the instantiation, not from the absence of
+    a storing candidate.
+    """
+    family = i % 6
+    base, n = rng.randint(1, 90), rng.randint(1, 9)
+    if family == 0:  # two forwarding hops
+        body = f"""    val base = {base}
+    var caller = Caller {{ n: {n} }}
+    var stash = Stash {{ fs: vec[] }}
+    println(forward2(ref mut caller, |x: Int32| x + base))
+    println(forward2(ref mut stash, move |x: Int32| x + base))
+    println(stash.fs[0](2))
+    println(base)"""
+        src = bound_header(forward2=True) + \
+            "fn main() -> Int32 {\n" + body + "\n    return 0\n}\n"
+        out = f"{base + 2 + n}\n0\n{base + 2}\n{base}\n"
+    elif family == 1:  # generic-impl forwarding, both impls
+        body = f"""    val base = {base}
+    var wrapped: Wrap[Caller] = Wrap {{ inner: Caller {{ n: {n} }} }}
+    var wrapped_stash: Wrap[Stash] = Wrap {{ inner: Stash {{ fs: vec[] }} }}
+    println(forward(ref mut wrapped, |x: Int32| x + base))
+    println(forward(ref mut wrapped_stash, move |x: Int32| x + base))
+    println(wrapped_stash.inner.fs[0](2))
+    println(base)"""
+        src = bound_header(wrap=True) + \
+            "fn main() -> Int32 {\n" + body + "\n    return 0\n}\n"
+        out = f"{base + 2 + n}\n0\n{base + 2}\n{base}\n"
+    elif family == 2:  # nested generic impl + forwarding hop
+        body = f"""    val base = {base}
+    var wrapped: Wrap[Wrap[Caller]] = Wrap {{ inner: Wrap {{ inner: Caller {{ n: {n} }} }} }}
+    var stash = Stash {{ fs: vec[] }}
+    println(forward2(ref mut wrapped, |x: Int32| x + base))
+    println(forward2(ref mut stash, move |x: Int32| x + base))
+    println(stash.fs[0](2))
+    println(base)"""
+        src = bound_header(wrap=True, forward2=True) + \
+            "fn main() -> Int32 {\n" + body + "\n    return 0\n}\n"
+        out = f"{base + 2 + n}\n0\n{base + 2}\n{base}\n"
+    elif family == 3:  # owned String capture, USize signature
+        word = rng.choice(["alpha", "beta", "gamma", "delta"])
+        word2 = rng.choice(["one", "two", "three"])
+        body = f"""    val text = "{word}".to_string()
+    val bonus: USize = {n}
+    var caller = Caller {{ n: {n} }}
+    var stash = Stash {{ fs: vec[] }}
+    println(forward(ref mut caller, || text.len() + bonus))
+    val owned = "{word2}".to_string()
+    println(forward(ref mut stash, move || owned.len()))
+    println(stash.fs[0]())
+    println(text.as_str())"""
+        src = BOUND_USIZE_HEADER + "fn main() -> Int32 {\n" + body \
+            + "\n    return 0\n}\n"
+        out = f"{len(word) + 2 * n}\n0\n{len(word2)}\n{word}\n"
+    elif family == 4:  # bound method with an extra argument
+        amount = rng.randint(1, 9)
+        body = f"""    val base = {base}
+    var caller = Caller {{ n: {n} }}
+    var stash = Stash {{ fs: vec[] }}
+    println(forward(ref mut caller, |x: Int32| x + base, {amount}))
+    println(forward(ref mut stash, move |x: Int32| x + base, {amount + 1}))
+    println(stash.fs[0](2))
+    println(base)"""
+        src = bound_header(amount=True) + \
+            "fn main() -> Int32 {\n" + body + "\n    return 0\n}\n"
+        out = f"{base + amount + n}\n{amount + 1}\n{base + 2}\n{base}\n"
+    else:  # two bounds in one generic function
+        header = bound_header().replace(
+            """fn forward[T](v: ref mut T, f: fn(Int32) -> Int32) -> Int32 with T: Runner {
+    return v.run(f)
+}
+""",
+            """fn run_both[T, U](a: ref mut T, b: ref mut U, f: fn(Int32) -> Int32, g: fn(Int32) -> Int32) -> Int32 with T: Runner, U: Runner {
+    return a.run(f) + b.run(g)
+}
+""")
+        body = f"""    val base = {base}
+    var caller = Caller {{ n: {n} }}
+    var stash = Stash {{ fs: vec[] }}
+    println(run_both(ref mut caller, ref mut stash, |x: Int32| x + base, move |x: Int32| x + base + 1))
+    println(stash.fs[0](2))
+    println(base)"""
+        src = header + "fn main() -> Int32 {\n" + body \
+            + "\n    return 0\n}\n"
+        out = f"{base + 2 + n}\n{base + 3}\n{base}\n"
+    return Case(f"closure-bound-valid-{family}-{i}",
+                "closure-bound-valid", src, out)
+
+
+def gen_closure_bound_reject(rng, i):
+    """The storing instantiation of the same shapes must reject."""
+    family = i % 6
+    base = rng.randint(1, 90)
+    if family == 0:
+        header = bound_header()
+        body = f"""    val base = {base}
+    var stash = Stash {{ fs: vec[] }}
+    println(forward(ref mut stash, |x: Int32| x + base))
+    println(stash.fs[0](2))"""
+    elif family == 1:
+        header = bound_header(forward2=True)
+        body = f"""    val base = {base}
+    var stash = Stash {{ fs: vec[] }}
+    println(forward2(ref mut stash, |x: Int32| x + base))
+    println(stash.fs[0](2))"""
+    elif family == 2:
+        header = bound_header(wrap=True)
+        body = f"""    val base = {base}
+    var wrapped: Wrap[Stash] = Wrap {{ inner: Stash {{ fs: vec[] }} }}
+    println(forward(ref mut wrapped, |x: Int32| x + base))
+    println(wrapped.inner.fs[0](2))"""
+    elif family == 3:
+        header = bound_header(wrap=True, forward2=True)
+        body = f"""    val base = {base}
+    var wrapped: Wrap[Wrap[Stash]] = Wrap {{ inner: Wrap {{ inner: Stash {{ fs: vec[] }} }} }}
+    println(forward2(ref mut wrapped, |x: Int32| x + base))
+    println(wrapped.inner.inner.fs[0](2))"""
+    elif family == 4:
+        word = rng.choice(["alpha", "beta", "gamma"])
+        header = BOUND_USIZE_HEADER
+        body = f"""    val text = "{word}".to_string()
+    var stash = Stash {{ fs: vec[] }}
+    println(forward(ref mut stash, || text.len()))
+    println(stash.fs[0]())"""
+    else:
+        header = bound_header().replace(
+            """fn forward[T](v: ref mut T, f: fn(Int32) -> Int32) -> Int32 with T: Runner {
+    return v.run(f)
+}
+""",
+            """fn run_both[T, U](a: ref mut T, b: ref mut U, f: fn(Int32) -> Int32, g: fn(Int32) -> Int32) -> Int32 with T: Runner, U: Runner {
+    return a.run(f) + b.run(g)
+}
+""")
+        body = f"""    val base = {base}
+    var caller = Caller {{ n: 1 }}
+    var stash = Stash {{ fs: vec[] }}
+    println(run_both(ref mut caller, ref mut stash, |x: Int32| x + base, |x: Int32| x + base + 1))
+    println(stash.fs[0](2))"""
+    src = header + "fn main() -> Int32 {\n" + body \
+        + "\n    return 0\n}\n"
+    return Case(f"closure-bound-reject-{family}-{i}",
+                "closure-bound-reject", src)
+
+
+# ------------------------------------------------------------------
 # Mutation / garbage generation
 # ------------------------------------------------------------------
 
@@ -1574,9 +2886,12 @@ def check_property(claw, case, work):
 def execute_case(claw, case, check_only):
     with tempfile.TemporaryDirectory(prefix="cat-fuzz-") as td:
         work = pathlib.Path(td)
-        check_kinds = ("mutate", "mutate-structured", "garbage",
+        check_kinds = ("mutate", "mutate-structured",
+                       "mutate-extended", "garbage",
                        "reject", "module-reject", "arena-pool-reject",
-                       "closure-reject", "corpus-check-fail",
+                       "closure-reject", "zero-size-reject",
+                       "bare-case-reject", "carrier-merge-reject",
+                       "closure-bound-reject", "corpus-check-fail",
                        "corpus-check-pass")
         if case.kind in check_kinds or case.kind.endswith("-reject-build"):
             error, result = check_property(claw, case, work)
@@ -1792,6 +3107,50 @@ def build_cases(seed, scale):
             and i % 6 == 0
         if case.build_mutant:
             structured_builds += 1
+        cases.append(case)
+
+    # --- Extension families (2026-12-25), own seeded streams. ---
+    # Set/Map/Queue model ops, zero-size containers, bare-case
+    # collection siblings, carrier merge, closure bound dispatch:
+    # families with no generator coverage in the 628-case stream.
+    # A sampled slice of each valid family builds --release.
+    extended_bases = []
+    for gen, count, stream, sample in (
+            (gen_coll_model_valid, 24, 0xC011EC7, (3, 2)),
+            (gen_zero_size_valid, 12, 0x2E90512E, (4, 3)),
+            (gen_bare_case_valid, 12, 0xBA9ECA5E, (4, 3)),
+            (gen_carrier_merge_valid, 12, 0xCA99E9, (4, 3)),
+            (gen_closure_bound_valid, 12, 0xB09D5, (4, 3))):
+        rng = random.Random(seed ^ stream)
+        for i in range(count * scale):
+            case = gen(rng, i)
+            extended_bases.append(case)
+            # The coll family cycles with period 4, so its
+            # release slice samples period 3 to rotate families.
+            if i % sample[0] == sample[1]:
+                case.kind += "-release"
+                case.id += "-release"
+            cases.append(case)
+    for gen, count, stream in (
+            (gen_zero_size_reject, 6, 0x2E90512F),
+            (gen_bare_case_reject, 12, 0xBA9ECA5F),
+            (gen_carrier_merge_reject, 12, 0xCA99EA),
+            (gen_closure_bound_reject, 12, 0xB09D6)):
+        rng = random.Random(seed ^ stream)
+        for i in range(count * scale):
+            cases.append(gen(rng, i))
+    # Mutations of the extended valid sources, same property and
+    # capped accepted-mutant builds as mutate-structured.
+    rng = random.Random(seed ^ 0xE87E9D)
+    extended_builds = 0
+    for i in range(36 * scale):
+        base = extended_bases[rng.randrange(len(extended_bases))]
+        case = Case(f"mutate-extended-{i}", "mutate-extended",
+                    mutate(rng, base.source))
+        case.build_mutant = extended_builds < 6 * scale \
+            and i % 6 == 0
+        if case.build_mutant:
+            extended_builds += 1
         cases.append(case)
     return cases
 

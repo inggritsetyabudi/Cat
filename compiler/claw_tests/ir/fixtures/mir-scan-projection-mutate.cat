@@ -1,0 +1,26 @@
+// Dangerous pair for mir-anonymous-temporary-provenance.cat:
+// scanning a projection of a named owner
+// (`ident_holder(ref holder).values`) borrows holder.values
+// for the whole body, so pushing into holder.values while the
+// item is still used is a borrow conflict. Check rejects it
+// with CAT0202; the disjoint-field form in the provenance
+// fixture stays legal.
+shape Holder {
+    values: Vec[String]
+}
+
+fn make_holder() -> Holder {
+    return Holder { values: vec["hello".to_string()] }
+}
+
+fn ident_holder(holder: ref Holder) -> ref Holder {
+    return holder
+}
+
+fn main() {
+    var holder = make_holder()
+    scan item over ident_holder(ref holder).values {
+        holder.values.push("x".to_string())
+        println(item.len())
+    }
+}

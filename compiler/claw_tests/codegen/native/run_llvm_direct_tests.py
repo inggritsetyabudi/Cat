@@ -1123,6 +1123,14 @@ ADMITTED = {
         FRONTEND / "revise_borrow_carrier_merge_call_candidate.cat",
         "4\n9\n2\n3\ncat\n42\n16\n4\n18\n9\n43\ncat\n"
         "static\n10\n17\n5\n8\n14\n"),
+    # Carrier merge with a proven multi-owner may-set
+    # (25 Des 2026): if/pick/Span/Str/Result merges, copy,
+    # by-value temporary, scrutinee, and contract candidates
+    # bind every owner, exact in both modes.
+    "borrow-carrier-merge-mayset": (
+        FRONTEND / "revise_borrow_carrier_merge_mayset.cat",
+        "6\n14\n7\n4\n3\n3\n8\n41\n2\n1\n5\n1\n1\n1\n"
+        "8\n13\n1\n1\n1\n1\n12\n101\n21\n"),
 }
 # Bounds defects are named traps in every mode, like integer
 # overflow: the runtime defect function prints the exact fatal

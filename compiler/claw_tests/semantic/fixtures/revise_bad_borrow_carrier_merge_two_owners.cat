@@ -1,19 +1,27 @@
 // A payload-less branch does not launder two different
-// owners: Some(a)/Some(b)/None still cannot merge into one
-// carrier provenance.
+// owners: the pick-merged carrier may borrow either, so
+// mutating the second owner while it is live conflicts.
+// (The merge itself is legal; see
+// revise_borrow_carrier_merge_mayset.)
 choice Route { first second third }
+
+fn route(n: Int32) -> Route {
+    if n == 1 { return first() }
+    if n == 2 { return second() }
+    return third()
+}
 
 fn main() -> Int32 {
     var a = vec[1, 2, 3]
     var b = vec[7, 8, 9]
-    val route: Route = first()
-    val m: Maybe[Span[Int32]] = pick route {
+    val m: Maybe[Span[Int32]] = pick route(2) {
         first { Some(a.span()) }
         second { Some(b.span()) }
         third { None }
     }
+    b.push(10)
     pick m {
-        Some(s) { println(s[0]) }
+        Some(s) { println(s[1]) }
         None { println(9) }
     }
     return 0

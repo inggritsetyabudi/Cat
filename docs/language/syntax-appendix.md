@@ -1,20 +1,31 @@
 # Lampiran kanonik sintaks Cat (25 Des 2026)
 
-Basis: commit `941f1e1` (main remote, PR #121 integrasi17:
-taksonomi diagnostik CAT01xx + stack guard + penghapusan
-signature legacy `claw.toml`). Entri yang terdampak perubahan
-terakhir itu (kode CAT01xx, stack guard, signature `claw.toml`,
-`String.from` staged, `Id`/`Arena`/`Pool` tidak `Show`, method
-posisi byte hilang total) diverifikasi ulang dengan probe binary
-hasil build basis ini, bukan hanya teks dokumen; hasil probe
-dicatat di delta terakhir. Lampiran ini dokumen repo
-kanonik untuk status per bentuk sintaks; ia tidak menggantikan
-[SPEC](../../spec/SPEC.md) sebagai referensi bahasa, PRD sebagai
-keputusan desain, atau [STATUS](../compiler/STATUS.md) sebagai
-ringkasan status implementasi. Disusun dari dokumen sumber di bawah,
-hitungan tabelnya dijaga mekanis oleh
+Basis: commit `643560d` (main sesudah bare-case elemen literal
+koleksi dari sibling merge PR #130, di atas integrasi23 PR #129;
+integrasi18 gerbang MIR di `claw check`, integrasi19, Set/Map/Queue
+native #125, integrasi20-22, lalu integrasi23 zero-size final +
+bare-case sibling/generik + escape closure abstrak + carrier
+stamp/merge + warning release). Isi entri sudah mengikuti rantai
+itu per delta di bawah, tetapi header ini tertinggal menyebut
+basis lama sampai rekonsiliasi 25 Des 2026 menyamakannya ke isi
+sebenarnya: hitungan dihitung ulang mekanis dari entri, ledger G2
+dihitung ulang dari kolom Label-nya, dan entri `?`/`C`
+diverifikasi ulang dengan probe binary hasil build basis ini +
+grep sumber, bukan hanya teks dokumen; hasil probe dicatat di
+delta terakhir, dan tidak ada status yang diubah tanpa bukti.
+Lampiran ini dokumen repo kanonik untuk status per bentuk
+sintaks; ia tidak menggantikan [SPEC](../../spec/SPEC.md) sebagai
+referensi bahasa, PRD sebagai keputusan desain, atau
+[STATUS](../compiler/STATUS.md) sebagai ringkasan status
+implementasi. Disusun dari dokumen sumber di bawah, hitungan
+tabelnya dijaga mekanis oleh
 `compiler/claw_tests/docs/check_syntax_appendix.py` (jalan di doc
-tests) agar entri dan tabel hitungan tidak berpisah diam-diam.
+tests) agar entri dan tabel hitungan tidak berpisah diam-diam;
+checker yang sama menolak header basi: sebutan basis sebelum
+bagian Delta harus sama dengan baris Basis ini, dan commit
+sesudah basis yang menyentuh lampiran tanpa mengubah baris Basis
+di commit yang sama ditolak bila riwayat git tersedia (slice yang
+mengubah entri menaikkan basis ke basis slice-nya sendiri).
 
 Kode status: **N** = native terbukti (lowering + eksekusi native
 backend default `llvm-direct-lld` menurut sumber); **C** = check
@@ -31,16 +42,17 @@ FFI = [frontend-syntax-inventory.md](../compiler/frontend-syntax-inventory.md)
 (ID F-*); STATUS = [STATUS.md](../compiler/STATUS.md);
 SPEC = [SPEC.md](../../spec/SPEC.md);
 BM = [builtin-methods.md](../compiler/builtin-methods.md);
-CL22 = changelog `docs/changelog/2026-12-22-*.md` dan
-`2026-12-23-*.md` disebut namanya
+CL22 = changelog `docs/changelog/2026-12-22-*.md`,
+CL23 = `2026-12-23-*.md`, CL24 = `2026-12-24-*.md`,
+CL25 = `2026-12-25-*.md`, disebut namanya
 (indeks: [changelog](../changelog/README.md)).
-Peringatan basi: baris FFI/SFI/SPEC yang tertinggal dari STATUS/CL22
+Peringatan basi: baris FFI/SFI/SPEC yang tertinggal dari STATUS/changelog
 soal native Array/Vec/Pool/f-string/closure dan Fase 4 (FFI
 F-TYPE-10/12/16, F-LEX-09, F-TYPE-18, F-EXPR-22; SFI baris
 Array/Vec/Span dan f-string; SPEC baris backend dan
 closure/f-string) diselaraskan 22 Des 2026 bersama lampiran ini.
 Baris inventaris lain bisa tetap tertinggal; di lampiran ini status
-mengikuti sumber termuda yang eksplisit (STATUS/CL22/BM), dan
+mengikuti sumber termuda yang eksplisit (STATUS/changelog/BM), dan
 ketertinggalan yang diketahui dicatat, bukan disembunyikan.
 
 ## 1. Modul / share / import
@@ -59,7 +71,7 @@ menyeberang modul, diimpor per nama (tanpa qualified type).
 | `import super.{ sibling }` | impor satu level ke atas, wajib kurung grup | N | SFI; FFI F-DECL-17 |
 | literal shape/view lintas modul | konstruksi hanya modul pendefinisi; luar lewat `share fn` factory/`Type.new` | R | CL22 share-contract-view-literal; FFI F-DECL-06, F-EXPR-07 |
 | field non-`share` diakses lintas modul (baca/tulis/borrow) | field privat modul pendefinisi | R | STATUS Modules; FFI F-DECL-05 |
-| field `view shape` non-`share` dibaca lintas modul | pengecualian visibilitas view: hari ini baca field non-`share` view hasil factory lintas modul lolos `claw check` (probe workspace 24 Des 2026), tetapi ratifikasinya belum diputuskan Setya — status tetap `?`, perilaku aktual dicatat apa adanya | ? | STATUS Modules; CL22 share-contract residual |
+| field `view shape` non-`share` dibaca lintas modul | pengecualian visibilitas view: hari ini baca field non-`share` view hasil factory lintas modul lolos `claw check` (probe workspace 24 Des, diulang 25 Des 2026; kontrasnya field non-`share` shape biasa lintas modul ditolak `CAT0110`), tetapi ratifikasinya belum diputuskan Setya — status tetap `?`, perilaku aktual dicatat apa adanya | ? | STATUS Modules; CL22 share-contract residual |
 | `implements` inherent pada tipe impor (orphan) | blok inherent hanya di modul pendefinisi tipe | R | STATUS Modules; FFI F-DECL-11 |
 | qualified type `module.Name` (tipe/bound/literal/`api.Point.new()`) | bukan sintaks Cat; impor per nama/alias lalu nama polos | R | CL22 tutor-share-import; SFI Types |
 | import item privat/tidak ada/beda kapital/`static`/re-export | tiap sebab ditolak dengan tutor perbaikannya sendiri | R | CL22 tutor-share-import |
@@ -90,7 +102,7 @@ Konsep kelompok: deklarasi eksplisit bertipe; `val` tak berubah,
 | `choice Name { variant(Payload), ... }` | tipe jumlah, varian pengguna huruf kecil, payload posisional saja; varian payload-less (semua/campuran) native di binding beranotasi/parameter/return/field shape/elemen Vec-Array-Map/pick/`is`/derive Show, operand perbandingan `color == green` mengambil expected type dari operand choice lain, elemen literal koleksi (`vec`/`Array`/`set`, kunci/nilai `map` pool terpisah) dari elemen sibling yang menentukan tipe elemen; nama case telanjang tanpa expected type ditolak `CAT0116` bernama choice-nya + tutor anotasi (bukan `Undefined variable`), ambigu dua choice dinamai keduanya, salah kapital dinamai ejaan persisnya | N | SFI; FFI F-DECL-07; CL24 choice-payloadless (`revise_choice_payloadless_native.cat` exact debug+release + 4 fixture bad bare-variant/carrier) |
 | payload choice bernama (deklarasi/pattern/konstruksi) | ditolak + hint bungkus shape | R | SFI; FFI F-DECL-07 |
 | payload choice borrowed (`ref`/`Str`/`Span[T]`, termasuk `Maybe[Span[T]]`/`Maybe[Str]`/`Result[ref T, ArenaError]` bersarang dan payload kedua) | payload choice wajib owned seperti field shape biasa; borrow tidak dilacak masuk choice, jadi ditolak `CAT0114` bertutor simpan owned/keep local | R | CL23 choice-span-payload (`revise_bad_choice_span_payload.cat` + 3 fixture sejenis) |
-| `contract Name { fn ... }` signature saja | kontrak perilaku; body metode bukan default method | C | FFI F-DECL-08 (MIR tanpa representasi contract) |
+| `contract Name { fn ... }` signature saja | kontrak perilaku; body metode bukan default method; deklarasi contract sendiri bukan bentuk native (dispatch metode implementasinya N di baris `implements ... with Contract`) | C | FFI F-DECL-08 (MIR tanpa representasi deklarasi contract, hanya tag `contract=` pada fn/call; probe `claw mir` 25 Des 2026) |
 | body metode di dalam `contract` | implementasi tempatnya di `implements` | R | FFI F-DECL-08 |
 | `implements Name { fn ... }` (`self`/`self: ref`/`ref mut`) | metode inherent/contract, dispatch statis | N | SFI; FFI F-DECL-09 |
 | `implements Name with Contract { ... }` konkret | implementasi kontrak untuk tipe konkret | N | SFI; STATUS Modules (lintas modul native) |
@@ -177,7 +189,7 @@ akses lewat `ref` tanpa operator `*`.
 | `Char.from(UInt32) -> Maybe[Char]` | `None` untuk surrogate dan > U+10FFFF | N | SFI Builtin; FFI F-BUILTIN-03 |
 | postfix `x!` | rewrite/macro staged v1.x, penolakan generik | R | SFI; FFI F-EXPR-21 (generik, bukan bernama — dicatat apa adanya) |
 | raw string, multiline string | tidak ada di v1 | R | FFI F-LEX-10; SFI f-string row |
-| generic `of` | dikecualikan Setya (20 Des 2026), bentuk penyesuaian generic belum diputuskan; hari ini `of` identifier biasa (`val of = 41` lolos check, probe 24 Des 2026) dan tidak ada bentuk generic `of` yang diterima/ditolak bernama | ? | SFI Keywords; FFI F-LEX-11 |
+| generic `of` | dikecualikan Setya (20 Des 2026), bentuk penyesuaian generic belum diputuskan; hari ini `of` identifier biasa (`val of = 41` lolos check, probe 24 Des diulang 25 Des 2026) dan tidak ada bentuk generic `of` yang diterima/ditolak bernama (bentuk generic-nya parse error generik `CAT0002`, probe 25 Des 2026) | ? | SFI Keywords; FFI F-LEX-11 |
 | semicolon pemisah statement | bukan sintaks Cat | R | SFI Statements |
 
 ## 5. Kontrol alur dan pattern
@@ -229,7 +241,7 @@ compiler yang membuktikan keamanan dan menutor perbaikan.
 | partial move field owned | proyeksi owned tak dipindah sebagian | R | FFI F-EXPR-16 |
 | `Span` hasil `ref Vec` menahan owner | ganti owner di bawah span hidup ditolak check | N | STATUS Vec/Span (`revise_vec_span_return.cat`) |
 | mutasi owner di dalam `scan` atas koleksi/Str | token borrow owner dipegang scan, `CAT0202` | R | STATUS Span range (tutup use-after-free Str) |
-| MIR move/borrow gate (dataflow CFG gerbang kedua) | cek liveness kedua; terlacak: argumen/receiver builtin-foreign-closure, scrutinee pick/try mengonsumsi, scan borrow termasuk root parameter, presisi field-path, carrier + copy-nya, token warisan pick/try, capture closure (multi-root), branch-merge may-set, borrow turunan parameter/static, rebind scan must-enter termasuk bersarang di cabang/pick/loop-scan dalam (liveness kedatangan pertama); borrow hasil call closure terlacak may-set capture+argumen borrow (konfliknya `CAT0202` di gerbang MIR, check AST masih menerima), view hasil method ditolak AST `CAT0202`, return statis tidak meminjam owner; residual untracked: proyeksi temporary anonim, scan literal/temporary tanpa root bernama | C | STATUS Ownership (bukan checker utama); CL23 mir-dataflow-tracked-calls-scrutinee + mir-param-root-borrows + mir-borrow-provenance + closure-call-borrow-provenance |
+| MIR move/borrow gate (dataflow CFG gerbang kedua) | cek liveness kedua; terlacak: argumen/receiver builtin-foreign-closure, scrutinee pick/try mengonsumsi, scan borrow termasuk root parameter, presisi field-path, carrier + copy-nya, token warisan pick/try, capture closure (multi-root), branch-merge may-set, borrow turunan parameter/static, rebind scan must-enter termasuk bersarang di cabang/pick/loop-scan dalam (liveness kedatangan pertama); borrow hasil call closure terlacak may-set capture+argumen borrow (konflik ganti-owner fixture terpin `revise_bad_closure_call_borrow_conflict.cat` ditolak `claw check` berkode aktual `CAT0201`, probe 25 Des 2026; gerbang MIR ikut jalan di `check` sejak integrasi18), view hasil method ditolak AST `CAT0202`, return statis tidak meminjam owner; proyeksi temporary anonim + scan literal/temporary dilacak ber-root slot temporary (`$anon:%tN`, escape melampaui konstruk tetap definite); residual untracked: sumber tanpa stamp provenance | C | STATUS Ownership (bukan checker utama); CL23 mir-dataflow-tracked-calls-scrutinee + mir-param-root-borrows + mir-borrow-provenance + closure-call-borrow-provenance + CL25 mir-anonymous-temporary-provenance |
 
 ## 7. Koleksi: Array/Vec/Span/Set/Map/Queue/Arena/Pool
 
@@ -325,28 +337,20 @@ Setya 23 Des 2026), bentuk di luar irisan ditolak bernama.
 
 Basis hitungan: entri tabel lampiran ini sendiri (satu entri = satu
 batas bentuk yang sumbernya menyebut statusnya), dihitung mekanis
-dari kolom Status di atas pada basis `01bbd87` + irisan
-monomorphization 2 + irisan closure-koleksi/foreign-CStr/
-`@test`-signature + irisan derived Show + irisan
-monomorphization closure + irisan container/
-hand-written/ArenaError Show + irisan return
-`ref Array[T, N]` + irisan dispatch `Default` tulisan tangan
-+ irisan literal shape generik di konteks generik
-+ irisan nama builtin bebas kapital
-+ irisan pasangan konversi `Str.as_str`/`Str.to_string`
-+ irisan `String.from` staged non-`Str`
-+ irisan penolakan payload choice borrowed
-+ irisan `Anchor` Show
-23 Des 2026 + penghapusan signature `claw.toml` 24 Des 2026
-+ satu entri N rekursi/stack guard pada rekonsiliasi basis
-`941f1e1` 24 Des 2026. Ini bukan
-hitungan 110 baris FFI maupun 112 bentuk SFI seed, dan bukan
-ledger G2 (509 ID: 101 `[diterima compiler]` / 284 `[diputuskan]`
-/ 124 `[diusulkan]`, dihitung ulang mekanis dari kolom Label
-baris tabel ledger pada basis `941f1e1` 24 Des 2026) —
-granularitas
-entri di sini dipilih per batas status, jadi persennya tidak boleh
-dibaca sebagai persen kelengkapan bahasa.
+dari kolom Status di atas pada basis `643560d` 25 Des 2026 —
+191 entri, sama dengan hitungan sejak Set/Map/Queue naik native
+24 Des 2026 karena slice sesudahnya (Unit `Hash`+`Equal`,
+zero-size semua kontainer, bare-case sibling/generik/koleksi)
+memperluas cakupan di dalam entri yang sudah N tanpa entri/status
+baru; rantai perubahan hitungan dari basis-basis sebelumnya ada
+di bagian Delta status. Ini bukan hitungan 110 baris FFI maupun
+112 bentuk SFI seed, dan bukan ledger G2 (509 ID:
+101 `[diterima compiler]` / 284 `[diputuskan]` /
+124 `[diusulkan]`, dihitung ulang mekanis dari kolom Label baris
+tabel ledger pada basis `643560d` 25 Des 2026, sama dengan
+ringkasan ledger dan tidak berubah sejak Set/Map/Queue) —
+granularitas entri di sini dipilih per batas status, jadi
+persennya tidak boleh dibaca sebagai persen kelengkapan bahasa.
 
 | Kelompok | N | C | R | ? | Total |
 |---|---|---|---|---|---|
@@ -369,8 +373,9 @@ gagal; C kecil karena banyak bentuk frontend-only lama sudah naik
 native atau memang ditolak bernama, dan entri campuran dipecah.
 Dua `?`: visibilitas field view lintas modul dan generic `of` —
 keduanya keputusan Setya yang masih terbuka, bukan status yang
-dikarang; deskripsinya diverifikasi akurat pada rekonsiliasi
-24 Des 2026 tanpa memutuskannya.
+dikarang; deskripsinya diverifikasi akurat lagi pada
+rekonsiliasi 25 Des 2026 (probe di delta terakhir) tanpa
+memutuskannya.
 
 ## Delta status
 
@@ -1041,3 +1046,67 @@ compiler tidak dijalankan lokal (bukti CI).
   expected type: receiver method (`green.show()`), scrutinee
   `pick`, dan isi closure tetap `CAT0116` bertutor anotasi.
   Ledger G2 tanpa baris/label baru.
+
+### Rekonsiliasi header/hitungan di basis `1d6a88a` (25 Des 2026)
+
+- **Delta entri**: tidak ada entri/status/hitungan baru (total
+  tetap 121/6/62/2 dari 191, sama sebelum dan sesudah
+  rekonsiliasi ini). Yang basi adalah header: ia masih menyebut
+  basis PR #121 padahal isi entri sudah sampai integrasi23 +
+  bare-case koleksi, dan paragraf hitungan masih menyebut rantai
+  basis lama + ledger terhitung di basis lama itu. Header,
+  paragraf hitungan, definisi singkatan sumber (CL24/CL25 kini
+  terdefinisi, sebelumnya CL24 dipakai tanpa definisi), dan
+  catatan dua `?` disamakan ke basis `1d6a88a`. Dokumen lain di
+  luar changelog historis tidak ada yang mengutip hitungan
+  lampiran (grep `121/6/62`, `191 entri`, dan sejenisnya di
+  `docs/`/`spec/`/`README.md` hanya menemukan lampiran ini dan
+  changelog bertanggal, yang isinya catatan saat itu dan tidak
+  ditulis ulang), jadi tidak ada kutipan hitungan basi lain yang
+  perlu disamakan.
+- **Checker diperkuat** (`check_syntax_appendix.py`): sebelum
+  perubahan ini checker hanya memeriksa format baris Basis, jadi
+  header basi lolos diam-diam. Kini sebutan basis sebelum bagian
+  Delta wajib sama dengan baris Basis, dan bila riwayat git
+  tersedia basis wajib leluhur HEAD serta setiap commit
+  first-parent sesudah basis yang menyentuh lampiran (termasuk
+  edit belum ter-commit) wajib mengubah baris Basis di commit
+  yang sama; checkout dangkal CI (fetch-depth 1) melewati bagian
+  git dan hanya kena aturan konsistensi. Checker baru atas file
+  sebelum rekonsiliasi ini gagal persis pada kebasiannya:
+  sebutan basis hitungan lama tidak sama dengan header, dan
+  tujuh commit sesudah basis lama menyentuh lampiran tanpa
+  mengubah baris Basis.
+- **Probe ulang entri `?`/`C`** (binary build basis `1d6a88a`,
+  bukan hanya teks): dua `?` tetap `?` — baca field non-`share`
+  `view shape` hasil factory lintas modul tetap lolos
+  `claw check` (kontras field non-`share` shape biasa ditolak
+  `CAT0110`), dan `val of = 41` tetap lolos sementara bentuk
+  generic `of` tetap parse error generik `CAT0002`, bukan
+  penolakan bernama; ratifikasi/bentuk final keduanya tetap
+  keputusan Setya. Enam `C` tetap `C`: deklarasi `contract`
+  signature saja (dispatch implementasinya native exact 42,
+  `claw mir` hanya membawa tag `contract=` pada fn/call tanpa
+  representasi deklarasi contract), doc comment `///`
+  (`claw doc` mencetak Markdown-nya, bukan bentuk native),
+  `Send`/`Sync` turunan (bound `with T: Send` lolos check,
+  `implements ... with Send` manual ditolak `CAT0109`, threading
+  sesudah v1), gerbang MIR (STATUS: cek kedua level liveness,
+  checker leksikal tetap utama, residual untracked yang sama;
+  satu redaksi entri disamakan ke probe — konflik ganti-owner
+  borrow hasil call closure fixture terpin kini ditolak
+  `claw check` berkode aktual `CAT0201`, bukan `CAT0202` di
+  gerbang MIR saja seperti redaksi lama), `@test` (lolos check,
+  `claw test` tetap perintah tak dikenal — runner belum ada),
+  dan `@deprecated` (warning `CAT0118` di call site, lolos
+  check). Tidak ada status `?`/`C` yang diubah: buktinya
+  menunjukkan status lama masih akurat, hanya dua redaksi di
+  atas yang disamakan.
+- **Ledger G2**: dihitung ulang mekanis dari kolom Label baris
+  tabel `| G2-... |` pada basis ini — 509 ID =
+  101 `[diterima compiler]` + 284 `[diputuskan]` +
+  124 `[diusulkan]`, sama dengan ringkasan ledger; ringkasan itu
+  sendiri masih menyebut basis hitungannya di gate Set/Map/Queue
+  24 Des 2026, yang tetap benar sebagai catatan kapan hitungan
+  terakhir berubah, jadi tidak diubah di lane ini. Sumber
+  changelog `2026-12-25-syntax-appendix-basis-reconciliation`.

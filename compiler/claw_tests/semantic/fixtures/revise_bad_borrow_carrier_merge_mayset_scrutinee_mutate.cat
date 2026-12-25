@@ -1,0 +1,22 @@
+// Guard: a pick scrutinee temporary from an unproven call
+// with two borrow inputs guards both candidates for the
+// whole pick; mutating the second inside a branch while
+// the payload is live conflicts.
+fn inner2(a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    var c: Maybe[Span[Int32]] = None
+    if flag { c = Some(a.span()) } else { c = Some(b.span()) }
+    return c
+}
+
+fn main() -> Int32 {
+    var a = vec[1, 2, 3]
+    var b = vec[7, 8, 9]
+    pick inner2(ref a, ref b, a.len() == 3) {
+        Some(s) {
+            b.push(10)
+            println(s[0])
+        }
+        None { println(9) }
+    }
+    return 0
+}
