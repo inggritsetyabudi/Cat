@@ -1,0 +1,25 @@
+// Map keys and values are separate position pools: a Color
+// value sibling does not determine a bare key case, so the
+// key stays CAT0116.
+choice Color { red green blue }
+implements Color with Hash {
+    fn hash(self: ref) -> UInt64 {
+        return pick self { red { 1 } green { 2 } blue { 3 } }
+    }
+}
+implements Color with Equal {
+    fn equal(self: ref, other: ref Color) -> Bool {
+        return pick self {
+            red { other is red }
+            green { other is green }
+            blue { other is blue }
+        }
+    }
+}
+
+fn make() -> Color { return red }
+fn main() -> Int32 {
+    val values = map{green: make()}
+    println(values.len())
+    return 0
+}

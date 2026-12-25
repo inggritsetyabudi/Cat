@@ -1,0 +1,104 @@
+// Bare-case collection sibling inference: a bare case
+// element of a vec/array/set literal, and a bare map key or
+// value in its own position pool, takes the expected type
+// the sibling elements determine, in either order -- the
+// same expected-type rule as a branch tail, a generic
+// argument, and an annotation. Nested literals, a payload
+// case, an ambiguous name picked by the sibling, and a
+// local variable shadowing a case name (the variable wins).
+// Exact stdout in debug and release.
+@derive(Show)
+choice Color {
+    red
+    green
+    blue
+}
+
+implements Color with Hash {
+    fn hash(self: ref) -> UInt64 {
+        return pick self {
+            red { 1 }
+            green { 2 }
+            blue { 3 }
+        }
+    }
+}
+
+implements Color with Equal {
+    fn equal(self: ref, other: ref Color) -> Bool {
+        return pick self {
+            red { other is red }
+            green { other is green }
+            blue { other is blue }
+        }
+    }
+}
+
+@derive(Show)
+choice Shape {
+    none
+    other
+}
+
+choice Signal {
+    none
+    level(Int32)
+}
+
+fn make() -> Color {
+    return red
+}
+
+fn make_shape() -> Shape {
+    return other
+}
+
+fn make_signal() -> Signal {
+    return none
+}
+
+fn main() -> Int32 {
+    val vec_after = vec[make(), green, blue]
+    scan color over vec_after {
+        println(color.show())
+    }
+    val vec_before = vec[green, make()]
+    println(vec_before[0].show())
+    println(vec_before[1].show())
+    val array_after = [make(), green]
+    println(array_after[1].show())
+    val array_before = [blue, make()]
+    println(array_before[0].show())
+    val set_after = set(make(), green, green)
+    println(set_after.len())
+    val probe: Color = green
+    println(set_after.contains(ref probe))
+    val set_before = set(green, make())
+    println(set_before.len())
+    val map_value = map{1: make(), 2: green}
+    println(map_value.len())
+    val two = 2
+    pick map_value.get(ref two) {
+        Some(color) { println(color.show()) }
+        None { println("missing") }
+    }
+    val map_key = map{make(): 10, green: 20}
+    println(map_key.len())
+    pick map_key.get(ref probe) {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+    val nested = vec[vec[make(), green]]
+    println(nested[0][1].show())
+    val payload = vec[make_signal(), level(42)]
+    pick payload[1] {
+        none { println(0) }
+        level(value) { println(value) }
+    }
+    val ambiguous = vec[make_shape(), none]
+    println(ambiguous[1].show())
+    val green: Color = blue
+    val shadowed = vec[make(), green]
+    println(shadowed[1].show())
+    return 0
+}

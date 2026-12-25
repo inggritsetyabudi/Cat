@@ -1,0 +1,8 @@
+// No sibling element determines the element type: both
+// elements are bare cases, so the CAT0116 tutor stays.
+choice Color { red green blue }
+fn main() -> Int32 {
+    val values = vec[green, blue]
+    println(values.len())
+    return 0
+}

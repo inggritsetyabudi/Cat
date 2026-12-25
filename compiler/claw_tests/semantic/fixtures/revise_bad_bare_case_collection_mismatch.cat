@@ -1,0 +1,10 @@
+// The sibling element determines Shape, which does not
+// declare `green`: a mismatch naming both sides.
+choice Color { red green blue }
+choice Shape { none other }
+fn make_shape() -> Shape { return other }
+fn main() -> Int32 {
+    val values = vec[make_shape(), green]
+    println(values.len())
+    return 0
+}

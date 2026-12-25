@@ -10,6 +10,7 @@ Indeks ini digenerate dari nama berkas (314 entri, terbaru dulu; judul diambil d
 - [`2026-12-25-borrow-carrier-merge-call-candidate.md`](./2026-12-25-borrow-carrier-merge-call-candidate.md) — Merge carrier call tak terbukti dengan sisi payload-less: kandidat tunggal — 25 Des 2026
 - [`2026-12-25-bare-case-sibling-generic-inference.md`](./2026-12-25-bare-case-sibling-generic-inference.md) — Inferensi bare case dari sibling branch dan argumen generik — 25 Des 2026
 - [`2026-12-25-zero-size-containers.md`](./2026-12-25-zero-size-containers.md) — Zero-size di semua kontainer: semantik dummy diratifikasi, optimasi count-only menyusul — 25 Des 2026
+- [`2026-12-25-bare-case-collection-sibling.md`](./2026-12-25-bare-case-collection-sibling.md) — Inferensi bare case dari elemen sibling literal koleksi — 25 Des 2026
 - [`2026-12-24-closure-bound-contract-alias.md`](./2026-12-24-closure-bound-contract-alias.md) — Identitas kontrak di MIR/LIR: dispatch bound lewat alias impor paritas `check`/build — 24 Des 2026
 - [`2026-12-24-mir-carrier-rebind-call-candidates.md`](./2026-12-24-mir-carrier-rebind-call-candidates.md) — Presisi dataflow MIR: rebind carrier dari call tak terbukti — 24 Des 2026
 - [`2026-12-24-choice-payloadless-variants.md`](./2026-12-24-choice-payloadless-variants.md) — Varian payload-less choice pengguna: audit + expected type perbandingan — 24 Des 2026

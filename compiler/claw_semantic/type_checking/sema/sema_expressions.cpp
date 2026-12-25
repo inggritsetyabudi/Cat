@@ -282,6 +282,13 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 const ResolvedType* expectedElement = nullptr;
                 if (expectedCollection) {
                     expectedElement = &expectedType->params[isMap && i % 2 == 1 ? 1 : 0];
+                } else {
+                    // No expected element type: a bare-case
+                    // element defers to its sibling elements in
+                    // the same position pool (map keys and
+                    // values determine separately).
+                    registerDeferredBareCase(
+                        arrayExpr->elements[i].get(), i);
                 }
                 elementTypes.push_back(
                     analyzeExpr(arrayExpr->elements[i].get(), expectedElement));
@@ -291,6 +298,32 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                         isMap ? (i % 2 == 1 ? "as a Map value"
                                             : "as a Map key")
                               : "in a Set literal");
+                }
+            }
+            if (!expectedCollection) {
+                const auto resolvePool = [&](bool valuePosition) {
+                    std::vector<Expr*> pool;
+                    std::vector<ResolvedType> poolTypes;
+                    for (size_t i = 0; i < arrayExpr->elements.size(); ++i) {
+                        if (isMap && (i % 2 == 1) != valuePosition) {
+                            continue;
+                        }
+                        pool.push_back(arrayExpr->elements[i].get());
+                        poolTypes.push_back(elementTypes[i]);
+                    }
+                    resolveDeferredBranchTails(pool, poolTypes,
+                                               "collection");
+                    size_t at = 0;
+                    for (size_t i = 0; i < arrayExpr->elements.size(); ++i) {
+                        if (isMap && (i % 2 == 1) != valuePosition) {
+                            continue;
+                        }
+                        elementTypes[i] = poolTypes[at++];
+                    }
+                };
+                resolvePool(false);
+                if (isMap) {
+                    resolvePool(true);
                 }
             }
             // One key type (and, for a map, one value type):
@@ -421,9 +454,25 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             }
             std::vector<ResolvedType> elementTypes;
             elementTypes.reserve(arrayExpr->elements.size());
-            for (const auto& element : arrayExpr->elements) {
+            for (size_t i = 0; i < arrayExpr->elements.size(); ++i) {
+                if (!expectedVec) {
+                    // A bare-case element defers to the sibling
+                    // elements that determine the element type.
+                    registerDeferredBareCase(
+                        arrayExpr->elements[i].get(), i);
+                }
                 elementTypes.push_back(analyzeExpr(
-                    element.get(), expectedVec ? &expectedType->params.front() : nullptr));
+                    arrayExpr->elements[i].get(),
+                    expectedVec ? &expectedType->params.front() : nullptr));
+            }
+            if (!expectedVec) {
+                std::vector<Expr*> pool;
+                pool.reserve(arrayExpr->elements.size());
+                for (const auto& element : arrayExpr->elements) {
+                    pool.push_back(element.get());
+                }
+                resolveDeferredBranchTails(pool, elementTypes,
+                                           "collection");
             }
             ResolvedType elementType = expectedVec ? expectedType->params.front()
                                                    : makeUnknownType();
@@ -508,8 +557,25 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 expectedType->params.size() == 2 && expectedType->viewKind.empty();
             std::vector<ResolvedType> elementTypes;
             elementTypes.reserve(arrayExpr->elements.size());
-            for (const auto& element : arrayExpr->elements) {
-                elementTypes.push_back(analyzeExpr(element.get(), expectedArray ? &expectedType->params.front() : nullptr));
+            for (size_t i = 0; i < arrayExpr->elements.size(); ++i) {
+                if (!expectedArray) {
+                    // A bare-case element defers to the sibling
+                    // elements that determine the element type.
+                    registerDeferredBareCase(
+                        arrayExpr->elements[i].get(), i);
+                }
+                elementTypes.push_back(analyzeExpr(
+                    arrayExpr->elements[i].get(),
+                    expectedArray ? &expectedType->params.front() : nullptr));
+            }
+            if (!expectedArray) {
+                std::vector<Expr*> pool;
+                pool.reserve(arrayExpr->elements.size());
+                for (const auto& element : arrayExpr->elements) {
+                    pool.push_back(element.get());
+                }
+                resolveDeferredBranchTails(pool, elementTypes,
+                                           "collection");
             }
 
             ResolvedType elementType = expectedArray ? expectedType->params.front() : makeUnknownType();

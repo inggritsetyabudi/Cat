@@ -87,7 +87,7 @@ Konsep kelompok: deklarasi eksplisit bertipe; `val` tak berubah,
 | `val (a, b) = tuple` destructuring (bersarang) | bongkar tuple plain konkret; batas owned/view ditolak bernama | N | SFI; FFI F-STMT-04 |
 | `shape Name { field: Type }` | tipe produk nominal; field borrowed dilarang di shape biasa | N | SFI; FFI F-DECL-05 |
 | `view shape Name[s] { field: ref[s] T }` | shape pembawa borrow ter-scope lokal | N | SFI; FFI F-DECL-06 |
-| `choice Name { variant(Payload), ... }` | tipe jumlah, varian pengguna huruf kecil, payload posisional saja; varian payload-less (semua/campuran) native di binding beranotasi/parameter/return/field shape/elemen Vec-Array-Map/pick/`is`/derive Show, operand perbandingan `color == green` mengambil expected type dari operand choice lain; nama case telanjang tanpa expected type ditolak `CAT0116` bernama choice-nya + tutor anotasi (bukan `Undefined variable`), ambigu dua choice dinamai keduanya, salah kapital dinamai ejaan persisnya | N | SFI; FFI F-DECL-07; CL24 choice-payloadless (`revise_choice_payloadless_native.cat` exact debug+release + 4 fixture bad bare-variant/carrier) |
+| `choice Name { variant(Payload), ... }` | tipe jumlah, varian pengguna huruf kecil, payload posisional saja; varian payload-less (semua/campuran) native di binding beranotasi/parameter/return/field shape/elemen Vec-Array-Map/pick/`is`/derive Show, operand perbandingan `color == green` mengambil expected type dari operand choice lain, elemen literal koleksi (`vec`/`Array`/`set`, kunci/nilai `map` pool terpisah) dari elemen sibling yang menentukan tipe elemen; nama case telanjang tanpa expected type ditolak `CAT0116` bernama choice-nya + tutor anotasi (bukan `Undefined variable`), ambigu dua choice dinamai keduanya, salah kapital dinamai ejaan persisnya | N | SFI; FFI F-DECL-07; CL24 choice-payloadless (`revise_choice_payloadless_native.cat` exact debug+release + 4 fixture bad bare-variant/carrier) |
 | payload choice bernama (deklarasi/pattern/konstruksi) | ditolak + hint bungkus shape | R | SFI; FFI F-DECL-07 |
 | payload choice borrowed (`ref`/`Str`/`Span[T]`, termasuk `Maybe[Span[T]]`/`Maybe[Str]`/`Result[ref T, ArenaError]` bersarang dan payload kedua) | payload choice wajib owned seperti field shape biasa; borrow tidak dilacak masuk choice, jadi ditolak `CAT0114` bertutor simpan owned/keep local | R | CL23 choice-span-payload (`revise_bad_choice_span_payload.cat` + 3 fixture sejenis) |
 | `contract Name { fn ... }` signature saja | kontrak perilaku; body metode bukan default method | C | FFI F-DECL-08 (MIR tanpa representasi contract) |
@@ -1017,3 +1017,27 @@ compiler tidak dijalankan lokal (bukti CI).
   baris/label baru (509 ID, 101/284/124 tetap), teks
   `G2-PRD-22-COLLECTION-ELEMENTS` dan celah
   `G2-PRD-22-CHAR-STRING-UNIT` disamakan.
+
+### Bare case elemen literal koleksi dari sibling (25 Des 2026)
+
+- **Delta entri**: tidak ada entri/status baru (total tetap
+  121/6/62/2 dari 191). Yang berubah cakupan di dalam entri
+  `choice` yang sudah N: bare case sebagai elemen literal
+  `vec[...]`/`[...]`/`set(...)` dan sebagai kunci atau nilai
+  `map{...}` kini mengambil expected type dari elemen sibling
+  yang sudah menentukan tipe elemennya, dua urutan sama
+  (`vec[make(), green]` dan `vec[green, make()]`); kunci dan
+  nilai Map adalah pool penentu terpisah, jadi sibling nilai
+  tidak menentukan kunci bare. Aturan yang sama dengan branch
+  tail sibling dan argumen generik (integrasi23): tepat satu
+  kandidat sibling yang mendeklarasikan case menentukan,
+  semua elemen bare tetap `CAT0116`, sibling salah choice
+  adalah mismatch `CAT0101` yang menamai kedua sisi ("the
+  other elements produce ..."), variabel lokal se-nama case
+  tetap menang. Bukti:
+  `revise_bare_case_collection_native.cat` exact
+  debug+release + fixture frontend pass dan tiga bad
+  (both-bare, mismatch, pool Map). Residual posisi tanpa
+  expected type: receiver method (`green.show()`), scrutinee
+  `pick`, dan isi closure tetap `CAT0116` bertutor anotasi.
+  Ledger G2 tanpa baris/label baru.
