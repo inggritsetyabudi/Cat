@@ -90,11 +90,12 @@ std::pair<std::string, std::string> typeHeadsOfNode(
     return {head, elem};
 }
 
-// Syntactic body walk proving which parameter a carrier return
-// borrows from, so an exported signature can carry the exact
-// source (`view_of` borrows its argument, `label` borrows
+// Syntactic body walk proving which parameters a carrier
+// return may borrow from, so an exported signature can
+// carry the exact may-set (`view_of` borrows its argument,
+// a branch merge borrows both parameters, `label` borrows
 // nothing) instead of the conservative signature derivation
-// that keeps the receiver borrowed either way. Anything the
+// that keeps every borrow-typed input borrowed. Anything the
 // walk cannot classify is `unknown` and falls back to that
 // conservative derivation; it never guesses a source. In
 // particular a method call is only proven from a sibling body
@@ -111,13 +112,54 @@ public:
         : statics(statics), methods(methods), functions(functions),
           shapeFields(shapeFields) {}
 
-    // The proven source index, SIZE_MAX for a proven static
-    // return, or nullopt when the body does not prove one
-    // single source.
-    std::optional<size_t> proveReturnSource(const FnDecl& fn,
-                                            const std::string& selfType) {
-        if (!fn.body || visiting.contains(&fn)) {
+    // The proven return may-set: every parameter index
+    // (counting `self` as 0) the returned carrier may
+    // borrow from; an empty set is a proven static return.
+    // Nullopt when the walk cannot prove the set. A
+    // recursive sibling contributes the previous
+    // iteration's set (least fixpoint from empty), so a
+    // parameter no base return can reach stays out; the
+    // set is claimed only once an iteration reproduces it.
+    std::optional<std::set<size_t>> proveReturnSources(
+        const FnDecl& fn, const std::string& selfType) {
+        if (provingDepth > 0) {
+            // A sibling call inside a walk: compute directly
+            // against the current cycle seeds; the outermost
+            // loop repeats until the top set stabilizes.
+            return computeReturnSources(fn, selfType);
+        }
+        ++provingDepth;
+        std::optional<std::set<size_t>> result;
+        for (int iteration = 0; iteration < 256; ++iteration) {
+            visiting.clear();
+            result = computeReturnSources(fn, selfType);
+            if (!result.has_value()) {
+                break;
+            }
+            const auto cached = cycleCache.find(&fn);
+            if (cached != cycleCache.end() &&
+                cached->second == *result) {
+                --provingDepth;
+                return result;
+            }
+            cycleCache[&fn] = *result;
+            result = std::nullopt; // not yet stable
+        }
+        --provingDepth;
+        return result; // nullopt: unknown or not stabilized
+    }
+
+private:
+    std::optional<std::set<size_t>> computeReturnSources(
+        const FnDecl& fn, const std::string& selfType) {
+        if (!fn.body) {
             return std::nullopt;
+        }
+        if (visiting.contains(&fn)) {
+            const auto cached = cycleCache.find(&fn);
+            return cached != cycleCache.end()
+                ? std::optional<std::set<size_t>>(cached->second)
+                : std::optional<std::set<size_t>>(std::set<size_t>{});
         }
         visiting.insert(&fn);
         ProvenanceEnv env;
@@ -147,13 +189,10 @@ public:
             return std::nullopt;
         }
         visiting.erase(&fn);
-        if (joined.unknown || joined.sources.size() > 1) {
+        if (joined.unknown) {
             return std::nullopt;
         }
-        if (joined.sources.empty()) {
-            return std::numeric_limits<size_t>::max();
-        }
-        return *joined.sources.begin();
+        return joined.sources;
     }
 
 private:
@@ -162,18 +201,24 @@ private:
     const BorrowSiblingRegistry& functions;
     const BorrowShapeFields& shapeFields;
     std::unordered_set<const FnDecl*> visiting;
+    // Previous fixpoint iteration's set per declaration,
+    // read when a recursive sibling call closes a cycle.
+    std::unordered_map<const FnDecl*, std::set<size_t>> cycleCache;
+    int provingDepth = 0;
 
-    // Maps a sibling callable's proven source back into this
-    // body's provenance: SIZE_MAX borrows nothing, a method's
-    // source 0 is the receiver, and source k > 0 is explicit
-    // argument k - 1 (a free function's source k is argument
-    // k). An unproven sibling joins every candidate instead.
+    // Maps a sibling callable's proven may-set back into
+    // this body's provenance: each source index selects
+    // the receiver (a method's source 0) or an explicit
+    // argument (source k > 0 is argument k - 1; a free
+    // function's source k is argument k), and the result
+    // joins them all. An unproven sibling joins every
+    // candidate instead.
     Provenance mapSiblingSource(
         const BorrowSibling& sibling, bool isMethod,
         const Provenance& receiver,
         const std::vector<Provenance>& args) {
         const auto proven =
-            proveReturnSource(*sibling.fn, sibling.implType);
+            proveReturnSources(*sibling.fn, sibling.implType);
         if (!proven.has_value()) {
             Provenance joined = receiver;
             for (const auto& arg : args) {
@@ -181,15 +226,19 @@ private:
             }
             return joined;
         }
-        if (*proven == std::numeric_limits<size_t>::max()) {
-            return Provenance{};
+        Provenance joined;
+        for (const size_t source : *proven) {
+            if (isMethod && source == 0) {
+                joined = joinProvenance(joined, receiver);
+                continue;
+            }
+            const size_t argIndex = isMethod ? source - 1 : source;
+            if (argIndex >= args.size()) {
+                return unknownProvenance();
+            }
+            joined = joinProvenance(joined, args[argIndex]);
         }
-        if (isMethod && *proven == 0) {
-            return receiver;
-        }
-        const size_t argIndex = isMethod ? *proven - 1 : *proven;
-        return argIndex < args.size() ? args[argIndex]
-                                      : unknownProvenance();
+        return joined;
     }
 
     static bool siblingHasSelf(const BorrowSibling& sibling) {
@@ -391,6 +440,7 @@ private:
             const ProvenanceEnv base = env;
             Provenance joined;
             bool any = false;
+            bool tailMissing = false;
             for (const BlockStmt* branch :
                  {ifExpr->thenBlock.get(), ifExpr->elseBlock.get()}) {
                 if (!branch) {
@@ -403,15 +453,26 @@ private:
                 const auto tail =
                     processBlock(branch, branchEnv, returns, selfType);
                 // Assignments to outer carriers inside the
-                // branch survive it on that path.
+                // branch survive it on that path. Every branch
+                // must be walked before the unknown verdict: an
+                // `if` statement is an expression statement
+                // whose branches assign a carrier and have no
+                // tail value, and returning unknown at the
+                // first tail-less branch dropped the other
+                // branch's assignment from the environment, so
+                // a merged carrier return proved the
+                // first-branch source alone and the caller left
+                // the second owner unguarded (audit i26).
                 mergeEnv(env, branchEnv);
                 if (!tail.has_value()) {
-                    return unknownProvenance();
+                    tailMissing = true;
+                    continue;
                 }
                 joined = joinProvenance(joined, *tail);
                 any = true;
             }
-            return any ? joined : unknownProvenance();
+            return any && !tailMissing ? joined
+                                        : unknownProvenance();
         }
         if (const auto* pick = dynamic_cast<const PickExpr*>(expr)) {
             const Provenance scrutinee =
@@ -420,9 +481,11 @@ private:
                 inferType(pick->value.get(), env, selfType);
             const ProvenanceEnv base = env;
             Provenance joined;
+            bool tailMissing = false;
             for (const auto& branch : pick->branches) {
                 if (!branch.body) {
-                    return unknownProvenance();
+                    tailMissing = true;
+                    continue;
                 }
                 ProvenanceEnv branchEnv = base;
                 for (const auto& binding : branch.bindings) {
@@ -437,13 +500,19 @@ private:
                 for (const auto& binding : branch.bindings) {
                     branchEnv.erase(binding);
                 }
+                // Same all-branches rule as the `if` walk
+                // above: a tail-less branch assignment must
+                // not hide later branches' assignments.
                 mergeEnv(env, branchEnv);
                 if (!tail.has_value()) {
-                    return unknownProvenance();
+                    tailMissing = true;
+                    continue;
                 }
                 joined = joinProvenance(joined, *tail);
             }
-            return pick->branches.empty() ? unknownProvenance() : joined;
+            return pick->branches.empty() || tailMissing
+                ? unknownProvenance()
+                : joined;
         }
         if (const auto* call = dynamic_cast<const CallExpr*>(expr)) {
             return classifyCall(call, env, returns, selfType);
@@ -851,14 +920,13 @@ void deriveExportedViewReturnSource(
     const BorrowSiblingRegistry& functions,
     const BorrowShapeFields& shapeFields) {
     if (!typeCarriesBorrow(signature.returnType) ||
-        signature.viewReturnSourceParam.has_value()) {
+        signature.hasViewReturnSourceSummary()) {
         return;
     }
     if (fn && fn->body) {
         BodyProvenance walk(statics, methods, functions, shapeFields);
-        if (const auto proven = walk.proveReturnSource(*fn, selfType)) {
-            signature.viewReturnSourceParam = proven;
-            signature.viewReturnSourceProven = true;
+        if (const auto proven = walk.proveReturnSources(*fn, selfType)) {
+            signature.setViewReturnSources(*proven, true);
             return;
         }
     }

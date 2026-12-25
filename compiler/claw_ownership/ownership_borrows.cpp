@@ -100,10 +100,25 @@ bool OwnershipChecker::carrierNeedsCandidateTokens(
     if (!source || !isBorrowCarrierType(typeOfExpr(source))) {
         return false;
     }
-    if (callResultSourceUnproven(source)) {
+    if (callResultSourceUnproven(source) ||
+        operatorResultSourceUnproven(source)) {
         return true;
     }
     const auto candidates = borrowCandidateSet(source);
+    if (typeContainsFnDeep(typeOfExpr(source))) {
+        // A closure value's provenance is its captures, never
+        // the slot it was copied from: with a proven candidate
+        // set (one capture, many, or none for a non-capturing
+        // closure) the receiving carrier guards exactly those
+        // owners. The single-token path would resolve an ident
+        // source to a borrow of the source slot itself, so an
+        // alias kept live across a rebind of that slot to
+        // another literal was rejected as assigning to a
+        // borrowed owner -- while a two-capture alias, already
+        // on this path, rebound cleanly. An unproven set (a fn
+        // parameter) keeps the conservative slot token.
+        return candidates.has_value();
+    }
     return candidates.has_value() && candidates->size() > 1;
 }
 
@@ -167,6 +182,20 @@ bool OwnershipChecker::isStaticBorrowExpr(Expr* expr) const {
     }
     if (auto* borrow = dynamic_cast<BorrowExpr*>(expr))
         return isStaticBorrowExpr(borrow->target.get());
+    if (auto* binary = dynamic_cast<BinaryExpr*>(expr)) {
+        // A body-proven static operator return borrows no
+        // owner, like a proven static call.
+        const FunctionSignature* signature =
+            resolveOperatorSignature(binary);
+        const std::optional<size_t> sourceParam =
+            signature && signature->viewReturnSourceParam.has_value()
+                ? signature->viewReturnSourceParam
+                : signature ? signature->scopeReturnSourceParam
+                            : std::nullopt;
+        return signature && sourceParam.has_value() &&
+            *sourceParam == std::numeric_limits<size_t>::max() &&
+            signature->viewReturnSourceProven;
+    }
     if (auto* ifExpr = dynamic_cast<IfExpr*>(expr)) {
         const auto tail = [](const BlockStmt* block) -> Expr* {
             if (!block || block->statements.empty()) return nullptr;
@@ -213,6 +242,63 @@ bool borrowCandidatesUsable(
         [](const BorrowToken& token) {
             return !token.rootBindingIdentity.empty();
         });
+}
+
+// Input expressions a call result may borrow from when the
+// callee summary is exact: a builtin receiver/argument
+// source, a body-proven return may-set (local fixpoint or
+// export walk, however many parameters it names), or a
+// static return with no borrow-typed input at all (empty
+// list). Nullopt when the summary is conservative (a
+// contract bound, an unproven export) or absent (closure,
+// foreign): the caller then keeps every candidate input
+// borrowed. A method's may-set counts `self` as source 0.
+std::optional<std::vector<Expr*>> callSourceInputExprs(
+    CallExpr* call, const FunctionSignature* signature,
+    const std::optional<MethodSignature>& methodSignature) {
+    auto* member = dynamic_cast<MemberExpr*>(call->callee.get());
+    if (methodSignature.has_value() && methodSignature->isBuiltin) {
+        if (methodSignature->viewReturnFromReceiver && member) {
+            return std::vector<Expr*>{member->object.get()};
+        }
+        if (methodSignature->viewReturnSourceArg.has_value() &&
+            *methodSignature->viewReturnSourceArg < call->args.size()) {
+            return std::vector<Expr*>{
+                call->args[*methodSignature->viewReturnSourceArg].get()};
+        }
+        return std::nullopt;
+    }
+    const FunctionSignature* sig =
+        methodSignature.has_value() ? &methodSignature->function
+                                    : signature;
+    if (!sig || sig->externalInfo.has_value()) {
+        return std::nullopt;
+    }
+    if (!sig->viewReturnSourceProven && !sig->viewReturnIsStatic()) {
+        if (sig->scopeReturnSourceParam.has_value() &&
+            *sig->scopeReturnSourceParam !=
+                std::numeric_limits<size_t>::max() &&
+            *sig->scopeReturnSourceParam < call->args.size()) {
+            return std::vector<Expr*>{
+                call->args[*sig->scopeReturnSourceParam].get()};
+        }
+        return std::nullopt;
+    }
+    std::vector<Expr*> inputs;
+    const bool methodReceiver =
+        methodSignature.has_value() && sig->receiverType.has_value();
+    for (const size_t source : sig->viewReturnSources()) {
+        if (methodReceiver && source == 0 && member) {
+            inputs.push_back(member->object.get());
+        } else {
+            const size_t argIndex = methodReceiver ? source - 1 : source;
+            if (argIndex >= call->args.size()) {
+                return std::nullopt;
+            }
+            inputs.push_back(call->args[argIndex].get());
+        }
+    }
+    return inputs;
 }
 
 } // namespace
@@ -346,6 +432,81 @@ OwnershipChecker::borrowCandidateSet(Expr* expr) const {
         }
         return candidates;
     }
+    if (auto* binary = dynamic_cast<BinaryExpr*>(expr)) {
+        // An operator is an implicit method call: a
+        // borrow-carrying result (`a + b -> Str/Span/
+        // Maybe[Span]`) proves exactly what the explicit
+        // call proves -- the body-proven source operand, the
+        // empty set for a proven static return, or the
+        // candidate may-set of both borrow-typed operands
+        // when no source is proven. Without this branch the
+        // result provenance was unknown: the receiving
+        // binding acquired no token, so mutating the source
+        // owner under the result passed the frontend (only
+        // the MIR gate's operator stamp caught it), and a
+        // merge with a payload-less branch stayed rejected.
+        if (!isBorrowCarrierType(typeOfExpr(binary))) {
+            return std::nullopt;
+        }
+        const FunctionSignature* signature =
+            resolveOperatorSignature(binary);
+        if (!signature) {
+            return std::nullopt;
+        }
+        const std::optional<size_t> sourceParam =
+            signature->viewReturnSourceParam.has_value()
+                ? signature->viewReturnSourceParam
+                : signature->scopeReturnSourceParam;
+        if (sourceParam.has_value() &&
+            signature->viewReturnSourceProven) {
+            if (*sourceParam ==
+                std::numeric_limits<size_t>::max()) {
+                return std::vector<BorrowToken>{};
+            }
+            if (*sourceParam < 2) {
+                return borrowCandidateSet(
+                    *sourceParam == 0 ? binary->left.get()
+                                      : binary->right.get());
+            }
+            return std::nullopt;
+        }
+        std::vector<BorrowToken> candidates;
+        bool known = true;
+        const auto addInput = [&](Expr* input) {
+            const auto inputSet = borrowCandidateSet(input);
+            if (!inputSet.has_value()) {
+                known = false;
+                return;
+            }
+            for (const BorrowToken& token : *inputSet) {
+                addBorrowCandidate(candidates, token);
+            }
+        };
+        if (signature->receiverType.has_value() &&
+            isBorrowCarrierType(*signature->receiverType)) {
+            addInput(binary->left.get());
+        } else if (!signature->receiverType.has_value() ||
+                   signature->receiverType->isUnknown()) {
+            known = false;
+        }
+        // An owned receiver is not a candidate: the defining
+        // body cannot return a borrow of it (CAT0114).
+        const ResolvedType rightType = typeOfExpr(binary->right.get());
+        const bool rightBorrowInput =
+            (!signature->paramTypes.empty() &&
+             (isBorrowCarrierType(signature->paramTypes.front()) ||
+              typeContainsFnDeep(signature->paramTypes.front()))) ||
+            isBorrowCarrierType(rightType) ||
+            typeContainsFnDeep(rightType);
+        if (rightBorrowInput) {
+            addInput(binary->right.get());
+        }
+        if (!known || candidates.empty() ||
+            !borrowCandidatesUsable(candidates)) {
+            return std::nullopt;
+        }
+        return candidates;
+    }
     if (auto* call = dynamic_cast<CallExpr*>(expr)) {
         if (!isBorrowCarrierType(typeOfExpr(call))) {
             return std::nullopt;
@@ -363,28 +524,36 @@ OwnershipChecker::borrowCandidateSet(Expr* expr) const {
             // provenance stays unknown, as in the MIR gate.
             return std::nullopt;
         }
-        if (!callResultSourceUnproven(call)) {
-            // Builtin or body-proven source: the resolved
-            // token is the whole may-set, and a proven static
-            // return borrows no owner.
+        if (const auto sourceInputs =
+                callSourceInputExprs(call, signature, methodSignature)) {
+            // Builtin or body-proven may-set: the result
+            // borrows exactly the union of its source inputs'
+            // candidate sets (empty for a static return), so
+            // a multi-source return binds every named owner
+            // and no other. An input whose own provenance is
+            // unknown (a carrier fn parameter, an owned
+            // temporary receiver) keeps the set unknown,
+            // with the legacy single token as fallback.
+            std::vector<BorrowToken> candidates;
+            bool known = true;
+            for (Expr* input : *sourceInputs) {
+                const auto inputSet = borrowCandidateSet(input);
+                if (!inputSet.has_value()) {
+                    known = false;
+                    break;
+                }
+                for (const BorrowToken& token : *inputSet) {
+                    addBorrowCandidate(candidates, token);
+                }
+            }
+            if (known && borrowCandidatesUsable(candidates)) {
+                return candidates;
+            }
             if (const auto token = resolveBorrowPath(call)) {
                 if (!borrowCandidatesUsable({*token})) {
                     return std::nullopt;
                 }
                 return std::vector<BorrowToken>{*token};
-            }
-            const std::optional<size_t> sourceParam =
-                signature &&
-                        signature->viewReturnSourceParam.has_value()
-                    ? signature->viewReturnSourceParam
-                    : methodSignature.has_value()
-                        ? methodSignature->function
-                              .viewReturnSourceParam
-                        : std::nullopt;
-            if (sourceParam.has_value() &&
-                *sourceParam ==
-                    std::numeric_limits<size_t>::max()) {
-                return std::vector<BorrowToken>{};
             }
             return std::nullopt;
         }
@@ -557,6 +726,9 @@ bool OwnershipChecker::borrowProvenanceIsExact(Expr* expr) const {
     if (dynamic_cast<CallExpr*>(expr)) {
         return !callResultSourceUnproven(expr);
     }
+    if (dynamic_cast<BinaryExpr*>(expr)) {
+        return !operatorResultSourceUnproven(expr);
+    }
     return false;
 }
 
@@ -593,6 +765,58 @@ bool OwnershipChecker::branchLocalViewEscapes(
     }
     const auto ownerPosition = findBindingPosition(token->rootBindingIdentity);
     return ownerPosition.has_value() && ownerPosition->first >= branchScopeDepth;
+}
+
+const FunctionSignature* OwnershipChecker::resolveOperatorSignature(
+    const BinaryExpr* binary) const {
+    if (!binary || !semantic) {
+        return nullptr;
+    }
+    std::string opMethod;
+    if (binary->op == "+") opMethod = "add";
+    else if (binary->op == "-") opMethod = "sub";
+    else if (binary->op == "*") opMethod = "mul";
+    else if (binary->op == "/") opMethod = "div";
+    else if (binary->op == "==" || binary->op == "!=") opMethod = "equal";
+    else if (binary->op == "<" || binary->op == ">" ||
+             binary->op == "<=" || binary->op == ">=") opMethod = "compare";
+    if (opMethod.empty()) {
+        return nullptr;
+    }
+    const ResolvedType leftType = typeOfExpr(binary->left.get());
+    if (leftType.isUnknown()) {
+        return nullptr;
+    }
+    const FunctionSignature* signature =
+        semantic->lookupFunctionSignature(leftType.name + "." + opMethod);
+    // A same-named shape from another module must not inherit
+    // this module's operator (mirrors MIR lowering).
+    if (signature && !leftType.nominalIdentity.empty() &&
+        signature->receiverType.has_value() &&
+        !signature->receiverType->nominalIdentity.empty() &&
+        leftType.nominalIdentity !=
+            signature->receiverType->nominalIdentity) {
+        return nullptr;
+    }
+    return signature;
+}
+
+bool OwnershipChecker::operatorResultSourceUnproven(Expr* source) const {
+    auto* binary = dynamic_cast<BinaryExpr*>(source);
+    if (!binary || !isBorrowCarrierType(typeOfExpr(binary))) {
+        return false;
+    }
+    const FunctionSignature* signature =
+        resolveOperatorSignature(binary);
+    if (!signature) {
+        return true;
+    }
+    const std::optional<size_t> sourceParam =
+        signature->viewReturnSourceParam.has_value()
+            ? signature->viewReturnSourceParam
+            : signature->scopeReturnSourceParam;
+    return !(sourceParam.has_value() &&
+             signature->viewReturnSourceProven);
 }
 
 const FunctionSignature* OwnershipChecker::resolveCallSignature(const Expr* callee) const {
@@ -731,6 +955,19 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowPath(Expr* expr) const
         if (sawPayloadLess && !tokenBranchesExact) return std::nullopt;
         return common;
     }
+    if (dynamic_cast<BinaryExpr*>(expr)) {
+        // Operator result: the proven candidate set collapses
+        // to the single resolved token when it names one
+        // owner; a wider set is guarded by the candidate
+        // token path, and a proven static result has none.
+        if (const auto candidates = borrowCandidateSet(expr)) {
+            if (candidates->size() == 1) {
+                return candidates->front();
+            }
+            return std::nullopt;
+        }
+        return std::nullopt;
+    }
     if (auto* call = dynamic_cast<CallExpr*>(expr)) {
         if (semantic != nullptr) {
             const auto constructorIt = semantic->result().choiceConstructors.find(call);
@@ -746,66 +983,20 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowPath(Expr* expr) const
         }
         const FunctionSignature* signature = resolveCallSignature(call->callee.get());
         const auto methodSignature = resolveMethodSignature(call->callee.get());
-        if (methodSignature.has_value()) {
-            if (methodSignature->viewReturnFromReceiver) {
-                if (auto* member = dynamic_cast<MemberExpr*>(call->callee.get())) {
-                    return resolveBorrowPath(member->object.get());
-                }
-                return std::nullopt;
+        // A representative token exists only when the exact
+        // may-set names one input; a multi-source result has
+        // no single root and its candidate set (above) is
+        // the guard. A conservative summary likewise has no
+        // representative: naming its first candidate would
+        // let a binding guard only that owner.
+        if (const auto sourceInputs =
+                callSourceInputExprs(call, signature, methodSignature)) {
+            if (sourceInputs->size() == 1) {
+                return resolveBorrowPath(sourceInputs->front());
             }
-            if (methodSignature->viewReturnSourceArg.has_value()) {
-                const size_t sourceIndex = *methodSignature->viewReturnSourceArg;
-                if (sourceIndex < call->args.size()) {
-                    return resolveBorrowPath(call->args[sourceIndex].get());
-                }
-                return std::nullopt;
-            }
-            // A user method's view-return source index counts
-            // `self` as parameter 0: source 0 borrows the
-            // receiver (`box.view() -> ref Array[T, N]`), source
-            // k > 0 borrows explicit argument k - 1, and
-            // SIZE_MAX is a static return borrowing no owner.
-            const std::optional<size_t> sourceParam =
-                methodSignature->function.viewReturnSourceParam.has_value()
-                    ? methodSignature->function.viewReturnSourceParam
-                    : methodSignature->function.scopeReturnSourceParam;
-            if (sourceParam.has_value()) {
-                if (*sourceParam ==
-                    std::numeric_limits<size_t>::max()) {
-                    return std::nullopt;
-                }
-                if (*sourceParam == 0) {
-                    if (auto* member =
-                            dynamic_cast<MemberExpr*>(call->callee.get())) {
-                        return resolveBorrowPath(member->object.get());
-                    }
-                    return std::nullopt;
-                }
-                if (*sourceParam - 1 < call->args.size()) {
-                    return resolveBorrowPath(
-                        call->args[*sourceParam - 1].get());
-                }
-                return std::nullopt;
-            }
-        }
-        // Span is a borrow carrier too: a Span returned from a ref
-        // parameter (for example `values.span()`) must keep the
-        // caller's owner borrowed while the Span binding is live,
-        // or replacing the owner frees the buffer under the Span.
-        if (!signature ||
-            !(signature->returnType.isView() || signature->returnType.name == "Span" ||
-              isBorrowedStrMaybeType(signature->returnType) ||
-              isBorrowedSpanMaybeType(signature->returnType) ||
-              isBorrowedArenaResultType(signature->returnType)) ||
-            !signature->viewReturnSourceParam.has_value()) {
             return std::nullopt;
         }
-
-        const size_t sourceIndex = *signature->viewReturnSourceParam;
-        if (sourceIndex >= call->args.size()) {
-            return std::nullopt;
-        }
-        return resolveBorrowPath(call->args[sourceIndex].get());
+        return std::nullopt;
     }
 
     return std::nullopt;
@@ -1579,30 +1770,14 @@ bool OwnershipChecker::callResultSourceUnproven(Expr* source) const {
         resolveCallSignature(call->callee.get());
     const auto methodSignature =
         resolveMethodSignature(call->callee.get());
-    const std::optional<size_t> sourceParam =
-        signature && signature->viewReturnSourceParam.has_value()
-            ? signature->viewReturnSourceParam
-            : methodSignature.has_value()
-                ? methodSignature->function.viewReturnSourceParam
-                : std::nullopt;
-    if (sourceParam.has_value() &&
-        *sourceParam == std::numeric_limits<size_t>::max()) {
-        return false; // proven static: borrows no owner
-    }
-    if (methodSignature.has_value() && methodSignature->isBuiltin &&
-        (methodSignature->viewReturnFromReceiver ||
-         methodSignature->viewReturnSourceArg.has_value())) {
-        return false; // builtin receiver/arg source is exact
-    }
-    // A body-proven source is exact even across a module
-    // boundary (the export summary walks the defining body);
-    // only a conservative signature derivation keeps every
-    // candidate owner borrowed.
-    const bool proven = sourceParam.has_value() &&
-        ((signature && signature->viewReturnSourceProven) ||
-         (methodSignature.has_value() &&
-          methodSignature->function.viewReturnSourceProven));
-    return !proven;
+    // Exact when the callee summary is body-proven (the
+    // whole may-set, however wide, even across a module
+    // boundary), a builtin receiver/argument source, or a
+    // static return. A conservative summary (contract
+    // bound, unproven export) and a closure/foreign result
+    // keep every candidate owner borrowed.
+    return !callSourceInputExprs(call, signature, methodSignature)
+                .has_value();
 }
 
 std::vector<BorrowToken>
@@ -1651,22 +1826,23 @@ OwnershipChecker::acquireCarrierCandidateTokens(
             }
         }
         if (auto* call = dynamic_cast<CallExpr*>(current)) {
-            // A named function or method whose view return is
-            // proven static borrows no owner; every other call
-            // result may hand back a borrow of a borrow-typed
-            // argument or of the callee closure's captures.
             const FunctionSignature* signature =
                 resolveCallSignature(call->callee.get());
             const auto methodSignature =
                 resolveMethodSignature(call->callee.get());
-            const std::optional<size_t> sourceParam =
-                signature && signature->viewReturnSourceParam.has_value()
-                    ? signature->viewReturnSourceParam
-                    : methodSignature.has_value()
-                        ? methodSignature->function.viewReturnSourceParam
-                        : std::nullopt;
-            if (sourceParam.has_value() &&
-                *sourceParam == std::numeric_limits<size_t>::max()) {
+            if (const auto sourceInputs = callSourceInputExprs(
+                    call, signature, methodSignature)) {
+                // Exact may-set (builtin source, body-proven
+                // set, or static): collect exactly the named
+                // source inputs. This path is the fallback
+                // when an input's candidate set is unknown
+                // (a carrier fn parameter), so collecting
+                // every argument would over-bind and
+                // collecting one representative would miss
+                // the other sources.
+                for (Expr* input : *sourceInputs) {
+                    collect(input);
+                }
                 return;
             }
             if (const auto path = resolveBorrowPath(current)) {
@@ -1676,39 +1852,27 @@ OwnershipChecker::acquireCarrierCandidateTokens(
                     dynamic_cast<IdentExpr*>(call->callee.get())) {
                 addCarrierTokens(calleeIdent->backendBindingKey);
             }
-            // A body-proven callee source is exact, and the
-            // path above names it. A conservative signature
-            // source (a contract method, an export the body
-            // walk could not prove) and a closure prove
-            // nothing: the result may borrow the receiver, any
-            // borrow-typed argument, or both, so collect every
-            // candidate owner. Collecting only the derived
-            // receiver source would miss an argument-sourced
-            // result and let the caller mutate that argument's
-            // owner under the view (borrow re-audit 2026-12-24).
-            const bool sourceProven =
-                (methodSignature.has_value() &&
-                 methodSignature->isBuiltin &&
-                 (methodSignature->viewReturnFromReceiver ||
-                  methodSignature->viewReturnSourceArg.has_value())) ||
-                (sourceParam.has_value() &&
-                 ((signature && signature->viewReturnSourceProven) ||
-                  (methodSignature.has_value() &&
-                   methodSignature->function.viewReturnSourceProven)));
-            if (!sourceProven) {
-                if (methodSignature.has_value() &&
-                    isBorrowCarrierType(typeOfExpr(call))) {
-                    if (auto* member =
-                            dynamic_cast<MemberExpr*>(call->callee.get())) {
-                        collect(member->object.get());
-                    }
+            // A conservative summary (a contract method, an
+            // export the body walk could not prove) and a
+            // closure prove nothing narrower: the result may
+            // borrow the receiver, any borrow-typed argument,
+            // or both, so collect every candidate owner.
+            // Collecting only a derived receiver source would
+            // miss an argument-sourced result and let the
+            // caller mutate that argument's owner under the
+            // view (borrow re-audit 2026-12-24).
+            if (methodSignature.has_value() &&
+                isBorrowCarrierType(typeOfExpr(call))) {
+                if (auto* member =
+                        dynamic_cast<MemberExpr*>(call->callee.get())) {
+                    collect(member->object.get());
                 }
-                for (auto& arg : call->args) {
-                    const ResolvedType argType = typeOfExpr(arg.get());
-                    if (isBorrowCarrierType(argType) ||
-                        typeContainsFnDeep(argType)) {
-                        collect(arg.get());
-                    }
+            }
+            for (auto& arg : call->args) {
+                const ResolvedType argType = typeOfExpr(arg.get());
+                if (isBorrowCarrierType(argType) ||
+                    typeContainsFnDeep(argType)) {
+                    collect(arg.get());
                 }
             }
             return;

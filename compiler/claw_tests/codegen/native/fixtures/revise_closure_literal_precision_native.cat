@@ -1,0 +1,80 @@
+// Per-literal closure precision, exact debug+release: one slot
+// rebound borrow -> `move` -> borrow -> `move` (called, stored
+// through a parameter, called, pushed), both branches rebinding
+// to `move` before a store, a loop recreating the slot each
+// iteration, and two literals through a two-parameter callee
+// and bound dispatch (borrow into the call-only side, `move`
+// into the storing side). The stored `move` literals call back
+// with their own captures; no literal is judged by another
+// literal's fate. The dangerous mirrors reject at `check` in
+// the revise_bad_closure_literal_* frontend fixtures.
+fn apply(f: fn(Int32) -> Int32) -> Int32 { return f(1) }
+fn store(f: fn(Int32) -> Int32) -> Vec[fn(Int32) -> Int32] {
+    var fs: Vec[fn(Int32) -> Int32] = vec[]
+    fs.push(f)
+    return fs
+}
+fn two(a: fn(Int32) -> Int32, b: fn(Int32) -> Int32) -> Int32 {
+    val kept = store(b)
+    return apply(a) + kept[0](1)
+}
+contract Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32
+}
+shape Caller { n: Int32 }
+implements Caller with Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        return f(1) + self.n
+    }
+}
+shape Stash { fs: Vec[fn(Int32) -> Int32] }
+implements Stash with Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        self.fs.push(f)
+        return 0
+    }
+}
+fn run_bound[T](v: ref mut T, f: fn(Int32) -> Int32) -> Int32 with T: Runner {
+    return v.run(f)
+}
+
+fn main() -> Int32 {
+    val base = 10
+    var f = |x: Int32| x + base
+    println(apply(f))
+    f = move |x: Int32| x + base + 1
+    println(store(f)[0](1))
+    f = |x: Int32| x + base + 2
+    println(apply(f))
+    f = move |x: Int32| x + base + 3
+    var fs: Vec[fn(Int32) -> Int32] = vec[]
+    fs.push(f)
+    println(fs[0](1))
+
+    var b = |x: Int32| x + base
+    println(apply(b))
+    if base > 0 {
+        b = move |x: Int32| x + base + 4
+    } else {
+        b = move |x: Int32| x + base + 5
+    }
+    println(store(b)[0](1))
+
+    var d = |x: Int32| x + base
+    var i = 0
+    loop i < 2 {
+        println(apply(d))
+        d = move |x: Int32| x + base + i
+        println(store(d)[0](1))
+        d = |x: Int32| x + base + 2
+        i = i + 1
+    }
+
+    println(two(|x: Int32| x + base, move |x: Int32| x + base + 6))
+    var caller = Caller { n: 0 }
+    var stash = Stash { fs: vec[] }
+    println(run_bound(ref mut caller, |x: Int32| x + base))
+    println(run_bound(ref mut stash, move |x: Int32| x + base + 7))
+    println(stash.fs[0](1))
+    return 0
+}

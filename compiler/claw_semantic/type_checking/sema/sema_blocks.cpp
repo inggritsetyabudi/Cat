@@ -153,6 +153,20 @@ ResolvedType SemanticAnalyzer::unifyBranchTypes(
         commonType = makeUnknownType();
     }
 
+    if (hasValueBranch && !commonType.isUnknown()) {
+        // The merged value may be any branch's literal: its Fn
+        // category joins every branch (a mixed move/borrow if
+        // expression is View and cannot be stored, in either
+        // branch order; move/move stays Owned under an
+        // annotation whose own category is Plain).
+        for (const ResolvedType& branchType : branchTypes) {
+            if (branchType.name != "Never") {
+                joinFnCategoryTree(
+                    commonType,
+                    normalizeInferredLiteralType(branchType));
+            }
+        }
+    }
     return hasValueBranch ? commonType : makePlainType("Never");
 }
 
@@ -166,7 +180,13 @@ void SemanticAnalyzer::applyBlockTailType(BlockStmt* block, const ResolvedType& 
     }
     const auto* actualType = lookupExprType(tail->expr.get());
     if (actualType && (isNumericLiteralType(*actualType) || canAssignType(*actualType, type))) {
-        analysisResult.exprTypes[tail->expr.get()] = type;
+        // The tail keeps its own literal's Fn category: the
+        // unified type carries the branch join for the merged
+        // value, but this branch's tail is exactly the literal
+        // it produced.
+        ResolvedType stamped = type;
+        copyFnCategories(stamped, *actualType);
+        analysisResult.exprTypes[tail->expr.get()] = stamped;
     }
 }
 

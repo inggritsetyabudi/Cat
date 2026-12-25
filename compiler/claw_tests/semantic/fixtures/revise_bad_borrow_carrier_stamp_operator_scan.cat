@@ -1,0 +1,16 @@
+// Guard: mutating the scanned owner inside a scan over an operator Span conflicts.
+shape Holder { values: Vec[Int32], n: Int32 }
+contract Add { fn add(self: ref, other: ref Holder) -> Span[Int32] }
+implements Holder with Add {
+    fn add(self: ref, _: ref Holder) -> Span[Int32] { return self.values.span() }
+}
+fn main() -> Int32 {
+    var a = Holder { values: vec[1, 2], n: 1 }
+    var b = Holder { values: vec[7, 8], n: 2 }
+    scan x over a + b {
+        a.values.push(3)
+        println(x)
+    }
+    println(b.n + a.n)
+    return 0
+}

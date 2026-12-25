@@ -41,7 +41,25 @@ Klasifikasi pemakaian meniru bukti escape admission native
 (`admission_closure.cpp`) instruksi demi instruksi: nilai turunan
 boleh dipanggil, di-drop/discard, disimpan ke slot lokal, atau
 diteruskan ke parameter instansiasi yang terbukti tidak
-meloloskan; pemakaian lain adalah escape. Berjalan di gerbang MIR
+meloloskan; pemakaian lain adalah escape. Pelacakan nilai
+turunan flow-sensitive per literal (25 Des 2026): may-set di
+atas CFG, digenerate di instruksi kreasi (atau entry untuk
+ringkasan parameter), dipropagasi lewat initializer binding dan
+store slot lokal, dan di-kill saat slot direbind ke nilai yang
+bukan turunan. Dua literal yang berbagi satu slot berurutan —
+literal pinjam yang hanya dipanggil dan literal `move` yang
+disimpan, urutan mana pun — tidak saling meracuni atau saling
+meloloskan; merge cabang mengunion may-set (satu cabang yang
+mempertahankan literal pinjam membuktikan escape di store
+merge, dua cabang rebind ke `move` bersih), back-edge loop
+membawanya ke iterasi berikutnya, alias yang diambil sebelum
+rebind mempertahankan identitasnya sendiri, dan blok yang tidak
+terjangkau jalur CFG tidak dinilai. Sema menstamp provenance
+per-literal yang sama sebagai kategori Fn slot (View/Owned/
+Plain, di-join di merge), jadi push/index-assign/return langsung
+atas nilai hasil rebind adalah CAT0114 persis saat slot mungkin
+memegang literal pinjam, dan bukti LIR admission melacak flow
+yang sama (input phi dinilai per edge predecessor). Berjalan di gerbang MIR
 yang sama untuk `claw check` dan build, temuan definite-nya
 menjadi diagnostik `CAT0202` yang sama dengan admission,
 sehingga escape lewat parameter/method/generik/`share`/dispatch
@@ -56,16 +74,25 @@ memvalidasi setiap fungsi yang diterima; template/method
 generic-impl/implementasi bound/badan ter-outline hanya lewat
 call terjangkau yang menginstansiasinya, meniru monomorphization
 membuang yang tak terinstansiasi sebelum admission). Dispatch
-bound yang receiver-nya masih abstrak (call site generik tanpa
-argumen tipe ter-stamp, fallback substitusi identitas), yang
-tidak ada kandidat implementasinya, yang ambigu lintas modul,
-atau yang receiver-nya bukan instansiasi pola `self` impl tetap
-optimistis di sini: monomorphization/admission menolak bentuk
-itu bernama di build, jadi ringkasan tidak mengklaim `CAT0202`
-yang tidak bisa dibuktikannya dan tidak false-reject instansiasi
-sah. Penemuan instansiasi generik dibatasi 256 (monomorphization
-membatasi 128 instansiasi dan menolak bernama di build);
-melewati batas itu forwarding optimistis dengan alasan yang sama.
+bound yang tidak menyebut satu implementasi (receiver masih
+abstrak di fallback substitusi identitas, ambigu lintas modul,
+tanpa kandidat, atau receiver bukan instansiasi pola `self`
+kandidat tunggal) dinilai terhadap setiap implementasi yang
+mungkin terpilih: escape terbukti hanya bila semuanya menyimpan,
+dan satu kandidat call-only membuat ringkasan optimistis karena
+instansiasi bisa memilih yang itu. Kreasi di dalam kandidat
+summary-only tidak dilaporkan kecuali call terjangkau benar-benar
+memilihnya. Penemuan instansiasi generik dibatasi lebar jauh di
+atas program yang bisa dielaborasi (8192; escape terbukti tidak
+boleh terlolos hanya karena ratusan instansiasi mendahului yang
+berbahaya — terprobe di cap lama 256) dan kedalaman substitusi
+64, supaya rekursi polimorfik `poly[T]` -> `poly[Vec[T]]` tidak
+mengembang tanpa batas; forwarding melewati batas mana pun
+optimistis dan monomorphization menolak program itu bernama di
+build (cap-nya sendiri 128 instansiasi berbeda). Fixpoint
+parameter berbentuk worklist, jadi rantai forwarding sepanjang
+apa pun berbiaya satu evaluasi ulang per flip, bukan rescan per
+hop.
 Panggilan yang callee-nya tidak teresolusi di dalam program
 (builtin/foreign/print) adalah escape bagi argumen turunan, sama
 seperti admission.

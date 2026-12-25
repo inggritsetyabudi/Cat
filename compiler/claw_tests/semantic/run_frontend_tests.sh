@@ -575,6 +575,24 @@ run_check_fail "pick scrutinee temporary guards both candidates inside the branc
 run_check_fail "re-wrapped pick payload keeps both scrutinee candidates borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_merge_mayset_rewrap_mutate.cat" "Cannot create ref mut view of \`b\` while \`b\` is still borrowed"
 run_check_fail "copy of a merged carrier keeps the second candidate borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_merge_mayset_copy_mutate.cat" "Cannot create ref mut view of \`b\` while \`b\` is still borrowed"
 run_check_fail "try on a merged Result keeps the second owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_merge_mayset_try_mutate.cat" "Cannot mutate \`h2.value\` while \`h2.value\` is still borrowed"
+run_check_pass "multi-source return merge binds exactly the named sources" "$FIXTURE_DIR/revise_borrow_return_merge_mayset.cat"
+run_check_pass "share multi-source return merge carries the exact may-set" "$FIXTURE_DIR/revise_borrow_return_merge_workspace"
+run_check_fail "multi-source return keeps the second source borrowed" "$FIXTURE_DIR/revise_bad_borrow_return_merge_mutate_second.cat" "CAT0202"
+run_check_fail "receiver/argument method merge keeps the receiver borrowed" "$FIXTURE_DIR/revise_bad_borrow_return_merge_method_receiver.cat" "CAT0202"
+run_check_fail "receiver/argument method merge keeps the argument borrowed" "$FIXTURE_DIR/revise_bad_borrow_return_merge_method_arg.cat" "CAT0202"
+run_check_fail "forwarded return merge keeps the third source borrowed" "$FIXTURE_DIR/revise_bad_borrow_return_merge_forward_third.cat" "CAT0202"
+run_check_fail "conditional rebind return keeps the first source borrowed" "$FIXTURE_DIR/revise_bad_borrow_return_merge_cond_rebind.cat" "CAT0202"
+run_check_fail "Result return merge keeps the second source borrowed after try" "$FIXTURE_DIR/revise_bad_borrow_return_merge_result_second.cat" "CAT0202"
+run_check_fail "by-value multi-source temporary guards against a ref mut alias" "$FIXTURE_DIR/revise_bad_borrow_return_merge_byvalue_alias.cat" "CAT0202"
+run_check_fail "share multi-source return keeps the second source borrowed" "$FIXTURE_DIR/revise_bad_borrow_return_merge_workspace" "CAT0202"
+run_check_pass "i26 audit legal pairs: independent merges, copy rebind, loop/scan rebind, generic shared alias" "$FIXTURE_DIR/revise_borrow_carrier_merge_audit_legal.cat"
+run_check_fail "generic carrier argument guards candidates against a ref mut alias" "$FIXTURE_DIR/revise_bad_borrow_carrier_generic_arg_refmut.cat" "Cannot create ref mut view of \`b\` while \`b\` is still borrowed"
+run_check_fail "generic carrier argument guards candidates against a move alias" "$FIXTURE_DIR/revise_bad_borrow_carrier_generic_arg_move.cat" "Cannot move \`b\` while \`b\` is still borrowed"
+run_check_fail "closure call carrier argument guards candidates against a ref mut alias" "$FIXTURE_DIR/revise_bad_borrow_carrier_closure_call_refmut.cat" "Cannot create ref mut view of \`b\` while \`b\` is still borrowed"
+run_check_fail "closure call ref mut first still conflicts with a later carrier merge" "$FIXTURE_DIR/revise_bad_borrow_carrier_closure_call_refmut_first.cat" "Cannot create ref view of \`b\` while \`b\` is still borrowed"
+run_check_fail "forwarded merge nested as an argument keeps both candidates borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_forward_nested_arg.cat" "Cannot create ref mut view of \`b\` while \`b\` is still borrowed"
+run_check_fail "method-forwarded merge nested as an argument keeps both candidates borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_method_forward_nested_arg.cat" "Cannot create ref mut view of \`b\` while \`b\` is still borrowed"
+run_check_fail "share fn merged carrier keeps the second candidate borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_share_merge_second" "Cannot create ref mut view of \`b\` while \`b\` is still borrowed"
 run_check_fail "an unproven carrier call merged with None keeps its argument candidate borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_merge_unproven.cat" "Cannot create ref mut view of \`other\` while \`other\` is still borrowed"
 run_check_fail "a None branch cannot rescue a branch-local carrier owner" "$FIXTURE_DIR/revise_bad_borrow_carrier_merge_branch_local.cat" "owner is destroyed when the branch ends"
 run_check_pass "unproven carrier call with one candidate owner merges with a payload-less branch" "$FIXTURE_DIR/revise_borrow_carrier_merge_call_candidate.cat"
@@ -599,6 +617,15 @@ run_check_fail "conditional carrier-default rebind keeps the old owner borrowed"
 run_check_fail "carrier copy keeps the owner after the original rebinds to the carrier default" "$FIXTURE_DIR/revise_bad_borrow_carrier_rebind_default_copy_live.cat" "Cannot create ref mut view of \`local\` while \`local\` is still borrowed"
 run_check_fail "conditional zero-candidate rebind keeps the old owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_rebind_default_generic_conditional.cat" "Cannot create ref mut view of \`local\` while \`local\` is still borrowed"
 run_check_fail "rebind back to Some(view) after the carrier default binds the owner again" "$FIXTURE_DIR/revise_bad_borrow_carrier_rebind_default_then_some.cat" "Cannot create ref mut view of \`local\` while \`local\` is still borrowed"
+run_check_pass "operator, scoped-field, view-aggregate, and move-capture carrier results carry stamped provenance" "$FIXTURE_DIR/revise_borrow_carrier_stamp_provenance.cat"
+run_check_fail "operator Str result keeps its source owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_stamp_operator_str.cat" "error[CAT0202]: Cannot mutate \`a.text\` while \`a\` is still borrowed"
+run_check_fail "operator Span result keeps its source owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_stamp_operator_span.cat" "error[CAT0202]: Cannot create ref mut view of \`a.values\` while \`a\` is still borrowed"
+run_check_fail "operator Result[ref] payload keeps its source field borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_stamp_operator_result_ref.cat" "error[CAT0202]: Cannot mutate \`a.n\` while \`a\` is still borrowed"
+run_check_fail "merged operator carrier keeps its candidate owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_stamp_operator_merge.cat" "error[CAT0202]: Cannot mutate \`a.text\` while \`a\` is still borrowed"
+run_check_fail "scan over an operator Span keeps the scanned owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_stamp_operator_scan.cat" "error[CAT0202]: Cannot create ref mut view of \`a.values\` while \`a\` is still borrowed"
+run_check_fail "by-value operator carrier temporary guards its candidate against a ref mut alias" "$FIXTURE_DIR/revise_bad_borrow_carrier_stamp_operator_byvalue_alias.cat" "error[CAT0202]: Cannot create ref mut view of \`b.values\` while \`b\` is still borrowed"
+run_check_pass "move-capture closure over a Span carrier stays legal without owner mutation" "$FIXTURE_DIR/revise_borrow_carrier_stamp_closure_move.cat"
+run_check_fail "move-captured Span carrier closure keeps its owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_stamp_closure_move.cat" "error[CAT0202]: Cannot create ref mut view of \`a\` while \`a\` is still borrowed"
 run_check_pass "owned aggregate reassigned from an if/pick expression" "$SCRIPT_DIR/../codegen/native/fixtures/revise_assign_if_expr_owned_native.cat"
 run_check_fail "Maybe[Span] carrier keeps its owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_carrier_owner_push.cat" "Cannot create ref mut view of \`h.values\` while \`h\` is still borrowed"
 run_check_fail "branch-retargeted carrier keeps both owners borrowed" "$FIXTURE_DIR/revise_bad_borrow_branch_assign.cat" "Cannot create ref mut view of \`b\` while \`b\` is still borrowed"
@@ -911,6 +938,17 @@ run_check_pass "bare case collection sibling inference" "$FIXTURE_DIR/revise_bar
 run_check_fail "bare case collection both elements bare stays CAT0116" "$FIXTURE_DIR/revise_bad_bare_case_collection_both_bare.cat" "\`green\` is a case of choice \`Color\`, not a variable"
 run_check_fail "bare case collection mismatch names both sides" "$FIXTURE_DIR/revise_bad_bare_case_collection_mismatch.cat" "but the other elements produce \`Shape\`"
 run_check_fail "bare case map key not determined by value pool" "$FIXTURE_DIR/revise_bad_bare_case_collection_map_pools.cat" "\`green\` is a case of choice \`Color\`, not a variable"
+run_check_pass "bare case pick scrutinee and try operand inference" "$FIXTURE_DIR/revise_bare_case_scrutinee.cat"
+run_check_fail "bare case scrutinee ambiguous patterns stay CAT0116" "$FIXTURE_DIR/revise_bad_bare_case_scrutinee_ambiguous.cat" "error[CAT0116]: \`none\` is a case of choices \`Shape\` and \`Signal\`"
+run_check_fail "bare case scrutinee without determining pattern stays CAT0116" "$FIXTURE_DIR/revise_bad_bare_case_scrutinee_no_pattern.cat" "error[CAT0116]: \`green\` is a case of choice \`Color\`, not a variable"
+run_check_fail "bare case scrutinee wrong capital names exact spelling CAT0116" "$FIXTURE_DIR/revise_bad_bare_case_scrutinee_wrong_capital.cat" "error[CAT0116]: \`none\` is not a case spelling here; did you mean \`None\`"
+run_check_fail "bare case scrutinee mismatch with patterns is CAT0101" "$FIXTURE_DIR/revise_bad_bare_case_scrutinee_mismatch.cat" "error[CAT0101]: \`level(...)\` is a case of choice \`Signal\`, but the pick patterns are cases of choice \`Color\`"
+run_check_fail "bare case scrutinee conflicting pattern is CAT0108 naming its choice" "$FIXTURE_DIR/revise_bad_bare_case_scrutinee_pattern_conflict.cat" "error[CAT0108]: Unknown choice variant 'level' for type 'Color'"
+run_check_fail "bare case scrutinee undetermined Maybe argument stays CAT0116" "$FIXTURE_DIR/revise_bad_bare_case_scrutinee_undetermined_maybe.cat" "nothing determines its type argument \`T\`"
+run_check_fail "bare case scrutinee undetermined generic argument stays CAT0116" "$FIXTURE_DIR/revise_bad_bare_case_scrutinee_undetermined_generic.cat" "error[CAT0116]: \`off\` is a case of choice \`Flag\`"
+run_check_fail "bare case scrutinee borrowed payload is CAT0114" "$FIXTURE_DIR/revise_bad_bare_case_scrutinee_borrowed_payload.cat" "error[CAT0114]: Type \`Flag[ref Str]\` cannot store a borrowed view inside its payload"
+run_check_fail "bare case try operand undetermined failure type stays CAT0116" "$FIXTURE_DIR/revise_bad_bare_case_try_undetermined.cat" "nothing determines its type argument \`E\`"
+run_check_fail "bare case try operand wrong choice is CAT0101" "$FIXTURE_DIR/revise_bad_bare_case_try_wrong_case.cat" "error[CAT0101]: \`green\` is a case of choice \`Color\`, but \`try\` requires a \`Result[T, E]\` value"
 run_check_fail "generic choice Span carrier is rejected at the annotation" "$FIXTURE_DIR/revise_bad_choice_carrier_generic_span.cat" "Type \`W[Span[Int32]]\` cannot store a borrowed view inside its payload"
 run_check_fail "test_frontend/revise_bad_return_local_ref.cat" "$FIXTURE_DIR/revise_bad_return_local_ref.cat" "Returned ref value must come from one of the function's ref parameters."
 
@@ -1541,7 +1579,7 @@ run_check_fail "String unknown sub-view method gets generic text tutor" \
   "$FIXTURE_DIR/revise_bad_string_subview_method.cat" "take a byte-range view"
 run_check_fail "Maybe[ref Str] from Str.get cannot escape a local receiver" \
   "$FIXTURE_DIR/revise_bad_str_range_local_return.cat" \
-  "Borrowed-returning functions must return a view derived from one of their borrowed parameters."
+  "Returned ref value must come from one of the function's ref parameters."
 run_check_pass "fixed Array[Int32,N] inference, annotations, indexing, and scans" \
   "$SCRIPT_DIR/../codegen/native/fixtures/revise_fixed_array.cat"
 run_check_pass "fixed Array[UInt8,N] inferred/typed literals, indexing, and scans" \
@@ -3255,6 +3293,53 @@ run_check_pass "same-tail bound dispatch call-only and move pairs check" \
   "$SCRIPT_DIR/../codegen/native/fixtures/revise_closure_bound_same_tail_workspace"
 run_check_pass "abstract bound dispatch legal pairs and dead template check" \
   "$SCRIPT_DIR/../codegen/native/fixtures/revise_closure_bound_abstract_workspace"
+# Per-literal precision (25 Des 2026): two closure literals in
+# the same function/generic/bound dispatch, one borrow-capture
+# literal that only gets called and one `move` literal that
+# gets stored, neither poison nor launder each other -- through
+# one rebound slot in either order, an alias kept across the
+# rebind, both-branch/pick rebinds, a loop recreating the slot,
+# deferred/annotated slots, forwarding, recursion, a
+# two-parameter callee, bound dispatch, and `share` callees.
+# The dangerous mirrors keep the exact diagnostic of storing
+# the borrow literal directly: CAT0114 for a direct
+# push/index-assign/return/if-expression merge, CAT0202 for an
+# escape through a parameter, alias, loop back edge, generic
+# instantiation, `share`, or same-tailed bound implementation.
+run_check_pass "closure per-literal precision pairs check" \
+  "$FIXTURE_DIR/revise_closure_literal_precision_pairs.cat"
+run_check_pass "closure per-literal precision share pairs check" \
+  "$FIXTURE_DIR/revise_closure_literal_share_pairs"
+run_check_fail "closure literal rebound to borrow then stored rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_literal_rebind_store.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "closure literal one branch keeps borrow then push rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_literal_one_branch_push.cat" \
+  "error[CAT0114]: This closure captures by borrow, so it cannot be stored in a Vec with \`push(...)\`"
+run_check_fail "closure literal alias stored after rebind rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_literal_alias_store.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "closure literal loop second iteration store rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_literal_loop_store.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "closure literal generic creator both instantiations rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_literal_generic_both.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "closure literal share store swapped rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_literal_share_store" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "closure literal same-tail bound store rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_literal_bound_same_tail" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "closure literal rebound to borrow then index-assigned rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_literal_index_assign.cat" \
+  "error[CAT0114]: This closure captures by borrow, so it cannot be stored where it may outlive the captured variables"
+run_check_fail "closure literal if-expression mixed push rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_literal_ifexpr_mixed_push.cat" \
+  "error[CAT0114]: This closure captures by borrow, so it cannot be stored in a Vec with \`push(...)\`"
+run_check_fail "closure literal rebound to borrow then returned rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_literal_return_rebind.cat" \
+  "error[CAT0114]: This closure captures by borrow, so it cannot be returned"
 
 # Definite assignment (Setya, 2026-12-22): uninitialized `var`
 # is legal, assignment must dominate every read on every path,

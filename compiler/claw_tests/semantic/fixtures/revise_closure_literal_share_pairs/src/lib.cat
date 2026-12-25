@@ -1,0 +1,12 @@
+// Shared callees and a shared creator: each literal is judged
+// at the parameter it reaches, across the module boundary.
+share fn apply(f: fn(Int32) -> Int32) -> Int32 { return f(1) }
+share fn store(f: fn(Int32) -> Int32) -> Vec[fn(Int32) -> Int32] {
+    var fs: Vec[fn(Int32) -> Int32] = vec[]
+    fs.push(f)
+    return fs
+}
+share fn probe(base: Int32) -> Int32 {
+    println(apply(|x: Int32| x + base))
+    return store(move |x: Int32| x + base + 1)[0](1)
+}

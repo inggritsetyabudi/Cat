@@ -355,6 +355,300 @@ void testClosureEscapeSummary() {
 }
 
 
+
+// Per-literal flow precision: the derived set is a may-set over
+// the CFG, killed when a slot is rebound to a value that is
+// not derived. A borrow literal called and then rebound away
+// does not poison the `move` literal stored after it; one
+// branch keeping the borrow literal, an alias taken before
+// the rebind, a loop back edge carrying the borrow literal
+// into the next iteration's store, and an index store of the
+// rebound borrow literal all still prove the escape. A
+// parameter rebound to a `move` literal before storing is
+// clean; conditionally rebound, it escapes.
+void testClosureEscapePerLiteralRebind() {
+    const auto closureParam = [] {
+        MirParam param;
+        param.name = "f";
+        param.type = "fn(Int32) -> Int32";
+        return param;
+    };
+    const auto namedFn = [](const std::string& name,
+                            std::vector<MirBlock> blocks) {
+        MirFunction f = fn(std::move(blocks));
+        f.name = name;
+        f.linkage.symbol = "test::" + name;
+        return f;
+    };
+    const auto callTo = [](const std::string& callee,
+                           const std::string& arg,
+                           const std::string& key = "") {
+        MirCallInst call;
+        call.callee = callee;
+        call.calleeSymbol = "test::" + callee;
+        call.args = {value(arg, key)};
+        call.type = "Unit";
+        return call;
+    };
+    const auto create = [](const std::string& result, bool move,
+                           size_t line) {
+        MirCallInst call;
+        call.result = result;
+        call.callee = "closure#0";
+        call.calleeSymbol = "test::closure#0";
+        call.args = {value("base")};
+        call.type = "fn(Int32) -> Int32";
+        call.builtinTag =
+            move ? "Closure.create_move" : "Closure.create";
+        call.span = IrSpan{line, 5};
+        return call;
+    };
+    const auto bindSlot = [](const std::string& name,
+                             const std::string& key,
+                             const std::string& init,
+                             const std::string& initKey = "") {
+        MirBindingInst inst;
+        inst.isMutable = true;
+        inst.name = name;
+        inst.type = "fn(Int32) -> Int32";
+        inst.init = value(init, initKey);
+        inst.bindingKey = key;
+        return inst;
+    };
+    const auto storeSlot = [](const std::string& name,
+                              const std::string& key,
+                              const std::string& stored) {
+        MirStoreInst inst;
+        inst.target = name;
+        inst.value = value(stored);
+        inst.targetBindingKey = key;
+        return inst;
+    };
+    const auto branchTo = [](const std::string& thenLabel,
+                             const std::string& elseLabel) {
+        MirBranchInst branch;
+        branch.condition = value("flag");
+        branch.trueLabel = thenLabel;
+        branch.falseLabel = elseLabel;
+        return branch;
+    };
+    const std::string slotKey = "$local.binding.1";
+    const std::string aliasKey = "$local.binding.2";
+
+    MirCallInst push;
+    push.callee = "fs.push";
+    push.builtinTag = "Vec.push";
+    push.builtinReceiver = value("fs");
+    push.args = {value("f")};
+    push.type = "Unit";
+    MirFunction store =
+        namedFn("store", {block("entry", {push, ret()})});
+    store.params = {closureParam()};
+
+    MirCallInst closureCall;
+    closureCall.result = "%t9";
+    closureCall.callee = "f";
+    closureCall.builtinTag = "Closure.call";
+    closureCall.builtinReceiver = value("f");
+    closureCall.args = {value("1")};
+    closureCall.type = "Int32";
+    MirFunction apply =
+        namedFn("apply", {block("entry", {closureCall, ret()})});
+    apply.params = {closureParam()};
+
+    const auto findingsFor = [&](std::vector<MirFunction> extra) {
+        MirProgram program;
+        program.entryModule = "test";
+        MirModule module;
+        module.name = "test";
+        module.sourcePath = "src/test.cat";
+        module.decls.push_back(store);
+        module.decls.push_back(apply);
+        for (MirFunction& f : extra) {
+            module.decls.push_back(std::move(f));
+        }
+        program.modules.push_back(module);
+        return checkMirClosureEscapes(
+            program, buildMirSignatures(program));
+    };
+
+    // Straight-line rebind: borrow called, slot rebound to the
+    // `move` literal, `move` literal stored. No finding.
+    {
+        MirFunction main = namedFn("main", {block("entry", {
+            create("%t0", false, 10),
+            bindSlot("f", slotKey, "%t0"),
+            callTo("apply", "f", slotKey),
+            create("%t1", true, 11),
+            storeSlot("f", slotKey, "%t1"),
+            callTo("store", "f", slotKey),
+            ret(),
+        })});
+        expect(findingsFor({main}).empty(),
+               "rebound slot stores the move literal, not the "
+               "borrow literal");
+    }
+    // One branch rebinds to `move`, the other keeps the borrow
+    // literal: the merge may hold the borrow literal.
+    {
+        MirFunction main = namedFn("main", {
+            block("entry", {
+                create("%t0", false, 10),
+                bindSlot("f", slotKey, "%t0"),
+                branchTo("then", "else"),
+            }),
+            block("then", {
+                create("%t1", true, 11),
+                storeSlot("f", slotKey, "%t1"),
+                go("join"),
+            }),
+            block("else", {go("join")}),
+            block("join", {callTo("store", "f", slotKey), ret()}),
+        });
+        const auto findings = findingsFor({main});
+        expect(findings.size() == 1 &&
+                   findings[0].span.line == 10,
+               "one branch keeping the borrow literal escapes "
+               "at the merge store");
+    }
+    // Both branches rebind to `move`: nothing derived reaches
+    // the merge.
+    {
+        MirFunction main = namedFn("main", {
+            block("entry", {
+                create("%t0", false, 10),
+                bindSlot("f", slotKey, "%t0"),
+                branchTo("then", "else"),
+            }),
+            block("then", {
+                create("%t1", true, 11),
+                storeSlot("f", slotKey, "%t1"),
+                go("join"),
+            }),
+            block("else", {
+                create("%t2", true, 12),
+                storeSlot("f", slotKey, "%t2"),
+                go("join"),
+            }),
+            block("join", {callTo("store", "f", slotKey), ret()}),
+        });
+        expect(findingsFor({main}).empty(),
+               "both branches rebinding to move leaves the "
+               "merge clean");
+    }
+    // Parameter rebound to a `move` literal before storing:
+    // the caller's borrow literal is only called.
+    {
+        MirFunction clean = namedFn("clean", {block("entry", {
+            callTo("apply", "f"),
+            create("%t0", true, 20),
+            storeSlot("f", "", "%t0"),
+            callTo("store", "f"),
+            ret(),
+        })});
+        clean.params = {closureParam()};
+        MirFunction main = namedFn("main", {block("entry", {
+            create("%t0", false, 10),
+            callTo("clean", "%t0"),
+            ret(),
+        })});
+        expect(findingsFor({clean, main}).empty(),
+               "parameter rebound to move before storing is "
+               "call-only for the borrow literal");
+    }
+    // Parameter conditionally rebound: one path stores the
+    // caller's borrow literal.
+    {
+        MirFunction maybe = namedFn("maybe", {
+            block("entry", {branchTo("then", "join")}),
+            block("then", {
+                create("%t0", true, 20),
+                storeSlot("f", "", "%t0"),
+                go("join"),
+            }),
+            block("join", {callTo("store", "f"), ret()}),
+        });
+        maybe.params = {closureParam()};
+        MirFunction main = namedFn("main", {block("entry", {
+            create("%t0", false, 10),
+            callTo("maybe", "%t0"),
+            ret(),
+        })});
+        const auto findings = findingsFor({maybe, main});
+        expect(findings.size() == 1 &&
+                   findings[0].span.line == 10,
+               "conditionally rebound parameter may store the "
+               "borrow literal");
+    }
+    // Alias taken before the rebind keeps the borrow literal:
+    // storing the rebound slot is legal, storing the alias is
+    // the escape.
+    {
+        MirFunction main = namedFn("main", {block("entry", {
+            create("%t0", false, 10),
+            bindSlot("f", slotKey, "%t0"),
+            bindSlot("alias", aliasKey, "f", slotKey),
+            create("%t1", true, 11),
+            storeSlot("f", slotKey, "%t1"),
+            callTo("store", "f", slotKey),
+            callTo("store", "alias", aliasKey),
+            ret(),
+        })});
+        const auto findings = findingsFor({main});
+        expect(findings.size() == 1 &&
+                   findings[0].span.line == 10,
+               "alias still holds the borrow literal after "
+               "the slot rebind");
+    }
+    // Loop back edge: the store receives the `move` literal
+    // on the first iteration and the borrow literal rebound
+    // at the tail on the second.
+    {
+        MirFunction main = namedFn("main", {
+            block("entry", {
+                create("%t0", true, 9),
+                bindSlot("f", slotKey, "%t0"),
+                go("head"),
+            }),
+            block("head", {branchTo("body", "exit")}),
+            block("body", {
+                callTo("store", "f", slotKey),
+                create("%t1", false, 20),
+                storeSlot("f", slotKey, "%t1"),
+                go("head"),
+            }),
+            block("exit", {ret()}),
+        });
+        const auto findings = findingsFor({main});
+        expect(findings.size() == 1 &&
+                   findings[0].span.line == 20,
+               "loop back edge carries the borrow literal "
+               "into the next iteration's store");
+    }
+    // Index store of the rebound borrow literal: the stored
+    // value itself escapes into the element.
+    {
+        MirStoreIndexInst indexStore;
+        indexStore.object = value("fs");
+        indexStore.index = value("0");
+        indexStore.value = value("f", slotKey);
+        MirFunction main = namedFn("main", {block("entry", {
+            create("%t0", true, 9),
+            bindSlot("f", slotKey, "%t0"),
+            create("%t1", false, 20),
+            storeSlot("f", slotKey, "%t1"),
+            indexStore,
+            ret(),
+        })});
+        const auto findings = findingsFor({main});
+        expect(findings.size() == 1 &&
+                   findings[0].span.line == 20,
+               "index-assigned borrow literal escapes into "
+               "the element");
+    }
+}
+
+
 // Instantiation-sensitive bound dispatch: `run_bound[T]`
 // forwards its closure parameter through the unresolved
 // Generic.method `v.run(f)`. The same template instantiated at
@@ -1317,7 +1611,9 @@ int main() {
     claw::frontend::mir_analysis_tests::testClosureCallProvenance();
     claw::frontend::mir_analysis_tests::testTemporaryBorrowEscape();
     claw::frontend::mir_analysis_tests::testAnonymousTemporaryProvenance();
+    claw::frontend::mir_analysis_tests::testStampedProvenanceSources();
     testClosureEscapeSummary();
+    testClosureEscapePerLiteralRebind();
     testClosureEscapeBoundDispatch();
     testClosureEscapeBoundAbstractAmbiguous();
     testEnforceGate();

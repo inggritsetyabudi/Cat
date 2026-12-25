@@ -1,0 +1,30 @@
+import src.lib.{ Holder, make_holder, pick2, pick_g, pick_rec }
+
+fn read_maybe(m: Maybe[Span[Int32]]) -> Int32 {
+    pick m { Some(s) { return s[0] } None { return 9 } }
+}
+
+fn main() -> Int32 {
+    var a = vec[1]
+    var b = vec[2]
+    var c = vec[3]
+    val no = a.len() == 9
+    val m = pick2(ref a, ref b, ref c, no)
+    c.push(30)
+    println(read_maybe(m) + c[1])
+    var h = make_holder()
+    val n = h.view_or(ref b, no)
+    c.push(31)
+    println(read_maybe(n) + c[2])
+    val g = pick_g[Int32](ref a, ref b, ref c, a.len() == 1)
+    c.push(32)
+    println(read_maybe(g) + c[3])
+    val r = pick_rec(ref a, ref b, ref c, 1)
+    c.push(33)
+    println(read_maybe(r) + c[4])
+    h.values.push(10)
+    a.push(10)
+    b.push(20)
+    println(h.values[1] + a[1] + b[1])
+    return 0
+}

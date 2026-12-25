@@ -45,9 +45,10 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
     const FnDecl* previousFunction = currentFunction;
     const FunctionSignature* previousSignature = currentSignature;
     const ExprStmt* previousImplicitTailExpr = implicitTailExpr;
-    const auto previousViewReturnSourceParam = currentViewReturnSourceParam;
+    const ViewSourceExpr previousViewReturnSources =
+        currentViewReturnSources;
     const bool previousViewReturnSeen = currentViewReturnSeen;
-    const bool previousViewReturnSourceProven = currentViewReturnSourceProven;
+    const AstNode* previousViewReturnNode = currentViewReturnNode;
     const int previousRawDepth = rawDepth;
     const size_t previousNamedScopeCount = namedBorrowScopes.size();
     const size_t previousActiveNamedScopeCount = activeNamedScopes.size();
@@ -61,9 +62,9 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
     }
     
     implicitTailExpr = nullptr;
-    currentViewReturnSourceParam.reset();
+    currentViewReturnSources = ViewSourceExpr{};
     currentViewReturnSeen = false;
-    currentViewReturnSourceProven = true;
+    currentViewReturnNode = nullptr;
     rawDepth = 0;
     // Generic definition checking (PRD section 22 point 1): the
     // body is checked once against the declared bounds, so method
@@ -133,15 +134,25 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                 ? currentSignature->paramTypes[nonSelfParamIdx++]
                 : makeUnknownType();
         }
+        // A borrow-typed parameter (view, Span, carrier, or
+        // a closure whose captures a forwarded result may
+        // borrow) is a return source naming itself; an owned
+        // parameter is not, so returning a view of it stays
+        // CAT0114 in this body.
+        std::optional<ViewSourceExpr> paramSources;
+        if (typeCarriesBorrow(type) || typeContainsScopeName(type) ||
+            type.name == "Fn") {
+            ViewSourceExpr source;
+            source.params.insert(i);
+            paramSources = std::move(source);
+        }
         defineVariable(
             fn->params[i].name,
             type,
             false,
             "Duplicate parameter name: " + fn->params[i].name,
             fn->params[i].span,
-            (type.isView() || type.name == "Span" || typeContainsScopeName(type) || (isBorrowedStrMaybeType(type) || isBorrowedSpanMaybeType(type) || isBorrowedArenaResultType(type)))
-                ? std::optional<size_t>(i)
-                : std::nullopt);
+            std::move(paramSources));
     }
 
     bool hasImplicitTailReturn = false;
@@ -187,8 +198,7 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                                 "` leave that scope because it contains a view tied to `scope " + scopeName + "`.", "CAT0114");
                     }
                 } else if (valueType.name != "Never" && currentSignature &&
-                           (currentSignature->returnType.isView() || (isBorrowedStrMaybeType(currentSignature->returnType) || isBorrowedSpanMaybeType(currentSignature->returnType) || isBorrowedArenaResultType(currentSignature->returnType)) ||
-         currentSignature->returnType.name == "Span")) {
+                           typeCarriesBorrow(currentSignature->returnType)) {
                     const bool returnTypeMatches = currentSignature->returnType.isView()
                         ? canBorrowAsView(valueType, currentSignature->returnType)
                         : canAssignType(valueType, currentSignature->returnType);
@@ -198,22 +208,8 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                             "Implicit return type mismatch in function '" + currentFunction->name + "': expected " +
                                 currentSignature->returnType.describeWithOrigin() + ", got " + valueType.describeWithOrigin(), "CAT0101");
                     }
-                    const auto sourceParamIndex = tailExprStmt->expr ? resolveViewSourceParam(tailExprStmt->expr.get()) : std::nullopt;
-                    if (!sourceParamIndex.has_value()) {
-                        reportError(
-                            tailExprStmt,
-                            "Returned ref value must come from one of the function's ref parameters. Hint: return a view derived from a ref parameter, or return an owned `String` copy (`view.to_string()`) instead.", "CAT0114");
-                    } else if (sourceParamIndex.value() != SIZE_MAX) {
-                        if (!currentViewReturnSourceParam.has_value() || currentViewReturnSourceParam.value() == SIZE_MAX) {
-                            currentViewReturnSourceParam = sourceParamIndex;
-                            currentViewReturnSeen = true;
-                        } else if (currentViewReturnSourceParam != sourceParamIndex) {
-                            reportError(tailExprStmt, "All returned ref values in a function must come from the same parameter.", "CAT0114");
-                        }
-                    } else if (!currentViewReturnSeen) {
-                        currentViewReturnSourceParam = sourceParamIndex;
-                        currentViewReturnSeen = true;
-                    }
+                    recordViewReturnSources(tailExprStmt->expr.get(),
+                                            tailExprStmt);
                 } else if (valueType.name != "Never" && currentSignature && currentFunction &&
                            !canAssignType(valueType, currentSignature->returnType)) {
                     reportError(
@@ -234,14 +230,27 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
         currentSignature->returnType.name == "Unit";
 
     if (currentSignature &&
-        (currentSignature->returnType.isView() || (isBorrowedStrMaybeType(currentSignature->returnType) || isBorrowedSpanMaybeType(currentSignature->returnType) || isBorrowedArenaResultType(currentSignature->returnType)) ||
-         currentSignature->returnType.name == "Span")) {
+        typeCarriesBorrow(currentSignature->returnType)) {
         auto signatureIt = analysisResult.functionSignatures.find(fn);
         if (signatureIt != analysisResult.functionSignatures.end()) {
-            signatureIt->second.viewReturnSourceParam = currentViewReturnSourceParam;
-            signatureIt->second.viewReturnSourceProven =
-                currentViewReturnSourceParam.has_value() &&
-                currentViewReturnSourceProven;
+            // Store the return equation for the module
+            // fixpoint; until it runs, the signature keeps
+            // the conservative every-borrow-input may-set it
+            // was seeded with, so a caller analyzed earlier
+            // (or this body itself, recursively) guards every
+            // candidate. The fixpoint then narrows it to the
+            // exact proven set.
+            if (!signatureIt->second.identity.empty()) {
+                ViewReturnEquation equation;
+                equation.sources = currentViewReturnSources;
+                equation.seen = currentViewReturnSeen;
+                equation.node = currentViewReturnNode;
+                equation.signatureKey = receiverTypeName.empty()
+                    ? fn->name
+                    : receiverTypeName + "." + fn->name;
+                viewReturnEquations[signatureIt->second.identity] =
+                    std::move(equation);
+            }
             // A method must not clobber a same-named free function.
             analysisResult.functionsByName[
                 receiverTypeName.empty() ? fn->name : receiverTypeName + "." + fn->name] =
@@ -266,9 +275,9 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
     currentFunction = previousFunction;
     currentSignature = previousSignature;
     implicitTailExpr = previousImplicitTailExpr;
-    currentViewReturnSourceParam = previousViewReturnSourceParam;
+    currentViewReturnSources = previousViewReturnSources;
     currentViewReturnSeen = previousViewReturnSeen;
-    currentViewReturnSourceProven = previousViewReturnSourceProven;
+    currentViewReturnNode = previousViewReturnNode;
     rawDepth = previousRawDepth;
     exitSemanticScope();
 }

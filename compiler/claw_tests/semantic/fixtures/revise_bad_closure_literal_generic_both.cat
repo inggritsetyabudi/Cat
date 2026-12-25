@@ -1,0 +1,40 @@
+// Per-literal precision across instantiations: the generic
+// creator makes two borrow-capture literals, one only called
+// and one forwarded through the bound. Instantiated at the
+// call-only implementation both are legal; the same creator
+// also instantiated at the storing implementation escapes
+// through the forwarded literal only (one CAT0202 at that
+// creation), whichever order the instantiations appear in.
+fn apply(f: fn(Int32) -> Int32) -> Int32 { return f(1) }
+contract Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32
+}
+shape Caller { n: Int32 }
+implements Caller with Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        return f(1) + self.n
+    }
+}
+shape Stash { fs: Vec[fn(Int32) -> Int32] }
+implements Stash with Runner {
+    fn run(self: ref mut, f: fn(Int32) -> Int32) -> Int32 {
+        self.fs.push(f)
+        return 0
+    }
+}
+fn run_bound[T](v: ref mut T, f: fn(Int32) -> Int32) -> Int32 with T: Runner {
+    return v.run(f)
+}
+fn probe_bound[T](v: ref mut T, base: Int32) -> Int32 with T: Runner {
+    println(apply(|x: Int32| x + base))
+    return run_bound(v, |x: Int32| x + base + 1)
+}
+fn main() -> Int32 {
+    val base = 10
+    var caller = Caller { n: 0 }
+    var stash = Stash { fs: vec[] }
+    println(probe_bound(ref mut caller, base))
+    println(probe_bound(ref mut stash, base))
+    println(stash.fs[0](1))
+    return 0
+}

@@ -1,0 +1,19 @@
+// The receiver source of a receiver/argument method merge
+// stays borrowed while the carrier is live.
+fn read_maybe(m: Maybe[Span[Int32]]) -> Int32 {
+    pick m { Some(s) { return s[0] } None { return 9 } }
+}
+shape Holder { values: Vec[Int32] }
+implements Holder {
+    fn view_or(self: ref, other: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+        return if flag { Some(self.values.span()) } else { Some(other.span()) }
+    }
+}
+fn main() -> Int32 {
+    var h = Holder { values: vec[1] }
+    var b = vec[2]
+    val m = h.view_or(ref b, h.values.len() == 1)
+    h.values.push(10)
+    println(read_maybe(m))
+    return 0
+}

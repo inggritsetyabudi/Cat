@@ -322,6 +322,165 @@ void SemanticAnalyzer::reportBorrowClosureStore(
         "CAT0114");
 }
 
+
+namespace {
+
+// True when a type tree carries an Fn node anywhere (the type
+// itself, a Maybe/Result payload, a generic argument): only
+// those symbols have a closure-capture category worth
+// tracking flow-sensitively.
+bool typeContainsFnDeep(const ResolvedType& type) {
+    if (type.name == "Fn") {
+        return true;
+    }
+    return std::any_of(
+        type.params.begin(), type.params.end(),
+        [](const ResolvedType& param) {
+            return typeContainsFnDeep(param);
+        });
+}
+
+void collectCategories(
+    const ResolvedType& type, std::vector<TypeCategory>& out) {
+    out.push_back(type.category);
+    for (const ResolvedType& param : type.params) {
+        collectCategories(param, out);
+    }
+}
+
+bool applyCategories(
+    ResolvedType& type, const std::vector<TypeCategory>& categories,
+    size_t& index) {
+    if (index >= categories.size()) {
+        return false;
+    }
+    type.category = categories[index++];
+    for (ResolvedType& param : type.params) {
+        if (!applyCategories(param, categories, index)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+// May-borrow lattice: a slot that may hold a borrow capture on
+// some path is View, else may-owned is Owned, else Plain.
+TypeCategory joinCategory(TypeCategory left, TypeCategory right) {
+    if (left == TypeCategory::View || right == TypeCategory::View) {
+        return TypeCategory::View;
+    }
+    if (left == TypeCategory::Owned || right == TypeCategory::Owned) {
+        return TypeCategory::Owned;
+    }
+    if (left == TypeCategory::Plain || right == TypeCategory::Plain) {
+        return TypeCategory::Plain;
+    }
+    return left;
+}
+
+} // namespace
+
+FnCategoryState SemanticAnalyzer::snapshotFnCategories() {
+    FnCategoryState state;
+    std::unordered_set<const Symbol*> seen;
+    for (Scope* scope = scopes.currentScope(); scope != nullptr;
+         scope = scope->parent) {
+        for (const auto& [name, symbol] : scope->symbols) {
+            (void)name;
+            if (!symbol || symbol->kind != SymbolKind::Variable ||
+                !seen.insert(symbol.get()).second ||
+                !typeContainsFnDeep(symbol->type)) {
+                continue;
+            }
+            std::vector<TypeCategory> categories;
+            collectCategories(symbol->type, categories);
+            state.emplace_back(symbol, std::move(categories));
+        }
+    }
+    return state;
+}
+
+void SemanticAnalyzer::restoreFnCategories(
+    const FnCategoryState& state) {
+    for (const auto& [symbol, categories] : state) {
+        size_t index = 0;
+        ResolvedType restored = symbol->type;
+        if (applyCategories(restored, categories, index) &&
+            index == categories.size()) {
+            symbol->type = restored;
+        }
+    }
+}
+
+void SemanticAnalyzer::joinFnCategories(
+    const FnCategoryState& entry,
+    const std::vector<FnCategoryState>& ends, bool includeEntry) {
+    if (ends.empty()) {
+        // Every branch terminates: the merge is unreachable and
+        // the entry state is the only honest one to keep.
+        restoreFnCategories(entry);
+        return;
+    }
+    FnCategoryState joined;
+    for (const auto& [symbol, entryCategories] : entry) {
+        std::vector<TypeCategory> categories =
+            includeEntry ? entryCategories
+                         : std::vector<TypeCategory>(
+                               entryCategories.size(),
+                               TypeCategory::Unknown);
+        bool firstEnd = !includeEntry;
+        for (const FnCategoryState& end : ends) {
+            const auto found = std::find_if(
+                end.begin(), end.end(),
+                [&](const auto& item) { return item.first == symbol; });
+            const std::vector<TypeCategory>& endCategories =
+                found != end.end() && found->second.size() ==
+                                         categories.size()
+                    ? found->second
+                    : entryCategories;
+            if (firstEnd) {
+                categories = endCategories;
+                firstEnd = false;
+                continue;
+            }
+            for (size_t i = 0; i < categories.size(); ++i) {
+                categories[i] =
+                    joinCategory(categories[i], endCategories[i]);
+            }
+        }
+        joined.emplace_back(symbol, std::move(categories));
+    }
+    restoreFnCategories(joined);
+}
+
+void SemanticAnalyzer::copyFnCategories(
+    ResolvedType& target, const ResolvedType& source) {
+    if (!target.viewKind.empty() || target.name != source.name ||
+        target.params.size() != source.params.size() ||
+        !typeContainsFnDeep(target)) {
+        return;
+    }
+    target.category = source.category;
+    for (size_t i = 0; i < target.params.size(); ++i) {
+        copyFnCategories(target.params[i], source.params[i]);
+    }
+}
+
+void SemanticAnalyzer::joinFnCategoryTree(
+    ResolvedType& common, const ResolvedType& branch) {
+    if (common.name != branch.name ||
+        common.params.size() != branch.params.size()) {
+        return;
+    }
+    if (common.name == "Fn") {
+        common.category =
+            joinCategory(common.category, branch.category);
+    }
+    for (size_t i = 0; i < common.params.size(); ++i) {
+        joinFnCategoryTree(common.params[i], branch.params[i]);
+    }
+}
+
 ResolvedType SemanticAnalyzer::analyzeClosureExpr(
     ClosureExpr* closure, const ResolvedType* expectedType) {
     const bool expectedFn = expectedType && expectedType->name == "Fn" &&
@@ -413,6 +572,11 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
         ? expectedType->params.back()
         : makeUnknownType();
 
+    // The body runs later, against its environment: assigning
+    // a captured Fn slot inside it (a `move` capture's
+    // environment slot, never the outer binding) must not
+    // restamp the outer slot's category at the creation point.
+    const FnCategoryState outerCategories = snapshotFnCategories();
     enterSemanticScope();
     for (size_t i = 0; i < closure->params.size(); ++i) {
         defineVariable(
@@ -516,6 +680,7 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
     loopDepth = previousLoopDepth;
     rawDepth = previousRawDepth;
     exitSemanticScope();
+    restoreFnCategories(outerCategories);
 
     ResolvedType type;
     type.name = "Fn";

@@ -1,0 +1,13 @@
+// Per-literal precision across `share`, dangerous mirror: the
+// `move` literal goes to the shared call-only parameter and
+// the borrow-capture literal to the shared storing parameter.
+// The storing instantiation is the escape (CAT0202); the legal
+// shared creator pair in the same program does not launder it.
+import src.lib.{ apply, store, probe }
+fn main() -> Int32 {
+    val base = 10
+    println(apply(move |x: Int32| x + base))
+    println(store(|x: Int32| x + base + 1)[0](1))
+    println(probe(base))
+    return 0
+}

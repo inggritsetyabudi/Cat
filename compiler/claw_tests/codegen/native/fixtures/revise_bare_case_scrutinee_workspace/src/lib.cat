@@ -1,0 +1,13 @@
+// Shared choices for the bare-case scrutinee native fixture:
+// the importing module constructs their cases as pick
+// scrutinees, with the branch patterns determining the
+// imported choice (nominal identity included).
+share choice Token {
+    ok(Int32)
+    none
+}
+
+share choice Hue {
+    crimson
+    azure
+}

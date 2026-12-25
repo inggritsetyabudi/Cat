@@ -1,24 +1,14 @@
 # Lampiran kanonik sintaks Cat (25 Des 2026)
 
-Basis: commit `643560d` (main sesudah bare-case elemen literal
-koleksi dari sibling merge PR #130, di atas integrasi23 PR #129;
-integrasi18 gerbang MIR di `claw check`, integrasi19, Set/Map/Queue
-native #125, integrasi20-22, lalu integrasi23 zero-size final +
-bare-case sibling/generik + escape closure abstrak + carrier
-stamp/merge + warning release). Isi entri sudah mengikuti rantai
-itu per delta di bawah, tetapi header ini tertinggal menyebut
-basis lama sampai rekonsiliasi 25 Des 2026 menyamakannya ke isi
-sebenarnya: hitungan dihitung ulang mekanis dari entri, ledger G2
-dihitung ulang dari kolom Label-nya, dan entri `?`/`C`
-diverifikasi ulang dengan probe binary hasil build basis ini +
-grep sumber, bukan hanya teks dokumen; hasil probe dicatat di
-delta terakhir, dan tidak ada status yang diubah tanpa bukti.
-Lampiran ini dokumen repo kanonik untuk status per bentuk
-sintaks; ia tidak menggantikan [SPEC](../../spec/SPEC.md) sebagai
-referensi bahasa, PRD sebagai keputusan desain, atau
-[STATUS](../compiler/STATUS.md) sebagai ringkasan status
-implementasi. Disusun dari dokumen sumber di bawah, hitungan
-tabelnya dijaga mekanis oleh
+Basis: commit `ed6dca4` (main sesudah integrasi25 PR #131 dan
+konsistensi docs; isi entri mengikuti delta integrasi26 di bawah,
+termasuk scrutinee bare-case dari pattern). Hitungan dihitung ulang
+mekanis dari entri dan ledger G2 dari kolom Label-nya; tidak ada
+status yang diubah tanpa bukti probe/gate. Lampiran ini dokumen repo
+kanonik untuk status per bentuk sintaks; ia tidak menggantikan
+[SPEC](../../spec/SPEC.md) sebagai referensi bahasa, PRD sebagai
+keputusan desain, atau [STATUS](../compiler/STATUS.md) sebagai
+ringkasan status implementasi. Hitungan tabelnya dijaga mekanis oleh
 `compiler/claw_tests/docs/check_syntax_appendix.py` (jalan di doc
 tests) agar entri dan tabel hitungan tidak berpisah diam-diam;
 checker yang sama menolak header basi: sebutan basis sebelum
@@ -99,7 +89,7 @@ Konsep kelompok: deklarasi eksplisit bertipe; `val` tak berubah,
 | `val (a, b) = tuple` destructuring (bersarang) | bongkar tuple plain konkret; batas owned/view ditolak bernama | N | SFI; FFI F-STMT-04 |
 | `shape Name { field: Type }` | tipe produk nominal; field borrowed dilarang di shape biasa | N | SFI; FFI F-DECL-05 |
 | `view shape Name[s] { field: ref[s] T }` | shape pembawa borrow ter-scope lokal | N | SFI; FFI F-DECL-06 |
-| `choice Name { variant(Payload), ... }` | tipe jumlah, varian pengguna huruf kecil, payload posisional saja; varian payload-less (semua/campuran) native di binding beranotasi/parameter/return/field shape/elemen Vec-Array-Map/pick/`is`/derive Show, operand perbandingan `color == green` mengambil expected type dari operand choice lain, elemen literal koleksi (`vec`/`Array`/`set`, kunci/nilai `map` pool terpisah) dari elemen sibling yang menentukan tipe elemen; nama case telanjang tanpa expected type ditolak `CAT0116` bernama choice-nya + tutor anotasi (bukan `Undefined variable`), ambigu dua choice dinamai keduanya, salah kapital dinamai ejaan persisnya | N | SFI; FFI F-DECL-07; CL24 choice-payloadless (`revise_choice_payloadless_native.cat` exact debug+release + 4 fixture bad bare-variant/carrier) |
+| `choice Name { variant(Payload), ... }` | tipe jumlah, varian pengguna huruf kecil, payload posisional saja; varian payload-less (semua/campuran) native di binding beranotasi/parameter/return/field shape/elemen Vec-Array-Map/pick/`is`/derive Show, operand perbandingan `color == green` mengambil expected type dari operand choice lain, elemen literal koleksi (`vec`/`Array`/`set`, kunci/nilai `map` pool terpisah) dari elemen sibling yang menentukan tipe elemen, scrutinee `pick` dari pattern cabangnya bila tepat satu choice terlihat konsisten dengan pattern dan case scrutinee (`pick green { green { ... } red { ... } blue { ... } }`; nama ambigu dipilih pattern lain, argumen tipe choice generik diikat pattern bersarang/payload bare/payload konkret, scrutinee `if`/`pick` bersarang/call generik dan choice `share` lintas modul ikut), operand `try` dari `Result` yang ditentukan tipe binding terdeklarasi, tipe failure propagasi, dan payload `Ok`/`Fail`; nama case telanjang tanpa expected type (termasuk scrutinee tanpa pattern penentu/ambigu dan argumen tipe generik yang tidak diikat apa pun) ditolak `CAT0116` bernama choice-nya + tutor anotasi (bukan `Undefined variable`), ambigu dua choice dinamai keduanya, salah kapital dinamai ejaan persisnya | N | SFI; FFI F-DECL-07; CL24 choice-payloadless (`revise_choice_payloadless_native.cat` exact debug+release + 4 fixture bad bare-variant/carrier) |
 | payload choice bernama (deklarasi/pattern/konstruksi) | ditolak + hint bungkus shape | R | SFI; FFI F-DECL-07 |
 | payload choice borrowed (`ref`/`Str`/`Span[T]`, termasuk `Maybe[Span[T]]`/`Maybe[Str]`/`Result[ref T, ArenaError]` bersarang dan payload kedua) | payload choice wajib owned seperti field shape biasa; borrow tidak dilacak masuk choice, jadi ditolak `CAT0114` bertutor simpan owned/keep local | R | CL23 choice-span-payload (`revise_bad_choice_span_payload.cat` + 3 fixture sejenis) |
 | `contract Name { fn ... }` signature saja | kontrak perilaku; body metode bukan default method; deklarasi contract sendiri bukan bentuk native (dispatch metode implementasinya N di baris `implements ... with Contract`) | C | FFI F-DECL-08 (MIR tanpa representasi deklarasi contract, hanya tag `contract=` pada fn/call; probe `claw mir` 25 Des 2026) |
@@ -337,7 +327,7 @@ Setya 23 Des 2026), bentuk di luar irisan ditolak bernama.
 
 Basis hitungan: entri tabel lampiran ini sendiri (satu entri = satu
 batas bentuk yang sumbernya menyebut statusnya), dihitung mekanis
-dari kolom Status di atas pada basis `643560d` 25 Des 2026 —
+dari kolom Status di atas pada basis `ed6dca4` 25 Des 2026 —
 191 entri, sama dengan hitungan sejak Set/Map/Queue naik native
 24 Des 2026 karena slice sesudahnya (Unit `Hash`+`Equal`,
 zero-size semua kontainer, bare-case sibling/generik/koleksi)
@@ -347,7 +337,7 @@ di bagian Delta status. Ini bukan hitungan 110 baris FFI maupun
 112 bentuk SFI seed, dan bukan ledger G2 (509 ID:
 101 `[diterima compiler]` / 284 `[diputuskan]` /
 124 `[diusulkan]`, dihitung ulang mekanis dari kolom Label baris
-tabel ledger pada basis `643560d` 25 Des 2026, sama dengan
+tabel ledger pada basis `ed6dca4` 25 Des 2026, sama dengan
 ringkasan ledger dan tidak berubah sejak Set/Map/Queue) —
 granularitas entri di sini dipilih per batas status, jadi
 persennya tidak boleh dibaca sebagai persen kelengkapan bahasa.
@@ -1045,6 +1035,48 @@ compiler tidak dijalankan lokal (bukti CI).
   (both-bare, mismatch, pool Map). Residual posisi tanpa
   expected type: receiver method (`green.show()`), scrutinee
   `pick`, dan isi closure tetap `CAT0116` bertutor anotasi.
+  Ledger G2 tanpa baris/label baru.
+
+### Bare case scrutinee `pick` dari pattern dan operand `try` (25 Des 2026)
+
+- **Delta entri**: tidak ada entri/status baru (total tetap
+  121/6/62/2 dari 191). Yang berubah cakupan di dalam entri
+  `choice` yang sudah N: bare case sebagai scrutinee `pick`
+  kini mengambil expected type dari pattern cabangnya bila
+  tepat satu choice terlihat mendeklarasikan semua pattern
+  varian dan case scrutinee (`pick green { green { ... }
+  red { ... } blue { ... } }`, bentuk statement dan
+  ekspresi); nama ambigu dipilih pattern lain, scrutinee
+  payload menentukan choice ambigu dari pattern-nya,
+  argumen tipe generik diikat pattern bersarang
+  (`on(red)`), payload bare (`on(green)`, `Some(green)`),
+  dan payload konkret (`on(7)`), scrutinee
+  `if`/`pick` bersarang dan call generik menerima expected
+  type yang sama, choice `share` lintas modul ditentukan
+  dengan identitas nominalnya. Operand `try` adalah bentuk
+  terkait: `try` menentukan `Result`, argumen tipenya dari
+  binding terdeklarasi, failure propagasi, dan payload.
+  Tanpa pattern penentu, ambigu dua choice, dan argumen
+  tipe yang tidak diikat apa pun tetap `CAT0116` bernama +
+  tutor anotasi (keunikan nama saja tidak menentukan);
+  salah kapital scrutinee melawan pattern `CAT0116`
+  menamai ejaan persisnya; scrutinee case choice lain dari
+  pattern-nya mismatch `CAT0101` menamai kedua sisi;
+  pattern yang tidak sepakat tetap `CAT0108` unknown
+  variant terhadap choice jangkar, kini menamai choice
+  pemilik pattern konflik; payload borrowed pada tipe
+  inferensi (`Flag[Str]`) `CAT0114` seperti tipe ejaan,
+  kecuali carrier tercatat. Variabel lokal se-nama case
+  tetap menang. Bukti:
+  `revise_bare_case_scrutinee_workspace` exact
+  debug+release + fixture frontend pass dan sepuluh bad
+  (ambigu, tanpa pattern, salah kapital, mismatch,
+  konflik pattern, dua argumen tak terikat, borrowed
+  payload, dua `try`). Residual posisi tanpa penentu:
+  receiver method (`green.show()`) dan isi closure tetap
+  `CAT0116` bertutor anotasi; binding payload owned dari
+  scrutinee temporary (konstruktor bare maupun call) tetap
+  `CAT0201` aturan ownership lama, bind ke lokal dulu.
   Ledger G2 tanpa baris/label baru.
 
 ### Rekonsiliasi header/hitungan di basis `1d6a88a` (25 Des 2026)

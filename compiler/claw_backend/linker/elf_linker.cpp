@@ -15,7 +15,8 @@ namespace claw::native::link {
 
 void linkElfExecutable(const std::filesystem::path& catObject,
                        const std::filesystem::path& runtimeObject,
-                       const std::filesystem::path& stagingOutput) {
+                       const std::filesystem::path& stagingOutput,
+                       bool garbageCollectSections) {
     const ElfCrtLayout crt = discoverElfCrtLayout();
 
     // Argument order mirrors the link line the clang driver produced for
@@ -36,6 +37,13 @@ void linkElfExecutable(const std::filesystem::path& catObject,
         crt.crti.string(),
         crt.crtbeginS.string(),
     };
+    if (garbageCollectSections) {
+        // Release only, paired with LLVM function/data sections in
+        // both objects: unreachable runtime helpers are dropped by
+        // the linker instead of being carried in every executable.
+        // Entry/init/fini and referenced sections remain roots.
+        args.push_back("--gc-sections");
+    }
     for (const auto& dir : crt.libraryDirs) {
         args.push_back("-L" + dir.string());
     }

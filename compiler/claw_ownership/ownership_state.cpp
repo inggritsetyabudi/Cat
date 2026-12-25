@@ -14,6 +14,55 @@ ResolvedType OwnershipChecker::typeOfExpr(const Expr* expr) const {
     return type ? *type : makeUnknownType();
 }
 
+namespace {
+
+// May-borrow lattice, same as sema: a slot that may hold a
+// borrow capture on some path is View, else may-owned is
+// Owned, else Plain.
+TypeCategory joinCategory(TypeCategory left, TypeCategory right) {
+    if (left == TypeCategory::View || right == TypeCategory::View) {
+        return TypeCategory::View;
+    }
+    if (left == TypeCategory::Owned || right == TypeCategory::Owned) {
+        return TypeCategory::Owned;
+    }
+    if (left == TypeCategory::Plain || right == TypeCategory::Plain) {
+        return TypeCategory::Plain;
+    }
+    return left;
+}
+
+void joinFnCategoryTree(ResolvedType& target,
+                        const ResolvedType& source) {
+    if (target.name != source.name ||
+        target.params.size() != source.params.size()) {
+        return;
+    }
+    if (target.name == "Fn") {
+        target.category = joinCategory(target.category, source.category);
+    }
+    for (size_t i = 0; i < target.params.size(); ++i) {
+        joinFnCategoryTree(target.params[i], source.params[i]);
+    }
+}
+
+} // namespace
+
+void OwnershipChecker::copyFnCategories(ResolvedType& target,
+                                        const ResolvedType& source) const {
+    if (!target.viewKind.empty() || target.name != source.name ||
+        target.params.size() != source.params.size() ||
+        !typeContainsFnDeep(target)) {
+        return;
+    }
+    if (target.name == "Fn") {
+        target.category = source.category;
+    }
+    for (size_t i = 0; i < target.params.size(); ++i) {
+        copyFnCategories(target.params[i], source.params[i]);
+    }
+}
+
 bool OwnershipChecker::isTrackedOwned(const ResolvedType& type) const {
     return type.isOwned();
 }
@@ -37,6 +86,11 @@ bool OwnershipChecker::shouldScheduleConditionalDrop(const TrackedVar& state) co
 }
 
 void OwnershipChecker::mergeTrackedState(TrackedVar& target, const TrackedVar& source) const {
+    // The merged slot may hold either branch's literal: join
+    // the Fn category tree so a borrow literal on one path
+    // keeps the slot View (not consumed by a call argument)
+    // and a move literal on one path keeps it Owned.
+    joinFnCategoryTree(target.type, source.type);
     target.storageState = mergeStorageState(target.storageState, source.storageState);
     target.isStaticBorrow = target.isStaticBorrow && source.isStaticBorrow;
     // If either branch still holds the closure capture, a later move

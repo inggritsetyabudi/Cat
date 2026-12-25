@@ -20,12 +20,14 @@ struct Symbol {
     bool isStatic = false;
     ResolvedType type;
     const BindingStmt* bindingDecl = nullptr;
-    std::optional<size_t> viewSourceParamIndex;
-    // A conditional assignment may have retargeted this carrier
-    // to a different parameter than viewSourceParamIndex names;
-    // the recorded index is then only one candidate and any
-    // signature source derived from it stays unproven.
-    bool viewSourceAmbiguous = false;
+    // Borrow-source expression of this binding's value in
+    // the defining body: which parameters it may borrow
+    // from (see ViewSourceExpr). Nullopt when the value's
+    // provenance is not tracked (an owned local, a plain
+    // value); a known empty expression is static/payload-less.
+    // A conditional assignment unions into it, an
+    // unconditional one replaces it.
+    std::optional<ViewSourceExpr> viewSources;
     std::vector<std::string> declaredNamedScopes;
     int lexicalDepth = 0;
     std::shared_ptr<ModuleInfo> moduleInfo;

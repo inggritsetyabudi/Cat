@@ -14,85 +14,99 @@ std::shared_ptr<Symbol> SemanticAnalyzer::lookupSymbol(const std::string& name) 
     return const_cast<ScopeTree&>(scopes).lookup(name);
 }
 
-std::optional<size_t> SemanticAnalyzer::resolveViewSourceParam(const Expr* expr) const {
+std::optional<ViewSourceExpr> SemanticAnalyzer::resolveViewSources(
+    const Expr* expr) const {
     if (!expr) {
         return std::nullopt;
     }
 
     if (dynamic_cast<const StringExpr*>(expr)) {
-        return std::optional<size_t>(SIZE_MAX);
+        return ViewSourceExpr{}; // static text borrows no owner
     }
 
     if (auto* ident = dynamic_cast<const IdentExpr*>(expr)) {
         // `None` carries no borrow payload: like a string
         // literal it borrows no owner, so a function returning
         // `None` on one path and `Some(view)` on another has
-        // the view's source.
+        // exactly the view's sources.
         if (ident->name == "None") {
             const auto ctor = analysisResult.choiceConstructors.find(expr);
             if (ctor != analysisResult.choiceConstructors.end() &&
-                isBorrowedSpanMaybeType(ctor->second.resultType)) {
-                return std::optional<size_t>(SIZE_MAX);
-            }
-            if (ctor != analysisResult.choiceConstructors.end() &&
-                isBorrowedStrMaybeType(ctor->second.resultType)) {
-                return std::optional<size_t>(SIZE_MAX);
+                typeCarriesBorrow(ctor->second.resultType)) {
+                return ViewSourceExpr{};
             }
         }
         const auto sym = lookupSymbol(ident->name);
         if (sym && sym->kind == SymbolKind::Variable) {
             if (sym->isStatic) {
-                return std::optional<size_t>(SIZE_MAX);
+                return ViewSourceExpr{};
             }
-            if (sym->viewSourceAmbiguous) {
-                currentViewReturnSourceProven = false;
-            }
-            return sym->viewSourceParamIndex;
+            return sym->viewSources;
         }
         return std::nullopt;
     }
 
     if (auto* member = dynamic_cast<const MemberExpr*>(expr)) {
-        return resolveViewSourceParam(member->object.get());
+        return resolveViewSources(member->object.get());
     }
 
     if (auto* index = dynamic_cast<const IndexExpr*>(expr)) {
-        return resolveViewSourceParam(index->object.get());
+        return resolveViewSources(index->object.get());
     }
 
     if (auto* borrow = dynamic_cast<const BorrowExpr*>(expr)) {
-        return resolveViewSourceParam(borrow->target.get());
+        return resolveViewSources(borrow->target.get());
     }
 
+    // A view-shape literal carries the union of its fields'
+    // sources: `PairView { first: a, second: b }` may borrow
+    // both owners, and the return may-set must name both so
+    // callers guard each one (scoped workspace regression).
+    if (auto* shape = dynamic_cast<const ShapeInitExpr*>(expr)) {
+        ViewSourceExpr joined;
+        for (const auto& field : shape->fields) {
+            const auto source = resolveViewSources(field.value.get());
+            if (!source.has_value()) return std::nullopt;
+            joined = unionViewSources(std::move(joined), *source);
+        }
+        return joined;
+    }
+    if (auto* tuple = dynamic_cast<const TupleExpr*>(expr)) {
+        ViewSourceExpr joined;
+        for (const auto& element : tuple->elements) {
+            const auto source = resolveViewSources(element.get());
+            if (!source.has_value()) return std::nullopt;
+            joined = unionViewSources(std::move(joined), *source);
+        }
+        return joined;
+    }
+
+    const auto branchTail = [](const BlockStmt* block) -> const Expr* {
+        if (!block || block->statements.empty()) return nullptr;
+        const auto* stmt =
+            dynamic_cast<const ExprStmt*>(block->statements.back().get());
+        return stmt ? stmt->expr.get() : nullptr;
+    };
+
     if (auto* ifExpr = dynamic_cast<const IfExpr*>(expr)) {
-        const auto tail = [&](const BlockStmt* block) -> const Expr* {
-            if (!block || block->statements.empty()) return nullptr;
-            const auto* stmt = dynamic_cast<const ExprStmt*>(block->statements.back().get());
-            return stmt ? stmt->expr.get() : nullptr;
-        };
-        const auto a = resolveViewSourceParam(tail(ifExpr->thenBlock.get()));
-        const auto b = resolveViewSourceParam(tail(ifExpr->elseBlock.get()));
+        const auto a = resolveViewSources(branchTail(ifExpr->thenBlock.get()));
+        const auto b = resolveViewSources(branchTail(ifExpr->elseBlock.get()));
         if (!a.has_value() || !b.has_value()) return std::nullopt;
-        // A static branch (`None`, a literal) borrows no owner,
-        // so it merges with the other branch's source.
-        if (*a == SIZE_MAX) return b;
-        if (*b == SIZE_MAX) return a;
-        return a == b ? a : std::nullopt;
+        return unionViewSources(*a, *b);
     }
     if (auto* pickExpr = dynamic_cast<const PickExpr*>(expr)) {
-        std::optional<size_t> common;
+        if (pickExpr->branches.empty()) return std::nullopt;
+        ViewSourceExpr joined;
         for (const auto& branch : pickExpr->branches) {
-            if (!branch.body || branch.body->statements.empty()) return std::nullopt;
-            const auto* stmt = dynamic_cast<const ExprStmt*>(branch.body->statements.back().get());
-            const auto source = stmt ? resolveViewSourceParam(stmt->expr.get()) : std::nullopt;
+            const auto source =
+                resolveViewSources(branchTail(branch.body.get()));
             if (!source.has_value()) return std::nullopt;
-            if (*source == SIZE_MAX) continue;
-            if (!common.has_value()) common = source; else if (*common != *source) return std::nullopt;
+            joined = unionViewSources(std::move(joined), *source);
         }
-        return common.value_or(SIZE_MAX);
+        return joined;
     }
     if (auto* call = dynamic_cast<const CallExpr*>(expr)) {
-        // Carrier constructors pass the payload's source
+        // Carrier constructors pass the payload's sources
         // through: `Some(self.values.span())` borrows exactly
         // what the span borrows, and `Fail(...)` carries only
         // the owned error, so it borrows no owner. Only the
@@ -100,26 +114,27 @@ std::optional<size_t> SemanticAnalyzer::resolveViewSourceParam(const Expr* expr)
         // may not store a borrowed payload at all.
         const auto ctor = analysisResult.choiceConstructors.find(expr);
         if (ctor != analysisResult.choiceConstructors.end() &&
-            (isBorrowedSpanMaybeType(ctor->second.resultType) ||
-             isBorrowedStrMaybeType(ctor->second.resultType) ||
-             isBorrowedArenaResultType(ctor->second.resultType))) {
+            typeCarriesBorrow(ctor->second.resultType)) {
             if ((ctor->second.variantName == "Some" ||
                  ctor->second.variantName == "Ok") &&
                 call->args.size() == 1) {
-                return resolveViewSourceParam(call->args.front().get());
+                return resolveViewSources(call->args.front().get());
             }
-            if (ctor->second.variantName == "Fail") {
-                return std::optional<size_t>(SIZE_MAX);
+            if (ctor->second.variantName == "Fail" ||
+                ctor->second.variantName == "None") {
+                return ViewSourceExpr{};
             }
             return std::nullopt;
         }
 
         const FunctionSignature* signature = nullptr;
         std::optional<MethodSignature> methodSignature;
+        const Expr* receiverExpr = nullptr;
 
         if (auto* calleeIdent = dynamic_cast<const IdentExpr*>(call->callee.get())) {
             signature = lookupFunctionSignature(calleeIdent->name);
         } else if (auto* member = dynamic_cast<const MemberExpr*>(call->callee.get())) {
+            receiverExpr = member->object.get();
             if (auto* objectIdent = dynamic_cast<const IdentExpr*>(member->object.get())) {
                 const auto sym = lookupSymbol(objectIdent->name);
                 if (sym && sym->kind == SymbolKind::Module && sym->moduleInfo) {
@@ -128,106 +143,231 @@ std::optional<size_t> SemanticAnalyzer::resolveViewSourceParam(const Expr* expr)
                         exported->second.kind == SymbolKind::Function &&
                         exported->second.functionSignature.has_value()) {
                         signature = &*exported->second.functionSignature;
+                        receiverExpr = nullptr; // qualified fn, no receiver
                     }
                 }
             }
-
             if (!signature) {
                 methodSignature = lookupMethodSignature(call->callee.get());
-                if (methodSignature.has_value()) {
-                    if (methodSignature->viewReturnFromReceiver) {
-                        return resolveViewSourceParam(member->object.get());
-                    }
-                    if (methodSignature->viewReturnSourceArg.has_value()) {
-                        const size_t sourceIndex = *methodSignature->viewReturnSourceArg;
-                        if (sourceIndex < call->args.size()) {
-                            return resolveViewSourceParam(call->args[sourceIndex].get());
-                        }
-                    }
-                    // A user or contract method records its
-                    // source counting `self` as parameter 0:
-                    // 0 borrows the receiver, k > 0 borrows
-                    // explicit argument k - 1, SIZE_MAX is a
-                    // static return. Forwarding that result
-                    // (`return h.view()`, including through a
-                    // generic bound) keeps the same owner.
-                    const auto methodSource =
-                        methodSignature->function.viewReturnSourceParam;
-                    if (methodSource.has_value() &&
-                        !methodSignature->function.viewReturnSourceProven) {
-                        currentViewReturnSourceProven = false;
-                    }
-                    if (methodSource.has_value()) {
-                        if (*methodSource == SIZE_MAX) {
-                            return std::optional<size_t>(SIZE_MAX);
-                        }
-                        if (*methodSource == 0) {
-                            return resolveViewSourceParam(member->object.get());
-                        }
-                        if (*methodSource - 1 < call->args.size()) {
-                            return resolveViewSourceParam(
-                                call->args[*methodSource - 1].get());
-                        }
-                        return std::nullopt;
-                    }
-                }
             }
         }
 
-        if (!signature) {
+        if (methodSignature.has_value()) {
+            if (methodSignature->viewReturnFromReceiver) {
+                return resolveViewSources(receiverExpr);
+            }
+            if (methodSignature->viewReturnSourceArg.has_value()) {
+                const size_t sourceIndex =
+                    *methodSignature->viewReturnSourceArg;
+                if (sourceIndex < call->args.size()) {
+                    return resolveViewSources(
+                        call->args[sourceIndex].get());
+                }
+                return std::nullopt;
+            }
+            signature = &methodSignature->function;
+        }
+
+        if (!signature || signature->externalInfo.has_value() ||
+            !typeCarriesBorrow(signature->returnType)) {
+            // A closure call (captures unknown here), a
+            // foreign result, or a non-carrier return: no
+            // proven source expression.
+            return std::nullopt;
+        }
+        if (!signature->hasViewReturnSourceSummary() &&
+            !signature->scopeReturnSourceParam.has_value()) {
             return std::nullopt;
         }
 
-        const std::optional<size_t> sourceParam =
-            (signature->returnType.isView() || signature->returnType.name == "Span" ||
-             (isBorrowedStrMaybeType(signature->returnType) || isBorrowedSpanMaybeType(signature->returnType) || isBorrowedArenaResultType(signature->returnType)))
-            ? signature->viewReturnSourceParam
-            : (typeContainsScopeName(signature->returnType) ? signature->scopeReturnSourceParam : std::nullopt);
-        if (!sourceParam.has_value()) {
-            return std::nullopt;
+        // One input expression per callee parameter index:
+        // a method's receiver is index 0 and explicit
+        // argument k - 1 is index k; a free function's
+        // argument k is index k. An input whose own
+        // provenance is unknown is recorded unknown and only
+        // poisons the result if the callee summary selects
+        // it, so forwarding `inner(ref a, local)` stays exact
+        // when `inner` never returns its second input.
+        ViewSourceExpr::CallTerm term;
+        const bool isMethod = methodSignature.has_value();
+        if (isMethod) {
+            const auto receiver = resolveViewSources(receiverExpr);
+            ViewSourceExpr unknown;
+            unknown.unknown = true;
+            term.inputs.push_back(receiver.value_or(unknown));
         }
-        if (!signature->viewReturnSourceProven) {
-            currentViewReturnSourceProven = false;
+        for (const auto& arg : call->args) {
+            const auto input = resolveViewSources(arg.get());
+            ViewSourceExpr unknown;
+            unknown.unknown = true;
+            term.inputs.push_back(input.value_or(unknown));
         }
-        const size_t sourceIndex = *sourceParam;
-        if (sourceIndex == SIZE_MAX) {
-            return std::optional<size_t>(SIZE_MAX);
+
+        // A local declaration's summary is its return
+        // equation, evaluated to a fixpoint after every body
+        // is analyzed; anything else (a contract method
+        // through a bound, an imported `share` fn/method)
+        // carries its complete may-set in the signature --
+        // proven exact for an export, every borrow-typed
+        // input for a contract -- and is fixed here.
+        const std::string localPrefix = currentModuleName + "::";
+        const bool isLocal =
+            !signature->identity.empty() &&
+            signature->identity.starts_with(localPrefix) &&
+            analysisResult.functionsByName.end() !=
+                std::find_if(
+                    analysisResult.functionsByName.begin(),
+                    analysisResult.functionsByName.end(),
+                    [&](const auto& entry) {
+                        return entry.second.identity ==
+                            signature->identity;
+                    });
+        ViewSourceExpr result;
+        if (isLocal) {
+            term.calleeIdentity = signature->identity;
+        } else {
+            term.hasFixedSources = true;
+            if (signature->hasViewReturnSourceSummary()) {
+                const auto sources = signature->viewReturnSources();
+                term.fixedSources.assign(sources.begin(), sources.end());
+            } else if (signature->scopeReturnSourceParam.has_value() &&
+                       *signature->scopeReturnSourceParam != SIZE_MAX) {
+                // Scoped-view return with no carrier summary:
+                // the one parameter sharing the scope name
+                // (a method's scope index counts explicit
+                // arguments, hence the receiver offset).
+                term.fixedSources.push_back(
+                    *signature->scopeReturnSourceParam +
+                    (isMethod ? 1 : 0));
+            }
         }
-        if (sourceIndex >= call->args.size()) {
-            return std::nullopt;
-        }
-        return resolveViewSourceParam(call->args[sourceIndex].get());
+        result.calls.push_back(std::move(term));
+        return result;
     }
 
     return std::nullopt;
 }
 
-void SemanticAnalyzer::updateViewSource(Symbol& sym, const Expr* value) {
-    const std::optional<size_t> next = resolveViewSourceParam(value);
-    if (conditionalDepth == 0) {
-        sym.viewSourceParamIndex = next;
-        sym.viewSourceAmbiguous = false;
+void SemanticAnalyzer::recordViewReturnSources(const Expr* value,
+                                               const AstNode* node) {
+    if (!currentViewReturnNode) {
+        currentViewReturnNode = node;
+    }
+    const auto sources = value ? resolveViewSources(value) : std::nullopt;
+    if (!sources.has_value()) {
+        reportError(
+            node,
+            "Returned ref value must come from one of the function's ref parameters. Hint: return a view derived from a ref parameter, or return an owned `String` copy (`view.to_string()`) instead.",
+            "CAT0114");
+        currentViewReturnSources.unknown = true;
+        currentViewReturnSeen = true;
         return;
     }
-    const std::optional<size_t> old = sym.viewSourceParamIndex;
-    if (!old.has_value() || !next.has_value()) {
-        // One path's source is unknown; keep it unknown rather
-        // than claiming the known path's parameter.
-        sym.viewSourceParamIndex.reset();
-        sym.viewSourceAmbiguous = false;
+    currentViewReturnSources =
+        unionViewSources(std::move(currentViewReturnSources), *sources);
+    currentViewReturnSeen = true;
+}
+
+void SemanticAnalyzer::refineViewReturnSummaries() {
+    if (viewReturnEquations.empty()) {
         return;
     }
-    if (*old == SIZE_MAX || *next == SIZE_MAX) {
-        // Static on one path, borrowed on the other: the
-        // borrowed parameter is the only owner to bind.
-        if (*old == SIZE_MAX && *next != SIZE_MAX) {
-            sym.viewSourceParamIndex = next;
+    // Least fixpoint over the local equations, starting
+    // from the empty set: a recursive return contributes
+    // only what some base path returns, so a parameter no
+    // return can reach stays out of the may-set (mutating
+    // its owner at a call site stays legal). Sets only
+    // grow and each is bounded by the parameter count, so
+    // iteration terminates; the guard bound is a backstop,
+    // and an equation that does not stabilize keeps its
+    // conservative summary instead of claiming exactness.
+    std::unordered_map<std::string, std::set<size_t>> summaries;
+    for (const auto& [identity, equation] : viewReturnEquations) {
+        (void)equation;
+        summaries[identity] = {};
+    }
+    bool stable = false;
+    for (int iteration = 0; iteration < 256 && !stable; ++iteration) {
+        stable = true;
+        for (const auto& [identity, equation] : viewReturnEquations) {
+            if (!equation.seen || equation.sources.unknown) {
+                continue;
+            }
+            const auto evaluated =
+                evaluateViewSources(equation.sources, summaries);
+            if (!evaluated.has_value()) {
+                continue;
+            }
+            if (*evaluated != summaries[identity]) {
+                summaries[identity] = *evaluated;
+                stable = false;
+            }
         }
+    }
+    if (!stable) {
         return;
     }
-    if (*old != *next) {
-        sym.viewSourceAmbiguous = true;
+    for (const auto& [identity, equation] : viewReturnEquations) {
+        if (!equation.seen || equation.sources.unknown) {
+            continue;
+        }
+        const auto evaluated =
+            evaluateViewSources(equation.sources, summaries);
+        if (!evaluated.has_value()) {
+            // A selected call input is unproven: the returned
+            // carrier may borrow a local owner forwarded
+            // through the callee, which escapes here. (A
+            // directly unknown return already reported at
+            // record time and sets sources.unknown.)
+            reportError(
+                equation.node,
+                "Returned ref value must come from one of the function's ref parameters. Hint: return a view derived from a ref parameter, or return an owned `String` copy (`view.to_string()`) instead.",
+                "CAT0114");
+            continue;
+        }
+        for (auto& [fn, signature] :
+             analysisResult.functionSignatures) {
+            (void)fn;
+            if (signature.identity == identity) {
+                signature.setViewReturnSources(*evaluated, true);
+            }
+        }
+        const auto named =
+            analysisResult.functionsByName.find(equation.signatureKey);
+        if (named != analysisResult.functionsByName.end() &&
+            named->second.identity == identity) {
+            named->second.setViewReturnSources(*evaluated, true);
+        }
+        // Method-call signatures recorded during analysis
+        // (a forward-referenced method resolved before its
+        // body) carry the conservative set; ownership and
+        // MIR read those copies, so refine them too.
+        for (auto& [callee, method] :
+             analysisResult.callMethodSignatures) {
+            (void)callee;
+            if (method.function.identity == identity) {
+                method.function.setViewReturnSources(*evaluated, true);
+            }
+        }
     }
+}
+
+void SemanticAnalyzer::updateViewSource(Symbol& sym, const Expr* value) {
+    const auto next = resolveViewSources(value);
+    if (conditionalDepth == 0) {
+        sym.viewSources = next;
+        return;
+    }
+    // The assignment may not execute: the carrier may still
+    // hold its previous value, so sources union. An unknown
+    // side makes the whole set unknown rather than claiming
+    // the known side's parameters.
+    if (!sym.viewSources.has_value() || !next.has_value()) {
+        sym.viewSources.reset();
+        return;
+    }
+    sym.viewSources =
+        unionViewSources(std::move(*sym.viewSources), *next);
 }
 
 bool SemanticAnalyzer::canBorrowAsView(const ResolvedType& from, const ResolvedType& to) const {
@@ -394,7 +534,7 @@ void SemanticAnalyzer::defineVariable(
     bool isMutable,
     const std::string& duplicateMessage,
     const SourceSpan& duplicateSpan,
-    std::optional<size_t> viewSourceParamIndex,
+    std::optional<ViewSourceExpr> viewSources,
     BindingStmt* bindingDecl,
     std::string* backendBindingKeyOut) {
     auto sym = std::make_shared<Symbol>();
@@ -403,7 +543,7 @@ void SemanticAnalyzer::defineVariable(
     sym->isMutable = isMutable;
     sym->type = type;
     sym->bindingDecl = bindingDecl;
-    sym->viewSourceParamIndex = viewSourceParamIndex;
+    sym->viewSources = std::move(viewSources);
     sym->declaredNamedScopes = activeNamedScopes;
     sym->lexicalDepth = lexicalScopeDepth;
 

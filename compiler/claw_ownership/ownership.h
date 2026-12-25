@@ -21,6 +21,7 @@ struct FnDecl;
 struct Stmt;
 struct Expr;
 struct CallExpr;
+struct BinaryExpr;
 struct BlockStmt;
 struct PickPattern;
 
@@ -515,6 +516,14 @@ private:
     bool branchLocalViewEscapes(Expr* expr, const ResolvedType& viewType, size_t branchScopeDepth) const;
     const FunctionSignature* resolveCallSignature(const Expr* callee) const;
     std::optional<MethodSignature> resolveMethodSignature(const Expr* callee) const;
+    // The operator implementation a binary expression lowers
+    // to (`a + b` is `Holder.add(ref a, ref b)`), or nullptr
+    // for a plain arithmetic/comparison operator. A
+    // borrow-carrying operator result has the same provenance
+    // contract as the explicit method call.
+    const FunctionSignature* resolveOperatorSignature(
+        const BinaryExpr* binary) const;
+    bool operatorResultSourceUnproven(Expr* source) const;
     std::optional<BorrowToken> resolveBorrowPath(Expr* expr) const;
     // True when the expression provably borrows no owner: a
     // string literal or static binding, a payload-less carrier
@@ -594,6 +603,13 @@ private:
     // reborrow of the carrier is live, the parent is suspended.
     void checkWriteThroughCarrier(const AstNode* node, const TrackedVar& state);
     ResolvedType typeOfExpr(const Expr* expr) const;
+    // Flow-current Fn category for a tracked slot: rebinding a
+    // closure slot to a different literal replaces the category
+    // tree (borrow View vs move Owned vs non-capturing Plain),
+    // mirroring the sema category state, so a later consume
+    // decision judges the literal the slot actually holds.
+    void copyFnCategories(ResolvedType& target,
+                          const ResolvedType& source) const;
     bool isTrackedOwned(const ResolvedType& type) const;
     bool shouldScheduleDrop(const TrackedVar& state) const;
     bool shouldScheduleConditionalDrop(const TrackedVar& state) const;

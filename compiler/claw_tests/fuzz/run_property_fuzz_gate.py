@@ -9,7 +9,8 @@ with the same command, and the case count is sized to finish inside
 a CI job. The original families keep their exact case stream; the
 2026-12-24 and 2026-12-25 extension families draw from their own
 seeded streams appended after them (628 cases before the
-2026-12-25 extension, 778 after, at scale 1; the first 628 stay
+2026-12-25 extension, 778 after it, 850 after the constant-hash
+key lane the same day, at scale 1; the first 778 stay
 byte-identical). Families:
 
 - valid    structured programs (ownership/move/drop, borrow/span,
@@ -136,6 +137,30 @@ byte-identical). Families:
            the same mutation property over the 2026-12-25 valid
            sources (coll-model / zero-size / bare-case /
            carrier-merge / closure-bound).
+- const-hash-key-valid (+ -release twin for every case)
+           Set/Map over shape keys whose hand-written Hash is
+           constant (total collision; only the hand-written
+           Equal discriminates, on a subset of the fields, so a
+           duplicate carries a different owned payload than the
+           stored key). Random insert/contains/remove/get
+           sequences against a Python model, closing scan pins
+           insertion order and that the first key/payload is
+           kept; subfamilies cover two-field Equal with
+           zero-size/Unit fields, a zero-size OnlyUnit key with
+           manual impls, a nested owned Vec[String] payload in
+           the key (drop on duplicate/remove/replace), and
+           growth to 36-60 colliding keys with mass removal and
+           reinsertion. Every case runs debug and --release with
+           the same exact stdout.
+- trap-const-hash-key (+ -release twin for every case)
+           a trapping hand-written Hash (UInt64 overflow on
+           insert or on a contains/remove/get probe) or Equal
+           (division by zero when a duplicate insert compares
+           equal ids) must stop at its named fatal trap in both
+           modes, never a silent crash or a wrong answer.
+- mutate-const-hash-key
+           the same mutation property over the constant-hash
+           valid sources.
 - garbage  random bytes and token soup under the same check
            property as mutate.
 - corpus   fixed regression fixtures in corpus/ (seeds that once
@@ -2748,6 +2773,829 @@ def gen_closure_bound_reject(rng, i):
 
 
 # ------------------------------------------------------------------
+# Extension generators (2026-12-25, second lane): shape keys with a
+# hand-written constant Hash (total collision: every key lands in
+# the same hash slot, so only the hand-written Equal discriminates)
+# in Set/Map, modelled op-by-op in Python. Own seeded stream
+# appended after the 778-case stream, which stays byte-identical.
+# Every valid case is emitted twice -- debug and an exact-stdout
+# --release twin -- because the property under test is that total
+# collision semantics (duplicate keeps the first key, replacement
+# keeps key and position, removal shifts, reinsertion appends,
+# scan is insertion order, owned payloads drop) are identical in
+# both modes, not sampled. Trap twins pin the named trap a
+# trapping hand-written Hash/Equal must surface in both modes.
+# ------------------------------------------------------------------
+
+CONST_HASH_WORDS = ["a", "bb", "ccc", "dddd", "ee", "ffffff"]
+CONST_HASH_VALUES = [0, 7, 42, 18446744073709551615]
+
+
+def _key_header(const):
+    return f"""shape Key {{
+    id: Int32
+    tag: String
+}}
+
+implements Key with Hash {{
+    fn hash(self: ref) -> UInt64 {{
+        return {const}
+    }}
+}}
+
+implements Key with Equal {{
+    fn equal(self: ref, other: ref Key) -> Bool {{
+        return self.id == other.id
+    }}
+}}
+
+"""
+
+
+def _key_expr(key_id, tag):
+    return f'Key {{ id: {key_id}, tag: "{tag}".to_string() }}'
+
+
+def gen_const_hash_key_valid(rng, i):
+    """Set/Map over constant-hash shape keys vs a Python model.
+
+    Equal discriminates on a subset of the fields, so a duplicate
+    insert carries a different owned payload than the stored key:
+    the scan proves the first key (and its payload) is kept, the
+    incoming duplicate dropped. Small id domains force duplicates,
+    absent removes, and reinsertion under total collision.
+    """
+    family = i % 6
+    const = rng.choice(CONST_HASH_VALUES)
+    lines, out = [], []
+    header = _key_header(const)
+    if family == 0:  # Set[Key], Equal on id only
+        init = [(rng.randint(0, 5), rng.choice(CONST_HASH_WORDS))
+                for _ in range(4)]
+        model = []
+        for key_id, tag in init:
+            if key_id not in [entry[0] for entry in model]:
+                model.append((key_id, tag))
+        literal = ", ".join(_key_expr(k, t) for k, t in init)
+        lines.append(f"    var values = set({literal})")
+        lines.append(f"    var probe = {_key_expr(0, 'p')}")
+        probe_id = 0
+        lines.append("    println(probe.hash())")
+        out.append(str(const))
+        lines.append(f"    val same = {_key_expr(0, 'zz')}")
+        lines.append("    println(probe.equal(ref same))")
+        out.append("true")
+        lines.append("    println(values.len())")
+        out.append(str(len(model)))
+        for _ in range(14):
+            op, key_id = rng.randrange(4), rng.randint(0, 5)
+            if op == 0:
+                tag = rng.choice(CONST_HASH_WORDS)
+                lines.append(
+                    f"    println(values.insert({_key_expr(key_id, tag)}))")
+                present = key_id in [entry[0] for entry in model]
+                out.append(_bool(not present))
+                if not present:
+                    model.append((key_id, tag))
+            elif op == 1:
+                probe_id = key_id
+                lines.append(f"    probe = {_key_expr(key_id, 'q')}")
+                lines.append("    println(values.contains(ref probe))")
+                out.append(_bool(
+                    key_id in [entry[0] for entry in model]))
+            elif op == 2:
+                probe_id = key_id
+                lines.append(f"    probe = {_key_expr(key_id, 'q')}")
+                lines.append("    println(values.remove(ref probe))")
+                present = key_id in [entry[0] for entry in model]
+                out.append(_bool(present))
+                if present:
+                    model = [entry for entry in model
+                             if entry[0] != key_id]
+            else:
+                lines.append("    println(values.len())")
+                out.append(str(len(model)))
+        lines.append("    scan item over values {")
+        lines.append("        println(item.id)")
+        lines.append("        println(item.tag.len())")
+        lines.append("    }")
+        for key_id, tag in model:
+            out.append(str(key_id))
+            out.append(str(len(tag)))
+        lines.append("    println(values.is_empty())")
+        out.append(_bool(not model))
+        lines.append("    println(probe.id)")
+        out.append(str(probe_id))
+    elif family == 1:  # Map[Key, String], Equal on id only
+        init = [(rng.randint(0, 5), rng.choice(CONST_HASH_WORDS),
+                 rng.choice(CONST_HASH_WORDS)) for _ in range(3)]
+        model = {}
+        for key_id, tag, value in init:
+            if key_id in model:
+                model[key_id] = (model[key_id][0], value)
+            else:
+                model[key_id] = (tag, value)
+        literal = ", ".join(
+            f'{_key_expr(k, t)}: "{v}".to_string()'
+            for k, t, v in init)
+        lines.append(f"    var table = map{{{literal}}}")
+        lines.append(f"    var probe = {_key_expr(0, 'p')}")
+        probe_id = 0
+        lines.append("    println(probe.hash())")
+        out.append(str(const))
+        lines.append("    println(table.len())")
+        out.append(str(len(model)))
+        counter = 0
+        for _ in range(14):
+            op, key_id = rng.randrange(5), rng.randint(0, 5)
+            if op == 0:
+                tag = rng.choice(CONST_HASH_WORDS)
+                value = rng.choice(CONST_HASH_WORDS)
+                lines.append(
+                    f"    val old_{counter} = table.insert("
+                    f'{_key_expr(key_id, tag)}, "{value}".to_string())')
+                lines.append(f"    pick old_{counter} {{")
+                lines.append(
+                    "        Some(old) { println(old.len()) }")
+                lines.append("        None { println(-1) }")
+                lines.append("    }")
+                counter += 1
+                out.append(str(len(model[key_id][1]))
+                           if key_id in model else "-1")
+                if key_id in model:
+                    model[key_id] = (model[key_id][0], value)
+                else:
+                    model[key_id] = (tag, value)
+            elif op == 1:
+                probe_id = key_id
+                lines.append(f"    probe = {_key_expr(key_id, 'q')}")
+                lines.append(
+                    f"    val got_{counter} = table.get(ref probe)")
+                lines.append(f"    pick got_{counter} {{")
+                lines.append(
+                    "        Some(value) { println(value.len()) }")
+                lines.append("        None { println(-1) }")
+                lines.append("    }")
+                counter += 1
+                out.append(str(len(model[key_id][1]))
+                           if key_id in model else "-1")
+            elif op == 2:
+                probe_id = key_id
+                lines.append(f"    probe = {_key_expr(key_id, 'q')}")
+                lines.append("    println(table.contains(ref probe))")
+                out.append(_bool(key_id in model))
+            elif op == 3:
+                probe_id = key_id
+                lines.append(f"    probe = {_key_expr(key_id, 'q')}")
+                lines.append(
+                    f"    val gone_{counter} = "
+                    "table.remove(ref probe)")
+                lines.append(f"    pick gone_{counter} {{")
+                lines.append(
+                    "        Some(value) { println(value.len()) }")
+                lines.append("        None { println(-1) }")
+                lines.append("    }")
+                counter += 1
+                out.append(str(len(model.pop(key_id)[1]))
+                           if key_id in model else "-1")
+            else:
+                lines.append("    println(table.len())")
+                out.append(str(len(model)))
+        lines.append("    scan entry over table {")
+        lines.append("        println(entry.0.id)")
+        lines.append("        println(entry.0.tag.len())")
+        lines.append("        println(entry.1.len())")
+        lines.append("    }")
+        for key_id, (tag, value) in model.items():
+            out.append(str(key_id))
+            out.append(str(len(tag)))
+            out.append(str(len(value)))
+        lines.append("    println(table.is_empty())")
+        out.append(_bool(not model))
+        lines.append("    println(probe.id)")
+        out.append(str(probe_id))
+    elif family == 2:  # two-field Equal + zero-size fields
+        header = f"""@derive(Equal)
+shape Empty {{}}
+
+shape Pair {{
+    a: Int32
+    b: Int32
+    u: Unit
+    e: Empty
+}}
+
+implements Pair with Hash {{
+    fn hash(self: ref) -> UInt64 {{
+        return {const}
+    }}
+}}
+
+implements Pair with Equal {{
+    fn equal(self: ref, other: ref Pair) -> Bool {{
+        return self.a == other.a and self.b == other.b and self.u.equal(ref other.u) and self.e.equal(ref other.e)
+    }}
+}}
+
+"""
+        def pair_expr(a, b):
+            return (f"Pair {{ a: {a}, b: {b}, u: (), "
+                    "e: Empty {} }")
+        set_model, map_model = [], {}
+        lines.append("    var values = Set[Pair].default()")
+        lines.append("    var table = Map[Pair, Int32].default()")
+        lines.append(f"    var probe = {pair_expr(0, 0)}")
+        probe_pair = (0, 0)
+        lines.append("    println(probe.hash())")
+        out.append(str(const))
+        lines.append(f"    val partial = {pair_expr(0, 1)}")
+        lines.append("    println(probe.equal(ref partial))")
+        out.append("false")
+        counter = 0
+        for _ in range(16):
+            op = rng.randrange(6)
+            pair = (rng.randint(0, 2), rng.randint(0, 2))
+            if op == 0:
+                lines.append(
+                    f"    println(values.insert({pair_expr(*pair)}))")
+                out.append(_bool(pair not in set_model))
+                if pair not in set_model:
+                    set_model.append(pair)
+            elif op == 1:
+                probe_pair = pair
+                lines.append(f"    probe = {pair_expr(*pair)}")
+                lines.append("    println(values.contains(ref probe))")
+                out.append(_bool(pair in set_model))
+            elif op == 2:
+                probe_pair = pair
+                lines.append(f"    probe = {pair_expr(*pair)}")
+                lines.append("    println(values.remove(ref probe))")
+                out.append(_bool(pair in set_model))
+                if pair in set_model:
+                    set_model.remove(pair)
+            elif op == 3:
+                value = rng.randint(10, 99)
+                lines.append(
+                    f"    val old_{counter} = table.insert("
+                    f"{pair_expr(*pair)}, {value})")
+                lines.append(f"    pick old_{counter} {{")
+                lines.append("        Some(old) { println(old) }")
+                lines.append("        None { println(-1) }")
+                lines.append("    }")
+                counter += 1
+                out.append(str(map_model.get(pair, -1)))
+                map_model[pair] = value
+            elif op == 4:
+                probe_pair = pair
+                lines.append(f"    probe = {pair_expr(*pair)}")
+                lines.append(
+                    f"    val got_{counter} = table.get(ref probe)")
+                lines.append(f"    pick got_{counter} {{")
+                lines.append(
+                    "        Some(value) { println(value) }")
+                lines.append("        None { println(-1) }")
+                lines.append("    }")
+                counter += 1
+                out.append(str(map_model.get(pair, -1)))
+            else:
+                probe_pair = pair
+                lines.append(f"    probe = {pair_expr(*pair)}")
+                lines.append(
+                    f"    val gone_{counter} = "
+                    "table.remove(ref probe)")
+                lines.append(f"    pick gone_{counter} {{")
+                lines.append(
+                    "        Some(value) { println(value) }")
+                lines.append("        None { println(-1) }")
+                lines.append("    }")
+                counter += 1
+                out.append(str(map_model.pop(pair, -1)))
+        lines.append("    scan item over values {")
+        lines.append("        println(item.a)")
+        lines.append("        println(item.b)")
+        lines.append("    }")
+        for a, b in set_model:
+            out.append(str(a))
+            out.append(str(b))
+        lines.append("    scan entry over table {")
+        lines.append("        println(entry.0.a)")
+        lines.append("        println(entry.0.b)")
+        lines.append("        println(entry.1)")
+        lines.append("    }")
+        for (a, b), value in map_model.items():
+            out.append(str(a))
+            out.append(str(b))
+            out.append(str(value))
+        lines.append("    println(values.len() + table.len())")
+        out.append(str(len(set_model) + len(map_model)))
+        lines.append("    println(probe.a + probe.b)")
+        out.append(str(probe_pair[0] + probe_pair[1]))
+    elif family == 3:  # zero-size Unit key, manual constant Hash
+        header = f"""shape OnlyUnit {{
+    u: Unit
+}}
+
+implements OnlyUnit with Hash {{
+    fn hash(self: ref) -> UInt64 {{
+        return {const}
+    }}
+}}
+
+implements OnlyUnit with Equal {{
+    fn equal(self: ref, other: ref OnlyUnit) -> Bool {{
+        return self.u.equal(ref other.u)
+    }}
+}}
+
+"""
+        set_model, map_model = False, None
+        lines.append("    var values = Set[OnlyUnit].default()")
+        lines.append(
+            "    var table = Map[OnlyUnit, String].default()")
+        lines.append("    val probe = OnlyUnit { u: () }")
+        lines.append("    println(probe.hash())")
+        out.append(str(const))
+        lines.append("    println(probe.equal(ref probe))")
+        out.append("true")
+        counter = 0
+        for _ in range(12):
+            op = rng.randrange(6)
+            if op == 0:
+                lines.append(
+                    "    println(values.insert(OnlyUnit { u: () }))")
+                out.append(_bool(not set_model))
+                set_model = True
+            elif op == 1:
+                lines.append("    println(values.contains(ref probe))")
+                out.append(_bool(set_model))
+            elif op == 2:
+                lines.append("    println(values.remove(ref probe))")
+                out.append(_bool(set_model))
+                set_model = False
+            elif op == 3:
+                value = rng.choice(CONST_HASH_WORDS)
+                lines.append(
+                    f"    val old_{counter} = table.insert("
+                    f'OnlyUnit {{ u: () }}, "{value}".to_string())')
+                lines.append(f"    pick old_{counter} {{")
+                lines.append(
+                    "        Some(old) { println(old.len()) }")
+                lines.append("        None { println(-1) }")
+                lines.append("    }")
+                counter += 1
+                out.append(str(len(map_model))
+                           if map_model is not None else "-1")
+                map_model = value
+            elif op == 4:
+                lines.append(
+                    f"    val got_{counter} = table.get(ref probe)")
+                lines.append(f"    pick got_{counter} {{")
+                lines.append(
+                    "        Some(value) { println(value.len()) }")
+                lines.append("        None { println(-1) }")
+                lines.append("    }")
+                counter += 1
+                out.append(str(len(map_model))
+                           if map_model is not None else "-1")
+            else:
+                lines.append(
+                    f"    val gone_{counter} = "
+                    "table.remove(ref probe)")
+                lines.append(f"    pick gone_{counter} {{")
+                lines.append(
+                    "        Some(value) { println(value.len()) }")
+                lines.append("        None { println(-1) }")
+                lines.append("    }")
+                counter += 1
+                out.append(str(len(map_model))
+                           if map_model is not None else "-1")
+                map_model = None
+        lines.append("    var scanned: Int32 = 0")
+        lines.append("    scan item over values {")
+        lines.append(
+            "        if item.equal(ref probe) { scanned += 1 }")
+        lines.append("    }")
+        lines.append("    println(scanned)")
+        out.append(str(1 if set_model else 0))
+        lines.append("    scan entry over table {")
+        lines.append(
+            "        println(entry.0.equal(ref probe))")
+        lines.append("        println(entry.1.len())")
+        lines.append("    }")
+        if map_model is not None:
+            out.append("true")
+            out.append(str(len(map_model)))
+        lines.append("    println(values.len() + table.len())")
+        out.append(str((1 if set_model else 0)
+                       + (1 if map_model is not None else 0)))
+        lines.append("    println(values.is_empty())")
+        out.append(_bool(not set_model))
+        lines.append("    println(table.is_empty())")
+        out.append(_bool(map_model is None))
+    elif family == 4:  # nested owned payload in the key (drop)
+        header = f"""shape BagKey {{
+    id: Int32
+    items: Vec[String]
+}}
+
+implements BagKey with Hash {{
+    fn hash(self: ref) -> UInt64 {{
+        return {const}
+    }}
+}}
+
+implements BagKey with Equal {{
+    fn equal(self: ref, other: ref BagKey) -> Bool {{
+        return self.id == other.id
+    }}
+}}
+
+"""
+        def bag_expr(key_id, words):
+            items = ", ".join(f'"{w}".to_string()' for w in words)
+            return f"BagKey {{ id: {key_id}, items: vec[{items}] }}"
+        def bag_model(words):
+            return (len(words), sum(len(w) for w in words))
+        set_model, map_model = {}, {}
+        lines.append("    var values = Set[BagKey].default()")
+        lines.append("    var table = Map[BagKey, String].default()")
+        lines.append(f"    var probe = {bag_expr(0, [])}")
+        probe_id = 0
+        lines.append("    println(probe.hash())")
+        out.append(str(const))
+        counter = 0
+        for _ in range(14):
+            op, key_id = rng.randrange(6), rng.randint(0, 5)
+            if op == 0:
+                words = [rng.choice(CONST_HASH_WORDS)
+                         for _ in range(rng.randint(0, 3))]
+                lines.append(
+                    f"    println(values.insert("
+                    f"{bag_expr(key_id, words)}))")
+                out.append(_bool(key_id not in set_model))
+                if key_id not in set_model:
+                    set_model[key_id] = bag_model(words)
+            elif op == 1:
+                probe_id = key_id
+                lines.append(f"    probe = {bag_expr(key_id, ['z'])}")
+                lines.append("    println(values.contains(ref probe))")
+                out.append(_bool(key_id in set_model))
+            elif op == 2:
+                probe_id = key_id
+                lines.append(f"    probe = {bag_expr(key_id, ['z'])}")
+                lines.append("    println(values.remove(ref probe))")
+                out.append(_bool(key_id in set_model))
+                set_model.pop(key_id, None)
+            elif op == 3:
+                words = [rng.choice(CONST_HASH_WORDS)
+                         for _ in range(rng.randint(0, 3))]
+                value = rng.choice(CONST_HASH_WORDS)
+                lines.append(
+                    f"    val old_{counter} = table.insert("
+                    f'{bag_expr(key_id, words)}, "{value}".to_string())')
+                lines.append(f"    pick old_{counter} {{")
+                lines.append(
+                    "        Some(old) { println(old.len()) }")
+                lines.append("        None { println(-1) }")
+                lines.append("    }")
+                counter += 1
+                out.append(str(len(map_model[key_id][2]))
+                           if key_id in map_model else "-1")
+                if key_id in map_model:
+                    kept = map_model[key_id]
+                    map_model[key_id] = (kept[0], kept[1], value)
+                else:
+                    count, total = bag_model(words)
+                    map_model[key_id] = (count, total, value)
+            elif op == 4:
+                probe_id = key_id
+                lines.append(f"    probe = {bag_expr(key_id, ['z'])}")
+                lines.append(
+                    f"    val got_{counter} = table.get(ref probe)")
+                lines.append(f"    pick got_{counter} {{")
+                lines.append(
+                    "        Some(value) { println(value.len()) }")
+                lines.append("        None { println(-1) }")
+                lines.append("    }")
+                counter += 1
+                out.append(str(len(map_model[key_id][2]))
+                           if key_id in map_model else "-1")
+            else:
+                probe_id = key_id
+                lines.append(f"    probe = {bag_expr(key_id, ['z'])}")
+                lines.append(
+                    f"    val gone_{counter} = "
+                    "table.remove(ref probe)")
+                lines.append(f"    pick gone_{counter} {{")
+                lines.append(
+                    "        Some(value) { println(value.len()) }")
+                lines.append("        None { println(-1) }")
+                lines.append("    }")
+                counter += 1
+                out.append(str(len(map_model.pop(key_id)[2]))
+                           if key_id in map_model else "-1")
+        lines.append("    scan item over values {")
+        lines.append("        println(item.id)")
+        lines.append("        println(item.items.len())")
+        lines.append("        var total: USize = 0")
+        lines.append("        scan word over item.items {")
+        lines.append("            total += word.len()")
+        lines.append("        }")
+        lines.append("        println(total)")
+        lines.append("    }")
+        for key_id, (count, total) in set_model.items():
+            out.append(str(key_id))
+            out.append(str(count))
+            out.append(str(total))
+        lines.append("    scan entry over table {")
+        lines.append("        println(entry.0.id)")
+        lines.append("        println(entry.0.items.len())")
+        lines.append("        println(entry.1.len())")
+        lines.append("    }")
+        for key_id, (count, total, value) in map_model.items():
+            out.append(str(key_id))
+            out.append(str(count))
+            out.append(str(len(value)))
+        lines.append("    println(values.len() + table.len())")
+        out.append(str(len(set_model) + len(map_model)))
+        lines.append("    println(probe.id)")
+        out.append(str(probe_id))
+    else:  # growth under total collision: permuted Set + loop Map
+        # Insertion order is the arithmetic permutation
+        # (step * stride) % prime, computed identically by the
+        # generated loop and the Python model, so the source
+        # stays small (an unrolled 60-insert main builds too
+        # slowly under --release for the gate timeout) while
+        # growth, mass removal, and reinsertion still run over
+        # 36-60 totally colliding keys.
+        prime = rng.choice([61, 67, 71, 73, 79, 83, 89, 97])
+        n = rng.randint(36, prime - 1)
+        stride = rng.randint(2, prime - 2)
+        ids = [(step * stride) % prime for step in range(n)]
+        word = rng.choice(CONST_HASH_WORDS)
+        word2 = rng.choice(
+            [w for w in CONST_HASH_WORDS if len(w) != len(word)])
+        lines.append("    var values = Set[Key].default()")
+        lines.append("    var inserted: Int32 = 0")
+        lines.append(f"    scan step over 0..{n} {{")
+        lines.append(
+            f"        val key_id = (step * {stride}) % {prime}")
+        lines.append(
+            f'        if values.insert(Key {{ id: key_id, '
+            f'tag: "{word}".to_string() }})'
+            " { inserted += 1 }")
+        lines.append("    }")
+        lines.append("    println(inserted)")
+        out.append(str(n))
+        lines.append("    var again: Int32 = 0")
+        lines.append(f"    scan step over 0..{n} {{")
+        lines.append(
+            f"        val key_id = (step * {stride}) % {prime}")
+        lines.append(
+            f'        if values.insert(Key {{ id: key_id, '
+            f'tag: "{word2}".to_string() }})'
+            " { again += 1 }")
+        lines.append("    }")
+        lines.append("    println(again)")
+        out.append("0")
+        removed = ids[::2]
+        lines.append("    var removed_count: Int32 = 0")
+        lines.append(f"    scan step over 0..{n} {{")
+        lines.append("        if step % 2 == 0 {")
+        lines.append(
+            f"            val key_id = (step * {stride}) % {prime}")
+        lines.append(
+            f'            val probe = Key {{ id: key_id, '
+            f'tag: "{word2}".to_string() }}')
+        lines.append(
+            "            if values.remove(ref probe)"
+            " { removed_count += 1 }")
+        lines.append("        }")
+        lines.append("    }")
+        lines.append("    println(removed_count)")
+        out.append(str(len(removed)))
+        lines.append("    println(values.len())")
+        out.append(str(n - len(removed)))
+        for key_id in (ids[1], removed[0], prime + n):
+            lines.append(
+                f"    val check_{key_id} = "
+                f"{_key_expr(key_id, 'q')}")
+            lines.append(
+                f"    println(values.contains(ref check_{key_id}))")
+            out.append(_bool(key_id in ids[1::2]))
+        # Reinsert the removed ids in reverse step order with
+        # the second tag, appended after the survivors.
+        reinsert_order = [ids[step] for step in range(n - 1, -1, -1)
+                          if step % 2 == 0]
+        lines.append("    var reinserted: Int32 = 0")
+        lines.append(f"    scan step over 0..{n} {{")
+        lines.append(f"        val rev = {n - 1} - step")
+        lines.append("        if rev % 2 == 0 {")
+        lines.append(
+            f"            val key_id = (rev * {stride}) % {prime}")
+        lines.append(
+            f'            if values.insert(Key {{ id: key_id, '
+            f'tag: "{word2}".to_string() }})'
+            " { reinserted += 1 }")
+        lines.append("        }")
+        lines.append("    }")
+        lines.append("    println(reinserted)")
+        out.append(str(len(removed)))
+        lines.append("    scan item over values {")
+        lines.append("        println(item.id)")
+        lines.append("        println(item.tag.len())")
+        lines.append("    }")
+        for key_id in ids[1::2]:
+            out.append(str(key_id))
+            out.append(str(len(word)))
+        for key_id in reinsert_order:
+            out.append(str(key_id))
+            out.append(str(len(word2)))
+        # Map growth by loop: sequential ids, even removal, even
+        # reinsertion appended after the odds, exact scan.
+        m = rng.randint(30, 50)
+        mul = rng.randint(2, 9)
+        word = rng.choice(CONST_HASH_WORDS)
+        lines.append("    var table = Map[Key, Int32].default()")
+        lines.append("    var replaced: Int32 = 0")
+        lines.append(f"    scan step over 0..{m} {{")
+        lines.append(
+            f'        val old = table.insert('
+            f'Key {{ id: step, tag: "{word}".to_string() }}, '
+            f"step * {mul})")
+        lines.append("        pick old {")
+        lines.append(
+            "            Some(previous) { replaced += previous"
+            " - previous + 1 }")
+        lines.append("            None { replaced += 0 }")
+        lines.append("        }")
+        lines.append("    }")
+        lines.append("    println(replaced)")
+        out.append("0")
+        lines.append("    println(table.len())")
+        out.append(str(m))
+        lines.append(f"    scan step over 0..{m} {{")
+        lines.append("        if step % 2 == 0 {")
+        lines.append(
+            f'            val probe = Key {{ id: step, '
+            f'tag: "{word}".to_string() }}')
+        lines.append(
+            "            val gone = table.remove(ref probe)")
+        lines.append("            pick gone {")
+        lines.append(
+            "                Some(value) { println(value) }")
+        lines.append("                None { println(-1) }")
+        lines.append("            }")
+        lines.append("        }")
+        lines.append("    }")
+        out.extend(str(step * mul) for step in range(0, m, 2))
+        lines.append(f"    scan step over 0..{m} {{")
+        lines.append("        if step % 2 == 0 {")
+        lines.append(
+            f'            val old = table.insert('
+            f'Key {{ id: step, tag: "{word}".to_string() }}, '
+            f"step * {mul} + 1)")
+        lines.append("            pick old {")
+        lines.append(
+            "                Some(previous) { println(previous) }")
+        lines.append("                None { println(-1) }")
+        lines.append("            }")
+        lines.append("        }")
+        lines.append("    }")
+        out.extend("-1" for _ in range(0, m, 2))
+        lines.append("    scan entry over table {")
+        lines.append("        println(entry.0.id)")
+        lines.append("        println(entry.0.tag.len())")
+        lines.append("        println(entry.1)")
+        lines.append("    }")
+        for step in list(range(1, m, 2)) + list(range(0, m, 2)):
+            out.append(str(step))
+            out.append(str(len(word)))
+            out.append(str(step * mul + (1 if step % 2 == 0 else 0)))
+        lines.append("    println(table.len())")
+        out.append(str(m))
+    src = (header + "fn main() -> Int32 {\n" + "\n".join(lines)
+           + "\n    return 0\n}\n")
+    return Case(f"const-hash-key-valid-{family}-{i}",
+                "const-hash-key-valid", src, "\n".join(out) + "\n")
+
+
+def gen_const_hash_key_trap(rng, i):
+    """A trapping hand-written Hash/Equal surfaces its named trap.
+
+    The defect is inside the user's contract implementation, not
+    the container: overflow in Hash on insert or on a lookup probe,
+    division by zero in Equal when a duplicate insert compares
+    equal ids under total collision. Both modes must stop at the
+    named fatal trap, never a silent crash or a wrong answer.
+    """
+    family = i % 3
+    k = rng.randint(1, 9)
+    if family == 0:  # Hash overflow on insert
+        header = """shape Key {
+    id: Int32
+}
+
+implements Key with Hash {
+    fn hash(self: ref) -> UInt64 {
+        return (self.id as UInt64) + 18446744073709551615
+    }
+}
+
+implements Key with Equal {
+    fn equal(self: ref, other: ref Key) -> Bool {
+        return self.id == other.id
+    }
+}
+
+"""
+        body = f"""    var values = Set[Key].default()
+    println(values.insert(Key {{ id: 0 }}))
+    println(values.len())
+    println(values.insert(Key {{ id: {k} }}))"""
+        expect_text = "fatal: integer overflow"
+    elif family == 1:  # Equal division by zero on duplicate insert
+        const = rng.choice(CONST_HASH_VALUES)
+        header = f"""shape Key {{
+    id: Int32
+}}
+
+implements Key with Hash {{
+    fn hash(self: ref) -> UInt64 {{
+        return {const}
+    }}
+}}
+
+implements Key with Equal {{
+    fn equal(self: ref, other: ref Key) -> Bool {{
+        val diff = self.id - other.id
+        val quotient = 100 / diff
+        if quotient == 999 {{
+            return true
+        }}
+        return false
+    }}
+}}
+
+"""
+        other = k + rng.randint(1, 9)
+        body = f"""    var values = Set[Key].default()
+    println(values.insert(Key {{ id: {k} }}))
+    println(values.insert(Key {{ id: {other} }}))
+    println(values.len())
+    println(values.insert(Key {{ id: {k} }}))"""
+        expect_text = "fatal: integer division or remainder by zero"
+    else:  # Hash overflow on a lookup probe (contains/remove/get)
+        header = """shape Key {
+    id: Int32
+}
+
+implements Key with Hash {
+    fn hash(self: ref) -> UInt64 {
+        return (self.id as UInt64) + 18446744073709551615
+    }
+}
+
+implements Key with Equal {
+    fn equal(self: ref, other: ref Key) -> Bool {
+        return self.id == other.id
+    }
+}
+
+"""
+        probe_op = rng.randrange(3)
+        if probe_op == 0:
+            body = f"""    var values = Set[Key].default()
+    println(values.insert(Key {{ id: 0 }}))
+    val probe = Key {{ id: {k} }}
+    println(values.contains(ref probe))"""
+        elif probe_op == 1:
+            body = f"""    var values = Set[Key].default()
+    println(values.insert(Key {{ id: 0 }}))
+    val probe = Key {{ id: {k} }}
+    println(values.remove(ref probe))"""
+        else:
+            body = f"""    var table = Map[Key, Int32].default()
+    val inserted = table.insert(Key {{ id: 0 }}, {k})
+    pick inserted {{
+        Some(old) {{ println(old) }}
+        None {{ println(-1) }}
+    }}
+    val probe = Key {{ id: {k} }}
+    val got = table.get(ref probe)
+    pick got {{
+        Some(value) {{ println(value) }}
+        None {{ println(-1) }}
+    }}"""
+        expect_text = "fatal: integer overflow"
+    src = (header + "fn main() -> Int32 {\n"
+           '    println("before")\n' + body
+           + '\n    println("after")\n    return 0\n}\n')
+    return Case(f"trap-const-hash-key-{family}-{i}",
+                "trap-const-hash-key", src, expect_text=expect_text)
+
+
+# ------------------------------------------------------------------
 # Mutation / garbage generation
 # ------------------------------------------------------------------
 
@@ -2887,7 +3735,8 @@ def execute_case(claw, case, check_only):
     with tempfile.TemporaryDirectory(prefix="cat-fuzz-") as td:
         work = pathlib.Path(td)
         check_kinds = ("mutate", "mutate-structured",
-                       "mutate-extended", "garbage",
+                       "mutate-extended", "mutate-const-hash-key",
+                       "garbage",
                        "reject", "module-reject", "arena-pool-reject",
                        "closure-reject", "zero-size-reject",
                        "bare-case-reject", "carrier-merge-reject",
@@ -3151,6 +4000,45 @@ def build_cases(seed, scale):
             and i % 6 == 0
         if case.build_mutant:
             extended_builds += 1
+        cases.append(case)
+
+    # --- Extension families (2026-12-25, constant-hash keys). ---
+    # Shape keys with a hand-written constant Hash (total
+    # collision) and a discriminating hand-written Equal in
+    # Set/Map, modelled op-by-op. Every valid/trap case also
+    # runs as an exact --release twin (kind suffix), so the
+    # collision semantics and the named Hash/Equal traps are
+    # pinned in both modes for every generated case.
+    const_hash_bases = []
+    rng = random.Random(seed ^ 0xC04A57)
+    for i in range(24 * scale):
+        case = gen_const_hash_key_valid(rng, i)
+        const_hash_bases.append(case)
+        cases.append(case)
+        cases.append(Case(case.id + "-release",
+                          case.kind + "-release",
+                          case.source, case.stdout))
+    rng = random.Random(seed ^ 0xC04A58)
+    for i in range(6 * scale):
+        case = gen_const_hash_key_trap(rng, i)
+        cases.append(case)
+        cases.append(Case(case.id + "-release",
+                          case.kind + "-release",
+                          case.source,
+                          expect_text=case.expect_text))
+    # Mutations of the constant-hash valid sources, same check
+    # property and capped accepted-mutant builds as above.
+    rng = random.Random(seed ^ 0xC04A59)
+    const_hash_builds = 0
+    for i in range(12 * scale):
+        base = const_hash_bases[rng.randrange(len(const_hash_bases))]
+        case = Case(f"mutate-const-hash-key-{i}",
+                    "mutate-const-hash-key",
+                    mutate(rng, base.source))
+        case.build_mutant = const_hash_builds < 3 * scale \
+            and i % 4 == 0
+        if case.build_mutant:
+            const_hash_builds += 1
         cases.append(case)
     return cases
 

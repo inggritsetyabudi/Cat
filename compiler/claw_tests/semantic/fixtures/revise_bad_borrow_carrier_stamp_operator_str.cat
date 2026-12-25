@@ -1,0 +1,15 @@
+// Guard: mutating the source owner while an operator Str result is live conflicts.
+shape Holder { text: String, values: Vec[Int32], n: Int32 }
+contract Add { fn add(self: ref, other: ref Holder) -> Str }
+implements Holder with Add {
+    fn add(self: ref, _: ref Holder) -> Str { return self.text.as_str() }
+}
+fn main() -> Int32 {
+    var a = Holder { text: "cat".to_string(), values: vec[1], n: 1 }
+    var b = Holder { text: "dog".to_string(), values: vec[2], n: 2 }
+    val s: Str = a + b
+    a.text = "elephant".to_string()
+    println(s.len())
+    println(a.n + b.n + a.values[0] + b.values[0])
+    return 0
+}

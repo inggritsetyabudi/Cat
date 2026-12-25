@@ -1,0 +1,31 @@
+// Guard: a body-proven forwarding call (`identity_m`) whose
+// source input is a multi-candidate merge hands back a
+// carrier that may borrow either owner, so nesting it as an
+// argument beside a `ref mut` alias of the second candidate
+// conflicts (audit i26: this passed check, build, and run;
+// binding the same result first was already rejected).
+fn read_maybe(m: Maybe[Span[Int32]]) -> Int32 {
+    pick m {
+        Some(s) { return s[0] }
+        None { return 9 }
+    }
+}
+
+fn identity_m(m: Maybe[Span[Int32]]) -> Maybe[Span[Int32]] {
+    return m
+}
+
+fn pair_mut(m: Maybe[Span[Int32]], v: ref mut Vec[Int32]) -> Int32 {
+    v.push(99)
+    return read_maybe(m)
+}
+
+fn main() -> Int32 {
+    var a = vec[1, 2, 3]
+    var b = vec[7, 8, 9]
+    val flag = a.len() == 3
+    println(pair_mut(
+        identity_m(if flag { Some(a.span()) } else { Some(b.span()) }),
+        ref mut b))
+    return 0
+}

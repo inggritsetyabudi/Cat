@@ -153,6 +153,14 @@ bool hasBorrowedStorage(const ResolvedType& type);
 void stampBorrowRoot(
     MirValue& result, const MirValue& object, const std::string& segment);
 
+// Stamp a result temp's place kind when its type is a borrow
+// or carrier (ref/ref mut/Span/Str/Maybe[ref T]/view
+// aggregate): provenance consumers key on the kind, and a
+// temp whose kind stayed Unknown was invisible to them even
+// when its production recorded a source. Owned/plain results
+// keep Unknown so move/drop classification is unchanged.
+void stampBorrowPlaceKind(MirValue& result, const ResolvedType* type);
+
 void appendUniqueTemporaryDrop(std::vector<MirTemporaryDrop>& drops, const MirTemporaryDrop& drop);
 
 void appendUniqueTemporaryDrop(std::vector<MirTemporaryDrop>& drops, const MirValue& value);

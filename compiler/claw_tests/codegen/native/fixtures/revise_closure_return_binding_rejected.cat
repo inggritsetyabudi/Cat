@@ -1,6 +1,7 @@
 // Returning a borrow-capture closure binding escapes its
-// owner: the frontend ownership pass rejects it at `check`
-// (CAT0202), and `move` is the spelling for a closure that
+// owner: the slot's flow-current category is View after the
+// branch rebind, so the return rejects directly at `check`
+// (CAT0114), and `move` is the spelling for a closure that
 // may be returned.
 fn make() -> fn(Int32) -> Int32 {
     var f: fn(Int32) -> Int32 = |x| x

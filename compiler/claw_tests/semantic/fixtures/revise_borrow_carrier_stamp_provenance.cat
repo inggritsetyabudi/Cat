@@ -1,0 +1,98 @@
+shape TextBox { text: String, n: Int32 }
+contract Add { fn add(self: ref, other: ref TextBox) -> Str }
+implements TextBox with Add {
+    fn add(self: ref, _: ref TextBox) -> Str { return self.text.as_str() }
+}
+shape SpanBox { values: Vec[Int32], n: Int32 }
+contract SpanAdd { fn add(self: ref, other: ref SpanBox) -> Maybe[Span[Int32]] }
+implements SpanBox with SpanAdd {
+    fn add(self: ref, _: ref SpanBox) -> Maybe[Span[Int32]] { return Some(self.values.span()) }
+}
+shape StaticBox { text: String, n: Int32 }
+contract StaticAdd { fn add(self: ref, other: ref StaticBox) -> Str }
+implements StaticBox with StaticAdd {
+    fn add(self: ref, _: ref StaticBox) -> Str { return "static" }
+}
+shape ScanBox { values: Vec[Int32], n: Int32 }
+contract ScanAdd { fn add(self: ref, other: ref ScanBox) -> Span[Int32] }
+implements ScanBox with ScanAdd {
+    fn add(self: ref, _: ref ScanBox) -> Span[Int32] { return self.values.span() }
+}
+view shape Parser[s] { input: ref[s] Str, current: ref[s] Str }
+view shape Name[s] { text: ref[s] Str }
+shape Box[T] { value: T, guard: Int32 }
+fn choose_box(left: Box[Name[borrow]], right: Box[Name[borrow]], flag: Bool) -> Box[Name[borrow]] {
+    if flag { return left }
+    return right
+}
+fn take(m: Maybe[Span[Int32]], x: ref mut Vec[Int32]) -> Int32 {
+    x.push(99)
+    pick m { Some(s) { return s[0] } None { return 9 } }
+}
+fn main() -> Int32 {
+    var a = TextBox { text: "cat".to_string(), n: 1 }
+    var b = TextBox { text: "dog".to_string(), n: 2 }
+    val s: Str = a + b
+    b.text = "elephant".to_string()
+    println(s.len())
+    val merged: Maybe[Str] = if a.n == 1 { Some(a + b) } else { None }
+    b.text = "wolf".to_string()
+    pick merged { Some(v) { println(v.len()) } None { println(9) } }
+    a.text = "tiger".to_string()
+    println((a.text.len() as Int32) + (b.text.len() as Int32) + a.n + b.n)
+
+    var sa = SpanBox { values: vec[1, 2], n: 1 }
+    var sb = SpanBox { values: vec[7, 8], n: 2 }
+    var m: Maybe[Span[Int32]] = Some(sa.values.span())
+    m = sb + sa
+    sa.values.push(3)
+    pick m { Some(v) { println(v[0]) } None { println(9) } }
+    println(take(sb + sa, ref mut sa.values))
+    println(sa.values[3] + sa.n + sb.n)
+
+    var ta = StaticBox { text: "cat".to_string(), n: 1 }
+    var tb = StaticBox { text: "dog".to_string(), n: 2 }
+    var t: Str = ta.text.as_str()
+    t = ta + tb
+    ta.text = "elephant".to_string()
+    println(t.len())
+    println((ta.text.len() as Int32) + (tb.text.len() as Int32) + ta.n + tb.n)
+
+    var ca = ScanBox { values: vec[4, 5], n: 1 }
+    var cb = ScanBox { values: vec[7], n: 2 }
+    scan x over ca + cb {
+        cb.values.push(x)
+        println(x)
+    }
+    println((cb.values.len() as Int32) + ca.n + cb.n)
+
+    val first = "hello"
+    val second = "world!"
+    scope sc {
+        val p1 = Parser { input: ref[sc] first, current: ref[sc] first }
+        val p2 = Parser { input: ref[sc] second, current: ref[sc] second }
+        var cur: ref[sc] Str = p1.current
+        cur = p2.current
+        println(cur.len())
+        println(p1.input.len() + p2.input.len())
+    }
+
+    val alpha = "alpha"
+    val beta = "beta"
+    scope sn {
+        val na: Name[sn] = Name { text: ref[sn] alpha }
+        val nb: Name[sn] = Name { text: ref[sn] beta }
+        val ba: Box[Name[sn]] = Box { value: na, guard: 1 }
+        val bb: Box[Name[sn]] = Box { value: nb, guard: 2 }
+        var sel: Box[Name[sn]] = choose_box(ba, bb, false)
+        val na2: Name[sn] = Name { text: ref[sn] alpha }
+        val nb2: Name[sn] = Name { text: ref[sn] beta }
+        val ba2: Box[Name[sn]] = Box { value: na2, guard: 1 }
+        val bb2: Box[Name[sn]] = Box { value: nb2, guard: 2 }
+        sel = choose_box(bb2, ba2, true)
+        println(sel.value.text.len())
+        println(sel.guard)
+    }
+
+    return 0
+}

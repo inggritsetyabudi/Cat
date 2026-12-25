@@ -1697,7 +1697,7 @@
     "assertions": [
       {
         "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
-        "text": "run_check_fail \"Maybe[ref Str] from Str.get cannot escape a local receiver\" \\\n  \"$FIXTURE_DIR/revise_bad_str_range_local_return.cat\" \\\n  \"Borrowed-returning functions must return a view derived from one of their borrowed parameters.\""
+        "text": "run_check_fail \"Maybe[ref Str] from Str.get cannot escape a local receiver\" \\\n  \"$FIXTURE_DIR/revise_bad_str_range_local_return.cat\" \\\n  \"Returned ref value must come from one of the function's ref parameters.\""
       }
     ]
   },

@@ -528,7 +528,16 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             for (size_t i = 0; i < arrayExpr->elements.size(); ++i) {
                 auto& element = arrayExpr->elements[i];
                 ResolvedType& actualType = elementTypes[i];
-                if (isIntegerLiteralType(actualType)) {
+                // An unknown element type (a rejected annotation,
+                // or a generic parameter the scrutinee patterns
+                // have not bound yet) is not an integer target:
+                // leave the literal's own type for the binding
+                // that determines it instead of cascading a
+                // range error against the unknown name.
+                if (isIntegerLiteralType(actualType) &&
+                    (isIntegerLikeTypeName(elementType.name) ||
+                     elementType.name == "Float32" ||
+                     elementType.name == "Float64")) {
                     validateInferredIntegerLiteral(element.get(), elementType.name);
                     actualType = elementType;
                     analysisResult.exprTypes[element.get()] = actualType;
@@ -629,7 +638,16 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             for (size_t i = 0; i < arrayExpr->elements.size(); ++i) {
                 auto& element = arrayExpr->elements[i];
                 ResolvedType& actualType = elementTypes[i];
-                if (isIntegerLiteralType(actualType)) {
+                // An unknown element type (a rejected annotation,
+                // or a generic parameter the scrutinee patterns
+                // have not bound yet) is not an integer target:
+                // leave the literal's own type for the binding
+                // that determines it instead of cascading a
+                // range error against the unknown name.
+                if (isIntegerLiteralType(actualType) &&
+                    (isIntegerLikeTypeName(elementType.name) ||
+                     elementType.name == "Float32" ||
+                     elementType.name == "Float64")) {
                     validateInferredIntegerLiteral(element.get(), elementType.name);
                     actualType = elementType;
                     analysisResult.exprTypes[element.get()] = actualType;
@@ -1607,12 +1625,20 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     ? choiceOperandExpected(leftType)
                     : std::nullopt;
             // The right operand of `and`/`or` may not execute, so a
-            // carrier assignment inside it merges borrow sources.
+            // carrier assignment inside it merges borrow sources
+            // and slot categories alike: join the entry state
+            // with the right operand's end state.
+            const FnCategoryState entryCategories =
+                isLogical ? snapshotFnCategories() : FnCategoryState{};
             if (isLogical) ++conditionalDepth;
             rightType = autoDerefScalarType(analyzeExpr(
                 binary->right.get(),
                 expected ? &*expected : operandExpected));
-            if (isLogical) --conditionalDepth;
+            if (isLogical) {
+                --conditionalDepth;
+                joinFnCategories(
+                    entryCategories, {snapshotFnCategories()}, true);
+            }
         }
 
         const auto preferredType = numericLiteralContextType(operandExpected, leftType, rightType);

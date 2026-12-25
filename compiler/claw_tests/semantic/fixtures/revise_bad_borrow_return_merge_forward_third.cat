@@ -1,0 +1,20 @@
+// A forwarded multi-source result merged with a third
+// source keeps the third owner borrowed too.
+fn read_maybe(m: Maybe[Span[Int32]]) -> Int32 {
+    pick m { Some(s) { return s[0] } None { return 9 } }
+}
+fn inner(a: ref Vec[Int32], b: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    return if flag { Some(a.span()) } else { Some(b.span()) }
+}
+fn outer(a: ref Vec[Int32], b: ref Vec[Int32], c: ref Vec[Int32], flag: Bool) -> Maybe[Span[Int32]] {
+    return if flag { inner(ref a, ref b, flag) } else { Some(c.span()) }
+}
+fn main() -> Int32 {
+    var a = vec[1]
+    var b = vec[2]
+    var c = vec[3]
+    val m = outer(ref a, ref b, ref c, a.len() == 9)
+    c.push(30)
+    println(read_maybe(m))
+    return 0
+}

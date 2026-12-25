@@ -1,0 +1,16 @@
+// Guard: the same generic carrier argument also conflicts
+// with a later argument that moves the second candidate
+// owner out from under the carrier temporary (audit i26).
+fn gpair_move[T](value: T, v: Vec[Int32]) -> Int32 {
+    return v[0]
+}
+
+fn main() -> Int32 {
+    var a = vec[1, 2, 3]
+    var b = vec[7, 8, 9]
+    val flag = a.len() == 3
+    println(gpair_move[Maybe[Span[Int32]]](
+        if flag { Some(a.span()) } else { Some(b.span()) },
+        b))
+    return 0
+}

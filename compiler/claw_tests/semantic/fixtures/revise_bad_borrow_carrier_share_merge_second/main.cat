@@ -1,0 +1,21 @@
+// Guard: mutating the second candidate owner of a merged
+// carrier returned from a `share` fn conflicts exactly like
+// the local form (audit i26: only the first-branch source
+// was guarded cross-module; this passed check, build, run).
+import src.lib.{ either }
+
+fn read_maybe(m: Maybe[Span[Int32]]) -> Int32 {
+    pick m {
+        Some(s) { return s[0] }
+        None { return 9 }
+    }
+}
+
+fn main() -> Int32 {
+    var a = vec[1, 2, 3]
+    var b = vec[7, 8, 9]
+    val m = either(ref a, ref b, true)
+    b.push(10)
+    println(read_maybe(m))
+    return 0
+}
