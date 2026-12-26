@@ -397,7 +397,16 @@ std::vector<MirOperandEvent> mirInstEvents(
                 fnCarrierType(store->value.type));
             out.events.back().path = store->field;
         }
-        out.value(store->object, Context::Read);
+        // The object operand is the authorizing place itself
+        // (a place-address temp from `index_addr view[1]` for
+        // `view[1].s = ...`, a `ref mut` binding, an aggregate
+        // temp under construction): reading it is not a second
+        // borrow of its root beside the Mutate event below.
+        // Classifying the temp's BorrowMut use kind here made
+        // the borrow gate report the store as borrowing and
+        // changing the same owner in one instruction.
+        out.value(store->object, Context::Read, MirPlaceKind::Unknown,
+                  {}, {}, MirEventKind::Read);
         // The store itself mutates the object place; when the object
         // is a borrow binding this is mutation through that borrow.
         out.simple(MirEventKind::Mutate, store->object.bindingKey,
@@ -419,7 +428,9 @@ std::vector<MirOperandEvent> mirInstEvents(
         out.value(store->value, Context::Consume, MirPlaceKind::Unknown,
                   {}, {},
                   plainCopyOutKind(store->value, store->plainCopyOut));
-        out.value(store->object, Context::Read);
+        // Same authorizing-place read as the field store above.
+        out.value(store->object, Context::Read, MirPlaceKind::Unknown,
+                  {}, {}, MirEventKind::Read);
         out.simple(MirEventKind::Mutate, store->object.bindingKey,
                    store->object.text, store->object.placeKind);
         out.events.back().path = "*";

@@ -179,11 +179,16 @@ ditangani permukaan Cat sendiri: overflow aritmetika panic semua
 mode, shift berlebih panic, bagi nol panic, bounds panic, dan
 tidak ada deref null di permukaan aman; yang tersisa untuk ASan
 adalah bug backend/runtime sendiri, dan itu yang kini benar-benar
-terinstrumentasi. Residual: suite relink lain (native shell,
-composition, division, float, fixed-alloca, owned-shape) masih
-merelink IR terpisah tanpa atribut — nilai ASan mereka hanya
-interceptor/LSan; migrasi mereka ke helper gabungan adalah
-pekerjaan mekanis lanjutan, belum dikerjakan di slice ini.
+terinstrumentasi. Residual suite relink terpisah itu ditutup
+26 Des 2026 (integrasi29): native shell, composition, float,
+fixed-alloca, dan owned-shape kini memakai helper whole-program
+gabungan yang sama di `-O0` (set flag per situs dipertahankan),
+dan division memakai bentuk library helper
+(`--sanitizer-library`: modul gabungan ditandai sama, ekspor
+`share` dipertahankan tanpa internalize/globaldce karena harness
+C memanggilnya). Relink terpisah yang tersisa adalah verifikasi
+optimizer O0/O2 dan oracle cleanup non-sanitizer, yang memang
+tidak mengklaim instrumentasi.
 
 ## Terukur 25 Des 2026: O3 tidak menang, Polly tidak lolos ambang
 
@@ -381,5 +386,6 @@ libc yang ter-link sebelum program jalan.
 - **Sanitizer/coverage sebagai permukaan produk**: hari ini test-only
   (modul gabungan whole-program ditandai `sanitize_address`, relink
   clang SDK; lihat catatan sanitizer di atas, termasuk segel UBSan
-  level-IR dan residual suite relink terpisah). Menjadikannya flag
+  level-IR; seluruh suite relink sanitizer sudah modul gabungan
+  sejak 26 Des 2026). Menjadikannya flag
   CLI/config adalah keputusan permukaan Setya.

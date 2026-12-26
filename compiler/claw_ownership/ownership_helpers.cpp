@@ -159,16 +159,14 @@ bool isIndexedPathSegment(std::string_view segment) {
 }
 
 std::string formatBorrowTarget(const BorrowToken& token) {
-    std::string text = token.rootName;
     // A static Pool root keys on its module-qualified
-    // identity (`src.lib::pool`); the diagnostic names the
-    // static itself, as the direct `take()` message did.
-    if (token.rootBindingIdentity.rfind("static:", 0) == 0) {
-        const size_t scope = text.rfind("::");
-        if (scope != std::string::npos) {
-            text = text.substr(scope + 2);
-        }
-    }
+    // identity (`src.lib::pool`), and the diagnostic keeps
+    // that origin: an imported claim's static is not a name
+    // in the caller's module, and two modules may each own
+    // a `pool`. A claim whose module is unknown keys on the
+    // bare name and is shown as exactly that, never with a
+    // guessed module.
+    std::string text = token.rootName;
     for (const auto& segment : token.accessPath) {
         if (isIndexedPathSegment(segment)) {
             text += "[]";

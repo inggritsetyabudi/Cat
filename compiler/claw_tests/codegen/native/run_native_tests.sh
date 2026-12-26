@@ -38,12 +38,19 @@ rm -f "$ARTIFACT_DIR"/*.ll
 CWD_TEST_DIR="$(/usr/bin/mktemp -d "${TMPDIR:-/tmp}/claw-native-cwd.XXXXXX")"
 trap 'rm -rf -- "$CWD_TEST_DIR"' EXIT
 
-# Sanitizer relinks link program IR from `claw llvm` against
+# Non-sanitizer relinks link program IR from `claw llvm` against
 # runtime-ir.ll (the IR runtime text), never the retired C runtime.
-# Generate it with the claw-runtime-ir helper beside claw;
-# CLAW_RUNTIME_IR overrides with a pre-generated .ll file or a helper
-# path. A missing helper is a hard failure: relink coverage must not
-# silently drop.
+# Sanitizer relinks must not do that: a bare -fsanitize over the
+# separate program/runtime IR instruments no memory access (no
+# function carries sanitize_address; measured 25 Dec 2026). They go
+# through sanitizer_relink below: the claw-runtime-ir helper merges
+# program+runtime into one marked whole-program module
+# (--whole-program-sanitizer) and clang relinks that one module at
+# -O0 with the site's own -fsanitize set. CLAW_RUNTIME_IR overrides
+# the runtime text with a pre-generated .ll file or a helper path;
+# the sanitizer helper itself is the non-.ll override or the helper
+# beside claw. A missing helper is a hard failure: relink coverage
+# must not silently drop or silently go uninstrumented.
 if [[ -n "${CLAW_RUNTIME_IR:-}" && "$CLAW_RUNTIME_IR" == *.ll ]]; then
   RUNTIME_IR="$CLAW_RUNTIME_IR"
   [[ -f "$RUNTIME_IR" ]] || { echo "CLAW_RUNTIME_IR is not a file: $RUNTIME_IR" >&2; exit 1; }
@@ -58,6 +65,32 @@ else
   "$runtime_ir_helper" "$RUNTIME_IR" || { echo "claw-runtime-ir failed to write $RUNTIME_IR" >&2; exit 1; }
   [[ -s "$RUNTIME_IR" ]] || { echo "claw-runtime-ir wrote an empty $RUNTIME_IR" >&2; exit 1; }
 fi
+
+if [[ -n "${CLAW_RUNTIME_IR:-}" && "$CLAW_RUNTIME_IR" != *.ll ]]; then
+  RUNTIME_IR_HELPER="$CLAW_RUNTIME_IR"
+elif [[ -x "$CLAW_EXE_DIR/claw-runtime-ir" ]]; then
+  RUNTIME_IR_HELPER="$CLAW_EXE_DIR/claw-runtime-ir"
+elif [[ -x "$CLAW_EXE_DIR/claw-runtime-ir.exe" ]]; then
+  RUNTIME_IR_HELPER="$CLAW_EXE_DIR/claw-runtime-ir.exe"
+else
+  RUNTIME_IR_HELPER=""
+fi
+# sanitizer_relink <program.ll> <output> [clang flags...]
+# Combined whole-program module at -O0; see header comment. The
+# site's -fsanitize set is preserved verbatim by the caller.
+sanitizer_relink() {
+  local program_ll="$1" output="$2"; shift 2
+  if [[ -z "$RUNTIME_IR_HELPER" || ! -x "$RUNTIME_IR_HELPER" ]]; then
+    echo "claw-runtime-ir helper required for combined sanitizer relink (CLAW_RUNTIME_IR=.ll alone cannot merge/mark the module): set CLAW_RUNTIME_IR to the helper path" >&2
+    return 1
+  fi
+  local combined="$CWD_TEST_DIR/combined-$(basename -- "$output").ll"
+  if ! "$RUNTIME_IR_HELPER" --whole-program-sanitizer "$program_ll" "$combined"; then
+    echo "claw-runtime-ir --whole-program-sanitizer failed for $program_ll" >&2
+    return 1
+  fi
+  "$SANITIZER_CLANG" -Wno-override-module "$@" -fno-omit-frame-pointer -O0 -g "$combined" -o "$output"
+}
 
 # Relink clang must parse LLVM 23 IR, so candidates are probed with
 # current-dialect IR (nuw GEP), not a C hello-world: an older clang
@@ -354,8 +387,7 @@ fi
 pick_nested_sanitized="$CWD_TEST_DIR/revise_pick_nested_patterns_sanitized"
 if printf 'int main(void) { return 0; }\n' | "$SANITIZER_CLANG" -fsanitize=address,undefined,leak -x c - -o "$CWD_TEST_DIR/pick_nested_sanitizer_probe" >/dev/null 2>&1; then
   echo "[asan/ubsan/lsan/pass] nested pick owned payload cleanup"
-  "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O1 -g \
-    "${pick_nested_output%.exe}.ll" "$RUNTIME_IR" -o "$pick_nested_sanitized"
+  sanitizer_relink "${pick_nested_output%.exe}.ll" "$pick_nested_sanitized" -fsanitize=address,undefined,leak
   ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
   UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
   LSAN_OPTIONS=exitcode=23 \
@@ -1264,8 +1296,7 @@ fi
 arena_heap_sanitized="$CWD_TEST_DIR/revise_arena_heap_sanitized"
 if printf 'int main(void) { return 0; }\n' | "$SANITIZER_CLANG" -fsanitize=address,undefined,leak -x c - -o "$CWD_TEST_DIR/arena_heap_sanitizer_probe" >/dev/null 2>&1; then
   echo "[asan/ubsan/lsan/pass] arena heap ownership cleanup"
-  "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O1 -g \
-    "${arena_heap_output%.exe}.ll" "$RUNTIME_IR" -o "$arena_heap_sanitized"
+  sanitizer_relink "${arena_heap_output%.exe}.ll" "$arena_heap_sanitized" -fsanitize=address,undefined,leak
   ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
   UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
   LSAN_OPTIONS=exitcode=23 \
@@ -1313,8 +1344,7 @@ for arena_case in error_cases recursive_drop id_collections; do
   arena_case_sanitized="$CWD_TEST_DIR/revise_arena_final_${arena_case}_sanitized"
   if printf 'int main(void) { return 0; }\n' | "$SANITIZER_CLANG" -fsanitize=address,undefined,leak -x c - -o "$CWD_TEST_DIR/arena_final_sanitizer_probe" >/dev/null 2>&1; then
     echo "[asan/ubsan/lsan/pass] arena_final ${arena_case} ownership cleanup"
-    "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O1 -g \
-      "${arena_case_output%.exe}.ll" "$RUNTIME_IR" -o "$arena_case_sanitized"
+    sanitizer_relink "${arena_case_output%.exe}.ll" "$arena_case_sanitized" -fsanitize=address,undefined,leak
     ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
     UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
     LSAN_OPTIONS=exitcode=23 \
@@ -1465,8 +1495,7 @@ fi
 if printf 'int main(void) { return 0; }\n' | "$SANITIZER_CLANG" -fsanitize=address,undefined,leak -x c - -o "$CWD_TEST_DIR/vec_literal_sanitizer_probe" >/dev/null 2>&1; then
   echo "[asan/ubsan/lsan/pass] vec literal allocation, move and drop behavior"
   vec_literal_sanitized="$CWD_TEST_DIR/revise_vec_literal_sanitized"
-  "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O1 -g \
-    "$vec_literal_ll" "$RUNTIME_IR" -o "$vec_literal_sanitized"
+  sanitizer_relink "$vec_literal_ll" "$vec_literal_sanitized" -fsanitize=address,undefined,leak
   ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
   UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
   LSAN_OPTIONS=exitcode=23 \
@@ -1589,8 +1618,7 @@ fi
 if printf 'int main(void) { return 0; }\n' | "$SANITIZER_CLANG" -fsanitize=address,undefined,leak -x c - -o "$CWD_TEST_DIR/vec_push_pop_sanitizer_probe" >/dev/null 2>&1; then
   echo "[asan/ubsan/lsan/pass] vec growth reallocation, pop and drop behavior"
   vec_push_pop_sanitized="$CWD_TEST_DIR/revise_vec_push_pop_sanitized"
-  "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O1 -g \
-    "$vec_push_pop_ll" "$RUNTIME_IR" -o "$vec_push_pop_sanitized"
+  sanitizer_relink "$vec_push_pop_ll" "$vec_push_pop_sanitized" -fsanitize=address,undefined,leak
   ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
   UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
   LSAN_OPTIONS=exitcode=23 \
@@ -1623,8 +1651,7 @@ fi
 if printf 'int main(void) { return 0; }\n' | "$SANITIZER_CLANG" -fsanitize=address,undefined,leak -x c - -o "$CWD_TEST_DIR/bitwise_is_sanitizer_probe" >/dev/null 2>&1; then
   echo "[asan/ubsan/lsan/pass] bitwise/is/annotation native fixture"
   bitwise_is_sanitized="$CWD_TEST_DIR/revise_bitwise_is_annotation_sanitized"
-  "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O1 -g \
-    "$bitwise_is_ll" "$RUNTIME_IR" -o "$bitwise_is_sanitized"
+  sanitizer_relink "$bitwise_is_ll" "$bitwise_is_sanitized" -fsanitize=address,undefined,leak
   ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
   UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
   LSAN_OPTIONS=exitcode=23 \
@@ -1785,8 +1812,7 @@ fi
 inline_value_composition_sanitized="$CWD_TEST_DIR/revise_inline_value_composition_sanitized"
 if printf 'int main(void) { return 0; }\n' | "$SANITIZER_CLANG" -fsanitize=address,undefined,leak -x c - -o "$CWD_TEST_DIR/inline_value_composition_sanitizer_probe" >/dev/null 2>&1; then
   echo "[asan/ubsan/lsan/pass] inline value composition native output and ownership cleanup"
-  "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O1 -g \
-    "${inline_value_composition_output%.exe}.ll" "$RUNTIME_IR" -o "$inline_value_composition_sanitized"
+  sanitizer_relink "${inline_value_composition_output%.exe}.ll" "$inline_value_composition_sanitized" -fsanitize=address,undefined,leak
   ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
   UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
   LSAN_OPTIONS=exitcode=23 \
@@ -1807,7 +1833,7 @@ fi
 if_pick_values_asan="$CWD_TEST_DIR/revise_if_pick_values_asan"
 if printf 'int main(void) { return 0; }\n' | "$SANITIZER_CLANG" -fsanitize=address -x c - -o "$CWD_TEST_DIR/asan_probe" >/dev/null 2>&1; then
   echo "[asan/pass] if/pick branch ownership cleanup"
-  "$SANITIZER_CLANG" -fsanitize=address -O1 -g "${if_pick_values_output%.exe}.ll" "$RUNTIME_IR" -o "$if_pick_values_asan"
+  sanitizer_relink "${if_pick_values_output%.exe}.ll" "$if_pick_values_asan" -fsanitize=address
   ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 "$if_pick_values_asan" >/dev/null
 else
   echo "[asan/skip] clang AddressSanitizer is unavailable"
@@ -1830,7 +1856,7 @@ fi
 string_temporary_asan="$CWD_TEST_DIR/revise_string_temporary_cleanup_asan"
 if [[ -x "$CWD_TEST_DIR/asan_probe" ]]; then
   echo "[asan/pass] temporary String receiver/argument cleanup and named-owner borrowing"
-  "$SANITIZER_CLANG" -fsanitize=address,undefined -O1 -g "${string_temporary_output%.exe}.ll" "$RUNTIME_IR" -o "$string_temporary_asan"
+  sanitizer_relink "${string_temporary_output%.exe}.ll" "$string_temporary_asan" -fsanitize=address,undefined
   ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
     "$string_temporary_asan" > "$CWD_TEST_DIR/revise_string_temporary_cleanup_asan.out"
   string_temporary_asan_stdout="$(tr -d '\r' < "$CWD_TEST_DIR/revise_string_temporary_cleanup_asan.out")"
@@ -1845,7 +1871,7 @@ fi
 discarded_anchor_asan="$CWD_TEST_DIR/revise_discarded_anchor_temporary_asan"
 if [[ -x "$CWD_TEST_DIR/asan_probe" ]]; then
   echo "[asan/pass] discarded Anchor temporary is freed and side effects execute once"
-  "$SANITIZER_CLANG" -fsanitize=address -O1 -g "${discarded_anchor_output%.exe}.ll" "$RUNTIME_IR" -o "$discarded_anchor_asan"
+  sanitizer_relink "${discarded_anchor_output%.exe}.ll" "$discarded_anchor_asan" -fsanitize=address
   ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 "$discarded_anchor_asan" > "$CWD_TEST_DIR/revise_discarded_anchor_temporary_asan.out"
   discarded_anchor_asan_stdout="$(tr -d '\r' < "$CWD_TEST_DIR/revise_discarded_anchor_temporary_asan.out")"
   if [[ "$discarded_anchor_asan_stdout" != "$expected_discarded_anchor_stdout" ]]; then
@@ -1859,7 +1885,7 @@ fi
 discarded_binary_anchor_asan="$CWD_TEST_DIR/revise_discarded_binary_anchor_temporary_asan"
 if [[ -x "$CWD_TEST_DIR/asan_probe" ]]; then
   echo "[asan/pass] overloaded Add Anchor result and If/Pick call results are freed once"
-  "$SANITIZER_CLANG" -fsanitize=address -O1 -g "${discarded_binary_anchor_output%.exe}.ll" "$RUNTIME_IR" -o "$discarded_binary_anchor_asan"
+  sanitizer_relink "${discarded_binary_anchor_output%.exe}.ll" "$discarded_binary_anchor_asan" -fsanitize=address
   ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 "$discarded_binary_anchor_asan" > "$CWD_TEST_DIR/revise_discarded_binary_anchor_temporary_asan.out"
   discarded_binary_anchor_asan_stdout="$(tr -d '\r' < "$CWD_TEST_DIR/revise_discarded_binary_anchor_temporary_asan.out")"
   if [[ "$discarded_binary_anchor_asan_stdout" != "$expected_discarded_binary_anchor_stdout" ]]; then
@@ -1873,7 +1899,7 @@ fi
 tuple_owned_asan="$CWD_TEST_DIR/revise_tuple_owned_destructuring_asan"
 if [[ -x "$CWD_TEST_DIR/asan_probe" ]]; then
   echo "[asan/pass] owned tuple wildcard drops, field transfer, nested cleanup, and scope cleanup"
-  "$SANITIZER_CLANG" -fsanitize=address -O1 -g "${tuple_owned_output%.exe}.ll" "$RUNTIME_IR" -o "$tuple_owned_asan"
+  sanitizer_relink "${tuple_owned_output%.exe}.ll" "$tuple_owned_asan" -fsanitize=address
   ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 "$tuple_owned_asan" > "$CWD_TEST_DIR/revise_tuple_owned_destructuring_asan.out"
   tuple_owned_asan_stdout="$(tr -d '\r' < "$CWD_TEST_DIR/revise_tuple_owned_destructuring_asan.out")"
   if [[ "$tuple_owned_asan_stdout" != "$expected_tuple_owned_stdout" ]]; then
@@ -1887,7 +1913,7 @@ fi
 tuple_nested_destructuring_asan="$CWD_TEST_DIR/revise_tuple_nested_destructuring_asan"
 if [[ -x "$CWD_TEST_DIR/asan_probe" ]]; then
   echo "[sanitizer/pass] nested plain tuple pattern projections under ASan and UBSan"
-  "$SANITIZER_CLANG" -fsanitize=address,undefined -O1 -g "${tuple_nested_destructuring_output%.exe}.ll" "$RUNTIME_IR" -o "$tuple_nested_destructuring_asan"
+  sanitizer_relink "${tuple_nested_destructuring_output%.exe}.ll" "$tuple_nested_destructuring_asan" -fsanitize=address,undefined
   ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1 \
     "$tuple_nested_destructuring_asan" > "$CWD_TEST_DIR/revise_tuple_nested_destructuring_sanitizer.out"
   tuple_nested_destructuring_sanitizer_stdout="$(tr -d '\r' < "$CWD_TEST_DIR/revise_tuple_nested_destructuring_sanitizer.out")"
@@ -1928,7 +1954,7 @@ fi
 try_owned_result_asan="$CWD_TEST_DIR/revise_try_owned_result_asan"
 if [[ -x "$CWD_TEST_DIR/asan_probe" ]]; then
   echo "[asan/pass] owned Result try success/failure ownership and leak checks"
-  "$SANITIZER_CLANG" -fsanitize=address -O1 -g "${try_owned_result_output%.exe}.ll" "$RUNTIME_IR" -o "$try_owned_result_asan"
+  sanitizer_relink "${try_owned_result_output%.exe}.ll" "$try_owned_result_asan" -fsanitize=address
   ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 "$try_owned_result_asan" > "$CWD_TEST_DIR/revise_try_owned_result_asan.out"
   try_owned_result_asan_stdout="$(tr -d '\r' < "$CWD_TEST_DIR/revise_try_owned_result_asan.out")"
   if [[ "$try_owned_result_asan_stdout" != "$expected_try_owned_result_stdout" ]]; then
@@ -1942,10 +1968,7 @@ fi
 pick_anchor_payload_sanitized="$CWD_TEST_DIR/revise_pick_anchor_payload_shadowing_sanitized"
 if printf 'int main(void) { return 0; }\n' | "$SANITIZER_CLANG" -fsanitize=address,undefined,leak -x c - -o "$CWD_TEST_DIR/asan_ubsan_lsan_probe" >/dev/null 2>&1; then
   echo "[asan/ubsan/lsan/pass] shadowed Anchor pick payload is read and freed exactly once"
-  "$SANITIZER_CLANG" -fsanitize=address,undefined,leak -O1 -g \
-    "${pick_anchor_payload_shadowing_output%.exe}.ll" \
-    "$RUNTIME_IR" \
-    -o "$pick_anchor_payload_sanitized"
+  sanitizer_relink "${pick_anchor_payload_shadowing_output%.exe}.ll" "$pick_anchor_payload_sanitized" -fsanitize=address,undefined,leak
   ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
   UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
   LSAN_OPTIONS=exitcode=23 \
@@ -1962,10 +1985,7 @@ fi
 wide_range_sanitized="$CWD_TEST_DIR/revise_wide_integer_ranges_sanitized"
 if [[ -x "$CWD_TEST_DIR/asan_ubsan_lsan_probe" ]]; then
   echo "[asan/ubsan/lsan/pass] stored wide integer Range layouts, membership, and scans"
-  "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O1 -g \
-    "$wide_range_ll" \
-    "$RUNTIME_IR" \
-    -o "$wide_range_sanitized"
+  sanitizer_relink "$wide_range_ll" "$wide_range_sanitized" -fsanitize=address,undefined,leak
   ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
   UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
   LSAN_OPTIONS=exitcode=23 \
@@ -1978,10 +1998,7 @@ if [[ -x "$CWD_TEST_DIR/asan_ubsan_lsan_probe" ]]; then
   fi
   int128_range_sanitized="$CWD_TEST_DIR/revise_int128_uint128_ranges_sanitized"
   echo "[asan/ubsan/lsan/pass] Int128/UInt128 Range boundary membership, inclusive termination, and scans"
-  "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O1 -g \
-    "$int128_range_ll" \
-    "$RUNTIME_IR" \
-    -o "$int128_range_sanitized"
+  sanitizer_relink "$int128_range_ll" "$int128_range_sanitized" -fsanitize=address,undefined,leak
   ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
   UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
   LSAN_OPTIONS=exitcode=23 \
@@ -1994,10 +2011,7 @@ if [[ -x "$CWD_TEST_DIR/asan_ubsan_lsan_probe" ]]; then
   fi
   nested_range_tuple_sanitized="$CWD_TEST_DIR/revise_wide_range_tuple_layout_sanitized"
   echo "[asan/ubsan/lsan/pass] nested Range tuple layout, padding, and field access"
-  "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O1 -g \
-    "$wide_range_tuple_ll" \
-    "$RUNTIME_IR" \
-    -o "$nested_range_tuple_sanitized"
+  sanitizer_relink "$wide_range_tuple_ll" "$nested_range_tuple_sanitized" -fsanitize=address,undefined,leak
   ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
   UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
   LSAN_OPTIONS=exitcode=23 \
@@ -2036,10 +2050,7 @@ fi
 char_sanitized="$CWD_TEST_DIR/revise_char_literals_sanitized"
 if printf 'int main(void) { return 0; }\n' | "$SANITIZER_CLANG" -fsanitize=address,undefined,leak -x c - -o "$CWD_TEST_DIR/char_sanitizer_probe" >/dev/null 2>&1; then
   echo "[asan/ubsan/lsan/pass] native Unicode Char scalar comparisons and static global"
-  "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -O1 -g \
-    "$char_ll" \
-    "$RUNTIME_IR" \
-    -o "$char_sanitized"
+  sanitizer_relink "$char_ll" "$char_sanitized" -fsanitize=address,undefined,leak
   ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
   UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
   LSAN_OPTIONS=exitcode=23 \
@@ -2131,8 +2142,7 @@ run_expect_str_range_defect "revise_str_range_inclusive_overflow_defect.cat"
 if [[ -x "$CWD_TEST_DIR/asan_probe" ]]; then
   str_range_views_sanitized="$CWD_TEST_DIR/revise_str_range_views_sanitized"
   echo "[sanitizer/pass] Str range-view valid/invalid-safe cases under ASan and UBSan"
-  "$SANITIZER_CLANG" -fsanitize=address,undefined -fno-omit-frame-pointer -O1 -g \
-    "$str_range_views_ll" "$RUNTIME_IR" -o "$str_range_views_sanitized"
+  sanitizer_relink "$str_range_views_ll" "$str_range_views_sanitized" -fsanitize=address,undefined
   ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 \
     "$str_range_views_sanitized" > "$CWD_TEST_DIR/revise_str_range_views_sanitized.out"
   sanitized_str_range_views_stdout="$(tr -d '\r' < "$CWD_TEST_DIR/revise_str_range_views_sanitized.out")"
@@ -2173,8 +2183,7 @@ fi
 fixed_array_sanitized="$CWD_TEST_DIR/revise_fixed_array_sanitized"
 if printf 'int main(void) { return 0; }\n' | "$SANITIZER_CLANG" -fsanitize=address,undefined,leak -x c - -o "$CWD_TEST_DIR/fixed_array_sanitizer_probe" >/dev/null 2>&1; then
   echo "[asan/ubsan/lsan/pass] fixed-array literal, indexing, and scan native behavior"
-  "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O1 -g \
-    "$fixed_array_ll" "$RUNTIME_IR" -o "$fixed_array_sanitized"
+  sanitizer_relink "$fixed_array_ll" "$fixed_array_sanitized" -fsanitize=address,undefined,leak
   ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
   UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
   LSAN_OPTIONS=exitcode=23 \
@@ -2228,8 +2237,7 @@ fi
 uint8_fixed_array_sanitized="$CWD_TEST_DIR/revise_fixed_array_uint8_sanitized"
 if printf 'int main(void) { return 0; }\n' | "$SANITIZER_CLANG" -fsanitize=address,undefined,leak -x c - -o "$CWD_TEST_DIR/uint8_fixed_array_sanitizer_probe" >/dev/null 2>&1; then
   echo "[asan/ubsan/lsan/pass] UInt8 fixed-array literal, indexing, ABI, and scan native behavior"
-  "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O1 -g \
-    "$uint8_fixed_array_ll" "$RUNTIME_IR" -o "$uint8_fixed_array_sanitized"
+  sanitizer_relink "$uint8_fixed_array_ll" "$uint8_fixed_array_sanitized" -fsanitize=address,undefined,leak
   ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
   UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
   LSAN_OPTIONS=exitcode=23 \
@@ -2280,8 +2288,7 @@ fi
 string_owner_sanitized="$CWD_TEST_DIR/revise_string_owner_sanitized"
 if printf 'int main(void) { return 0; }\n' | "$SANITIZER_CLANG" -fsanitize=address,undefined,leak -x c - -o "$CWD_TEST_DIR/string_owner_sanitizer_probe" >/dev/null 2>&1; then
   echo "[asan/ubsan/lsan/pass] String clone, move, parameter, explicit/implicit return, and drop"
-  "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O1 -g \
-    "$string_owner_ll" "$RUNTIME_IR" -o "$string_owner_sanitized"
+  sanitizer_relink "$string_owner_ll" "$string_owner_sanitized" -fsanitize=address,undefined,leak
   ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
   UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
   LSAN_OPTIONS=exitcode=23 \
@@ -2324,8 +2331,7 @@ fi
 branch_escape_sanitized="$CWD_TEST_DIR/revise_str_branch_escape_safe_sanitized"
 if printf 'int main(void) { return 0; }\n' | "$SANITIZER_CLANG" -fsanitize=address,undefined,leak -x c - -o "$CWD_TEST_DIR/branch_escape_sanitizer_probe" >/dev/null 2>&1; then
   echo "[asan/ubsan/lsan/pass] safe Str branch ownership regression"
-  "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O1 -g \
-    "$branch_escape_ll" "$RUNTIME_IR" -o "$branch_escape_sanitized"
+  sanitizer_relink "$branch_escape_ll" "$branch_escape_sanitized" -fsanitize=address,undefined,leak
   ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
   UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
   LSAN_OPTIONS=exitcode=23 \
@@ -2441,8 +2447,7 @@ if printf 'int main(void) { return 0; }\n' | "$SANITIZER_CLANG" -fsanitize=addre
         exit 1
       fi
     fi
-    "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O1 -g \
-      "$drop_ll" "$RUNTIME_IR" -o "$drop_output.san"
+    sanitizer_relink "$drop_ll" "$drop_output.san" -fsanitize=address,undefined,leak
     ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
     UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
     LSAN_OPTIONS=exitcode=23 "$drop_output.san" > "$drop_output.san.out"
@@ -2486,8 +2491,7 @@ fi
 fixed_array_assignment_sanitized="$CWD_TEST_DIR/revise_fixed_array_index_assignment_sanitized"
 if printf 'int main(void) { return 0; }\n' | "$SANITIZER_CLANG" -fsanitize=address,undefined,leak -x c - -o "$CWD_TEST_DIR/fixed_array_index_assignment_sanitizer_probe" >/dev/null 2>&1; then
   echo "[asan/ubsan/lsan/pass] fixed Array Int32/UInt8 mutation, readback, and evaluation order"
-  "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O1 -g \
-    "$fixed_array_assignment_ll" "$RUNTIME_IR" -o "$fixed_array_assignment_sanitized"
+  sanitizer_relink "$fixed_array_assignment_ll" "$fixed_array_assignment_sanitized" -fsanitize=address,undefined,leak
   ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 \
   UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
   LSAN_OPTIONS=exitcode=23 \

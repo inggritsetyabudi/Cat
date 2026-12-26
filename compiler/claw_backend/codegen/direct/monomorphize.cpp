@@ -910,15 +910,14 @@ struct Monomorphizer {
                     std::string("the ") + role + " type '" + type +
                         "' instantiated as '" + substituted +
                         (fn_type
-                             ? "' (an owned/aggregate/borrowed closure "
-                               "signature is staged; only scalar/Str "
-                               "parameters and a scalar/Str/Unit "
-                               "return lower natively)"
+                             ? "' (a closure signature type does not "
+                               "resolve natively in this slice; "
+                               "Float128 and raw handles are staged)"
                              : "' (it does not resolve natively in "
                                "this slice)"),
                     fn_type
-                        ? "instantiate it at a scalar/Str type, or use "
-                          "a named `fn` today."
+                        ? "instantiate it at a natively resolved "
+                          "type, or use a named `fn` today."
                         : "write the concrete function by hand today.");
             }
         };

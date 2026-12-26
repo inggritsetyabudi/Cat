@@ -1,0 +1,14 @@
+// Dangerous pair (integrasi29): must stay rejected by name.
+fn main() -> Int32 {
+    var a = vec[1]
+    val s = a.span()
+    val maybe: Maybe[fn() -> Int32] = Some(move || s[0])
+    var outer: fn() -> Int32 = || 0
+    pick maybe {
+        Some(f) { outer = f }
+        None { }
+    }
+    a.push(2)
+    println(outer())
+    return 0
+}

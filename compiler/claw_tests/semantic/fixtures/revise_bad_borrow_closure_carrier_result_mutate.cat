@@ -1,0 +1,9 @@
+// Dangerous pair (integrasi29): must stay rejected by name.
+fn main() -> Int32 {
+    var text = "alpha".to_string()
+    val t = text.as_str()
+    val u = (|| t)()
+    text = "beta-longer".to_string()
+    println(u)
+    return 0
+}

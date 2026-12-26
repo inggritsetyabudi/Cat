@@ -136,14 +136,6 @@ size_t findUnquotedChar(std::string_view text, char needle) {
     return std::string_view::npos;
 }
 
-bool isQuotedString(std::string_view value) {
-    return value.size() >= 2 && value.front() == '"' && value.back() == '"';
-}
-
-std::string unquoteString(std::string_view value) {
-    return std::string(value.substr(1, value.size() - 2));
-}
-
 void appendUtf8(std::string* out, char32_t value) {
     if (value < 0x80) {
         *out += static_cast<char>(value);
@@ -614,162 +606,6 @@ ProjectConfig parseTomlConfig(
     return config;
 }
 
-ProjectConfig parseYamlConfig(
-    const std::filesystem::path& path,
-    const std::string& source,
-    std::vector<Diagnostic>* diagnostics) {
-    ProjectConfig config;
-    config.path = path;
-
-    ConfigSection currentSection = ConfigSection::None;
-    bool sawProjectSection = false;
-    bool sawDependenciesSection = false;
-    std::unordered_set<std::string> seenProjectKeys;
-    std::unordered_set<std::string> seenDependencies;
-
-    std::istringstream lines(source);
-    std::string rawLine;
-    size_t lineNumber = 0;
-    while (std::getline(lines, rawLine)) {
-        ++lineNumber;
-        const std::string line = removeConfigComment(rawLine);
-        if (line.empty()) {
-            continue;
-        }
-
-        size_t indent = 0;
-        while (indent < line.size() && line[indent] == ' ') {
-            ++indent;
-        }
-
-        if (indent == 0) {
-            if (line.back() != ':') {
-                pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), "Expected a top-level YAML section ending with ':'.");
-                currentSection = ConfigSection::None;
-                continue;
-            }
-
-            const std::string sectionName = trim(std::string_view(line).substr(0, line.size() - 1));
-            if (sectionName == "project") {
-                if (sawProjectSection) {
-                    pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), "Duplicate project: section. Hint: merge both project: sections into one.");
-                }
-                sawProjectSection = true;
-                currentSection = ConfigSection::Project;
-            } else if (sectionName == "dependencies") {
-                if (sawDependenciesSection) {
-                    pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), "Duplicate dependencies: section. Hint: merge both dependencies: sections into one.");
-                }
-                sawDependenciesSection = true;
-                currentSection = ConfigSection::Dependencies;
-            } else if (isLinkingKey(sectionName)) {
-                pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), linkingKeysStagedMessage(sectionName + ":"));
-                currentSection = ConfigSection::LinkStaged;
-            } else {
-                pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), "Unsupported YAML section '" + sectionName + "'. Hint: the config has project: and dependencies: sections only.");
-                currentSection = ConfigSection::None;
-            }
-            continue;
-        }
-
-        if (currentSection == ConfigSection::LinkStaged) {
-            continue;
-        }
-        if (currentSection == ConfigSection::None) {
-            pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), "Config entries must be placed inside project: or dependencies:.");
-            continue;
-        }
-        if (indent < 2) {
-            pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), "YAML config entries must be indented under their section.");
-            continue;
-        }
-
-        const std::string entry = trim(std::string_view(line).substr(indent));
-        const size_t colonPos = findUnquotedChar(entry, ':');
-        if (colonPos == std::string::npos) {
-            pushConfigDiagnostic(diagnostics, path, lineNumber, indent + 1, entry.size(), "Expected 'key: value' in YAML config.");
-            continue;
-        }
-
-        const std::string key = trim(std::string_view(entry).substr(0, colonPos));
-        const std::string value = trim(std::string_view(entry).substr(colonPos + 1));
-        const size_t valueColumn = indent + colonPos + 2;
-
-        if (currentSection == ConfigSection::Project) {
-            if (!isIdentifier(key)) {
-                pushConfigDiagnostic(diagnostics, path, lineNumber, indent + 1, std::max<size_t>(1, colonPos), "Invalid project key: '" + key + "'.");
-                continue;
-            }
-            if (key != "name" && key != "version" && key != "edition" && key != "license" && key != "entry") {
-                if (isLinkingKey(key)) {
-                    pushConfigDiagnostic(diagnostics, path, lineNumber, indent + 1, std::max<size_t>(1, colonPos), linkingKeysStagedMessage(key));
-                } else {
-                    pushConfigDiagnostic(diagnostics, path, lineNumber, indent + 1, std::max<size_t>(1, colonPos), "Unknown project config key: '" + key + "'. Hint: project keys are name, version, edition, license, and entry; remove or rename this key.");
-                }
-                continue;
-            }
-            if (!seenProjectKeys.insert(key).second) {
-                pushConfigDiagnostic(diagnostics, path, lineNumber, indent + 1, std::max<size_t>(1, colonPos), "Duplicate project config key: '" + key + "'. Hint: keep one '" + key + "' line and remove the other.");
-                continue;
-            }
-            if (!isQuotedString(value)) {
-                pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), "Project config values must use quoted strings.");
-                continue;
-            }
-
-            const std::string parsedValue = unquoteString(value);
-            if (key == "name") config.name = parsedValue;
-            else if (key == "version") config.version = parsedValue;
-            else if (key == "edition") config.edition = parsedValue;
-            else if (key == "license") config.license = parsedValue;
-            else if (key == "entry") {
-                config.entry = parsedValue;
-                if (parsedValue != "main.cat") pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), "Project entry must be \"main.cat\" in the project root; fn main lives only in root main.cat. Hint: move the entry file to main.cat in the root and set entry = \"main.cat\".");
-            }
-            continue;
-        }
-
-        if (!isIdentifier(key)) {
-            pushConfigDiagnostic(diagnostics, path, lineNumber, indent + 1, std::max<size_t>(1, colonPos), "Dependency names must be valid identifiers so they can be imported as module roots. Hint: rename the dependency to a plain identifier such as my_lib.");
-            continue;
-        }
-        if (!seenDependencies.insert(key).second) {
-            pushConfigDiagnostic(diagnostics, path, lineNumber, indent + 1, std::max<size_t>(1, colonPos), "Duplicate dependency declaration: '" + key + "'. Hint: keep one declaration of '" + key + "' and remove the other.");
-            continue;
-        }
-        if (value.empty()) {
-            config.dependencies[key] = "";
-            continue;
-        }
-        if (isQuotedString(value) || value == "{}") {
-            config.dependencies[key] =
-                value == "{}" ? std::string{} : unquoteString(value);
-            continue;
-        }
-
-        pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), "Dependency values must be a quoted version string or {}.");
-    }
-
-    if (!sawProjectSection) {
-        pushConfigDiagnostic(diagnostics, path, 1, 1, 1, "Workspace config must contain a project: section.");
-    }
-    if (!sawDependenciesSection) {
-        pushConfigDiagnostic(diagnostics, path, 1, 1, 1, "Workspace config must contain a dependencies: section.");
-    }
-    if (config.name.empty()) {
-        pushConfigDiagnostic(diagnostics, path, 1, 1, 1, "Project config must define a non-empty project.name. Hint: write name = \"my_project\" under [project].");
-    }
-    if (config.version.empty()) {
-        pushConfigDiagnostic(diagnostics, path, 1, 1, 1, "Project config must define a non-empty project.version. Hint: write version = \"0.1.0\" under [project].");
-    }
-    if (config.edition.empty()) {
-        pushConfigDiagnostic(diagnostics, path, 1, 1, 1, "Project config must define project.edition. Hint: write edition = \"2025\" under [project].");
-    } else if (!isEditionLiteralValid(config.edition)) {
-        pushConfigDiagnostic(diagnostics, path, 1, 1, 1, "Project edition must be a quoted year like \"2025\". Hint: set edition = \"2025\".");
-    }
-
-    return config;
-}
 
 } // namespace
 
@@ -778,15 +614,11 @@ ProjectConfig ProjectLoader::loadProjectConfig(const std::filesystem::path& path
     const std::string source = readFileText(normalized);
     std::vector<Diagnostic> diagnostics;
 
-    ProjectConfig config;
-    const auto extension = normalized.extension().string();
-    if (extension == ".toml") {
-        config = parseTomlConfig(normalized, source, &diagnostics);
-    } else if (extension == ".yaml" || extension == ".yml") {
-        config = parseYamlConfig(normalized, source, &diagnostics);
-    } else {
-        throwDiagnostic(normalized, "config", "Unsupported workspace config file type.");
-    }
+    // The manifest is claw.toml only; the loader never routes
+    // a claw.yaml/project.toml here (those archive-design
+    // spellings are rejected by name in workspace_load.cpp),
+    // so this parser has exactly one input form.
+    ProjectConfig config = parseTomlConfig(normalized, source, &diagnostics);
 
     std::vector<Diagnostic> errors;
     for (const auto& diagnostic : diagnostics) {

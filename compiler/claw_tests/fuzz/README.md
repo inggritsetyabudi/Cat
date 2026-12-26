@@ -156,14 +156,13 @@ constant-hash lane recorded:
   24–36 alpha/beta id pairs plus the gamma singleton with mass
   alpha removal/reinsertion. The fourth subfamily is the
   owned-payload form `alpha(String)` / `beta(Int32)` / `gamma`:
-  picking a choice through a `ref` is rejected `CAT0201` today
-  even when only copy payloads are bound and the owned payload
-  is wildcarded, so no `Equal` discriminating on the owned
-  payload is writable; this subfamily uses the writable
-  variant-only `Equal` (via `is`) and the derived `Show` scan
-  pins which owned payload a duplicate insert kept/dropped.
-  The `CAT0201` limitation is recorded with a repro in the lane
-  changelog, not hidden by the generator.
+  pick over a borrowed scrutinee now binds an owned-containing
+  payload as a read-only `ref payload` (pick-ref, integrasi28
+  25 Dec 2026), so a discriminating `Equal` over the owned
+  payload is writable; this subfamily keeps the variant-only
+  `Equal` (via `is`) as a generator-coverage choice, and the
+  derived `Show` scan pins which owned payload a duplicate
+  insert kept/dropped.
 - `generic-hash-key-valid` (12) plus `--release` twins (12):
   Set/Map over `Wrap[T]` keys whose generic `Hash`/`Equal` impls
   are unconditional over `T` (no `T: Hash` bound; only the id

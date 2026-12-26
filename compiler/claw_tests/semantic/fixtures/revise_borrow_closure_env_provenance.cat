@@ -2,8 +2,7 @@
 // may point into a move-capture environment is used before the
 // closure slot is rebound; a static result survives
 // rebinding the slot because it roots at static text, not
-// the environment. (The borrow-capture pair is check-only:
-// that closure shape is staged in the native backend.) A foreign scalar
+// the environment. A foreign scalar
 // call under a live borrow binds no owner.
 foreign c {
     fn abs(value: Int32) -> Int32

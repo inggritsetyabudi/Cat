@@ -2568,6 +2568,45 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                         ". Hint: make both operands one integer type, casting with `as` if the widths differ.", "CAT0101");
                 type = makeUnknownType();
             }
+        } else if (!leftType.isUnknown() && !rightType.isUnknown() &&
+                   (leftType.name == "Str" || leftType.name == "String") &&
+                   (rightType.name == "Str" || rightType.name == "String")) {
+            // Text has no arithmetic, and `+` does not join it:
+            // joined text is new storage, so it cannot be a
+            // `Str` view borrowing one of the two sources -- it
+            // is an owned `String`, spelled with an f-string so
+            // the allocation is visible at the join site (the
+            // Str/String surface rule: `as_str()` borrows
+            // without allocating, `to_string()` copies owned).
+            // A view of one source stays a view: return that
+            // operand, or a span of it such as `text[0..2]`.
+            if (binary->op == "+") {
+                reportError(
+                    binary,
+                    "Operator '+' does not join text in Cat: the joined "
+                    "text is new storage, so it cannot be a `Str` view "
+                    "borrowing one of the two sources. Hint: write an "
+                    "f-string interpolating both values, for example "
+                    "`f\"{first}{second}\"`, which allocates an owned "
+                    "`String`, and declare the result (or return type) "
+                    "as `String`; to keep a view, return one operand or "
+                    "a span of it such as `text[0..2]`, and to copy one "
+                    "view into owned text write `view.to_string()`.",
+                    "CAT0101");
+            } else {
+                reportError(
+                    binary,
+                    "Arithmetic operator '" + binary->op +
+                        "' is not supported on text (`" +
+                        leftType.describeDiagnostic() + "` and `" +
+                        rightType.describeDiagnostic() +
+                        "`). Hint: compare text with `==`/`!=`, measure "
+                        "it with `len()`, or join it into an owned "
+                        "`String` with an f-string such as "
+                        "`f\"{first}{second}\"`.",
+                    "CAT0101");
+            }
+            type = makeUnknownType();
         } else if (!leftType.isUnknown() && !rightType.isUnknown()) {
             if (sameType(leftType, rightType) && isNumericTypeName(leftType.name)) {
                 type = leftType;

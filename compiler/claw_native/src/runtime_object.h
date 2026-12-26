@@ -64,4 +64,12 @@ std::string emitRuntimeIrText(std::string_view expectedTargetTriple);
 std::string emitWholeProgramSanitizerIrText(
     const std::filesystem::path& programIrPath);
 
+// Library form of the above for a module without `main` whose
+// `share` exports a C harness calls: merged program+runtime
+// module, `sanitize_address` marked, exports preserved (no
+// internalize/globaldce). Throws on parse/target/verification
+// failure; no fallback. User builds never take this path.
+std::string emitSanitizerLibraryIrText(
+    const std::filesystem::path& programIrPath);
+
 } // namespace claw::native::runtime

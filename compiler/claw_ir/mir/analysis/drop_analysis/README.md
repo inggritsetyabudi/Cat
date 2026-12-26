@@ -8,8 +8,12 @@ reachability, reverse postorder, immediate dominator). Temuan definite
 pipeline di batas MIR -> LIR; temuan "maybe" hanya catatan di
 `claw mir-check`.
 
-Batas jujur: move tidak diinferensi (operand MIR belum membawa penanda
-pass-kind/move), temporary tanpa binding identity tidak terlacak
-(dihitung di statistik laporan), borrow/lifetime utama masih di
-`compiler/claw_ownership/` atas AST/sema. Error ke pemakai tanpa istilah
-lifetime.
+Batas jujur kini: operand MIR membawa penanda kategori tempat/pemakaian
+dan provenance carrier (termasuk temporary anonim ber-root slotnya
+sendiri), move-state dan borrow-conflict dataflow berjalan di gerbang
+yang sama (`analysis/move_analysis/`, `analysis/borrow_check/`), dan
+sumber tanpa stamp provenance yang bisa diikuti dihitung eksplisit di
+laporan `claw mir-check` sebagai residual untracked. Checker utama
+dengan diagnostik tutor tetap di `compiler/claw_ownership/` atas
+AST/sema; MIR adalah gerbang kedua, belum checker utama. Error ke
+pemakai tanpa istilah lifetime.

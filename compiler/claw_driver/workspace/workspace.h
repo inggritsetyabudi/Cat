@@ -49,6 +49,9 @@ struct LoadedProject {
     std::optional<std::filesystem::path> configPath;
     std::optional<ProjectConfig> config;
     TargetSpec target;
+    // True exactly for a claw.toml project (folder, claw.toml,
+    // root main.cat, or a module file inside the project);
+    // false for a standalone single .cat file.
     bool structuredPackage = false;
     size_t entryIndex = 0;
     std::vector<LoadedUnit> units;
@@ -69,9 +72,12 @@ private:
     std::unordered_set<std::string> loadStack;
 
     std::filesystem::path normalizePath(const std::filesystem::path& path) const;
-    std::optional<std::filesystem::path> findWorkspaceRoot(const std::filesystem::path& startDir) const;
-    std::optional<std::filesystem::path> detectWorkspaceConfig(const std::filesystem::path& rootDir) const;
-    bool isSupportedConfigFile(const std::filesystem::path& path) const;
+    // A project is exactly a folder containing claw.toml (see
+    // workspace_paths.cpp); findProjectRoot returns the nearest
+    // such ancestor, so a nested project is its own root.
+    bool hasProjectManifest(const std::filesystem::path& dir) const;
+    std::optional<std::filesystem::path> findProjectRoot(const std::filesystem::path& startDir) const;
+    [[noreturn]] void throwFolderWithoutManifest(const std::filesystem::path& dir) const;
     std::string readFileText(const std::filesystem::path& path) const;
     ProjectConfig loadProjectConfig(const std::filesystem::path& path) const;
     std::unique_ptr<ModuleDecl> parseSourceFile(const std::filesystem::path& path, const std::string& source) const;
@@ -88,7 +94,7 @@ private:
     bool isExternalRoot(const std::vector<std::string>& segments) const;
     bool isWorkspaceEntrySource(const std::filesystem::path& path) const;
     bool refersToWorkspaceEntryModule(const std::vector<std::string>& segments) const;
-    void throwDiagnostic(
+    [[noreturn]] void throwDiagnostic(
         const std::filesystem::path& path,
         const std::string& stage,
         const std::string& message,

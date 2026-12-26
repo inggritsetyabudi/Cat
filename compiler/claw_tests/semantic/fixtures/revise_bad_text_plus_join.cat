@@ -1,0 +1,13 @@
+// `+` does not join text: joined text is new storage, so
+// it cannot be a `Str` view borrowing one of two sources.
+// The one root diagnostic tutors the f-string owned
+// `String` form (and the one-source view forms); there is
+// no second provenance cascade.
+fn join(a: Str, b: Str) -> Str {
+    return a + b
+}
+
+fn main() -> Int32 {
+    println(join("ab", "cd"))
+    return 0
+}

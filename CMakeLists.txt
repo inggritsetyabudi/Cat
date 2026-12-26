@@ -95,6 +95,12 @@ if(BUILD_TESTING)
         compiler/claw_tests/ir/mir_borrow_analysis_tests.cpp)
     target_link_libraries(claw-mir-analysis-tests PRIVATE claw_frontend)
     add_test(NAME mir-analysis COMMAND claw-mir-analysis-tests)
+    # Symlink-swap (TOCTOU) probes for the fd-pinned clean/init
+    # filesystem primitives; POSIX-real, a printed skip elsewhere.
+    add_executable(claw-driver-fs-tests
+        compiler/claw_tests/cli/driver_fs_tests.cpp)
+    target_include_directories(claw-driver-fs-tests PRIVATE compiler)
+    add_test(NAME driver-fs COMMAND claw-driver-fs-tests)
     # Syntax-inventory guards: frontend-only checks over the tree, so
     # both build variants register them. A new AST node, token, or
     # keyword cannot land without an inventory classification.
@@ -142,7 +148,7 @@ if(BUILD_TESTING)
     endif()
     # CI builds the claw target before ctest; keep the registered test
     # executable present for that workflow.
-    add_dependencies(claw claw-mir-analysis-tests)
+    add_dependencies(claw claw-mir-analysis-tests claw-driver-fs-tests)
 endif()
 target_compile_definitions(claw PRIVATE CLAW_VERSION="${PROJECT_VERSION}")
 target_link_libraries(claw PRIVATE claw_frontend Threads::Threads)

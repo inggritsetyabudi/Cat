@@ -1,0 +1,12 @@
+// Dangerous pair (integrasi29): must stay rejected by name.
+shape Holder { f: fn() -> Int32 }
+fn stash(holder: ref mut Holder, f: fn() -> Int32) { holder.f = f }
+fn main() -> Int32 {
+    var a = vec[1]
+    val s = a.span()
+    var holder = Holder { f: || 0 }
+    stash(ref mut holder, || s[0])
+    a.push(2)
+    println(holder.f())
+    return 0
+}

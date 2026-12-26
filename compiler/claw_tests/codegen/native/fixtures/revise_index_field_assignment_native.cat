@@ -1,0 +1,36 @@
+// Field assignment through an index (integrasi29 audit
+// P2-2), exact debug and release: hs[0].s / view[1].s write
+// the element storage itself, the right-hand side may read
+// the old field, and a compound assignment recomputes the
+// place after a right-hand side that grows the Vec.
+shape Holder { s: String, n: Int32 }
+fn mk() -> Holder { return Holder { s: "old".to_string(), n: 1 } }
+fn bump(hs: ref mut Vec[Holder]) -> Int32 {
+    hs.push(mk())
+    hs.push(mk())
+    hs.push(mk())
+    hs.push(mk())
+    return 41
+}
+fn main() -> Int32 {
+    var hs: Vec[Holder] = vec[mk(), mk()]
+    hs[0].s = hs[0].s.clone()
+    hs[0].n += 41
+    println(hs[0].s.as_str())
+    println(hs[0].n)
+    val r: ref mut Vec[Holder] = ref mut hs
+    var view = r.span()
+    view[1].s = "second".to_string()
+    println(view[1].s.as_str())
+    hs[1].n += bump(ref mut hs)
+    println(hs[1].s.as_str())
+    println(hs[1].n)
+    println(hs.len())
+    var i: USize = 0
+    loop i < 100 {
+        hs[0].s = "loop".to_string()
+        i += 1
+    }
+    println(hs[0].s.as_str())
+    return 0
+}

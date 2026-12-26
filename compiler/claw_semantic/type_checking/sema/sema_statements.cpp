@@ -808,22 +808,53 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             }
 
             {
-                // A nested field path (`outer.inner.x = ...`) mutates
-                // through every enclosing field, so mutability comes from
-                // the root binding: a `var` owner or a `ref mut` view of
-                // it. A read-only `ref` root stays rejected.
-                const Expr* root = member->object.get();
-                while (const auto* nested = dynamic_cast<const MemberExpr*>(root)) {
-                    root = nested->object.get();
-                }
-                if (auto* objectIdent = dynamic_cast<const IdentExpr*>(root)) {
-                    const auto sym = lookupSymbol(objectIdent->name);
-                    if (sym && sym->kind == SymbolKind::Variable &&
-                        (sym->type.viewKind == "ref mut" ||
-                         (sym->isMutable && !sym->type.isView()))) {
-                        canMutate = true;
+                // A field path (`outer.inner.x = ...`,
+                // `hs[0].s = ...`, `view[0].s = ...`) mutates
+                // through every enclosing place, so mutability
+                // comes from the root binding: a `var` owner or
+                // a `ref mut` view of it. A read-only `ref`
+                // root, a `val` owner, and a shared Span stay
+                // rejected (the Span provenance proof itself
+                // is ownership's: a `var` Span from a shared
+                // borrow passes here and conflicts there,
+                // exactly like a whole-element Span store).
+                const std::function<bool(const Expr*)> placeMutable =
+                    [&](const Expr* place) -> bool {
+                    if (!place) {
+                        return false;
                     }
-                }
+                    if (const auto* placeType = lookupExprType(place)) {
+                        if (placeType->viewKind == "ref mut") {
+                            return true;
+                        }
+                        if (placeType->viewKind == "ref") {
+                            return false;
+                        }
+                    }
+                    if (auto* ident =
+                            dynamic_cast<const IdentExpr*>(place)) {
+                        const auto sym = lookupSymbol(ident->name);
+                        return sym &&
+                               sym->kind == SymbolKind::Variable &&
+                               (sym->type.viewKind == "ref mut" ||
+                                (sym->isMutable && !sym->type.isView()));
+                    }
+                    if (auto* nestedMember =
+                            dynamic_cast<const MemberExpr*>(place)) {
+                        return placeMutable(nestedMember->object.get());
+                    }
+                    if (auto* index =
+                            dynamic_cast<const IndexExpr*>(place)) {
+                        return placeMutable(index->object.get());
+                    }
+                    if (auto* borrow =
+                            dynamic_cast<const BorrowExpr*>(place)) {
+                        return borrow->isMutable &&
+                               placeMutable(borrow->target.get());
+                    }
+                    return false;
+                };
+                canMutate = canMutate || placeMutable(member->object.get());
             }
 
             if (canMutate && dynamic_cast<MemberExpr*>(member->object.get())) {
@@ -1041,9 +1072,10 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             }
         } else if (currentSignature &&
                    typeCarriesBorrow(currentSignature->returnType)) {
-            const bool returnTypeMatches = currentSignature->returnType.isView()
-                ? canBorrowAsView(valueType, currentSignature->returnType)
-                : canAssignType(valueType, currentSignature->returnType);
+            const bool returnTypeMatches = valueType.isUnknown() ||
+                (currentSignature->returnType.isView()
+                     ? canBorrowAsView(valueType, currentSignature->returnType)
+                     : canAssignType(valueType, currentSignature->returnType));
             if (!returnTypeMatches) {
                 reportError(
                     returnStmt->value ? static_cast<const AstNode*>(returnStmt->value.get())
@@ -1059,6 +1091,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             recordViewReturnSources(returnStmt->value.get(),
                                     returnStmt);
         } else if (currentSignature && currentFunction &&
+                   !valueType.isUnknown() &&
                    !canAssignType(valueType, currentSignature->returnType) &&
                    !canCopyOutPlain(valueType, currentSignature->returnType)) {
             reportError(

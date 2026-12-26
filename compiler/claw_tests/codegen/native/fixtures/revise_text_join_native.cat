@@ -1,0 +1,30 @@
+// Text joining is explicit about allocation: an f-string
+// joining two `Str` views allocates an owned `String`,
+// while a one-source view (an operand, a span of it) stays
+// a borrowed `Str` with no allocation, and `to_string()`
+// copies one view into owned text. `a + b` on text is
+// rejected at check (revise_bad_text_plus_join.cat).
+fn choose(a: Str, b: Str) -> Str {
+    if b.len() > 100 {
+        return b
+    }
+    return a
+}
+
+fn head(a: Str) -> Str {
+    return a[0..1]
+}
+
+fn join(a: Str, b: Str) -> String {
+    return f"{a}{b}"
+}
+
+fn main() -> Int32 {
+    println(choose("ab", "cd"))
+    println(head("xy"))
+    println(join("ab", "cd"))
+    val view = "owned".as_str()
+    val copy = view.to_string()
+    println(copy)
+    return 0
+}

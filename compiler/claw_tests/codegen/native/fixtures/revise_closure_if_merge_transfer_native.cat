@@ -2,10 +2,10 @@
 // merged closure may borrow either branch owner, the guard
 // travels through the transferred binding, and both owners
 // may change after the merged closure's last use. The
-// carrier-capture (Span) form of the same merge is
-// check-only today (staged native capture) and lives in
+// carrier-capture (Span) form of the same merge lives in
 // the frontend fixture
-// revise_borrow_closure_env_if_merge_carrier_transfer.cat.
+// revise_borrow_closure_env_if_merge_carrier_transfer.cat
+// and is native exact since integrasi29.
 fn main() -> Int32 {
     // Borrow-capture branches, transferred to a new binding.
     var a = "left".to_string()

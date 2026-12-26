@@ -322,8 +322,28 @@ private:
     // currently being checked acquired, one frame per closure.
     // A binding/assignment whose value creates the closure tags
     // those tokens with its own binding key, which is what
-    // makes the closure binding the borrow carrier.
-    std::vector<std::vector<size_t>> pendingClosureCaptureFrames;
+    // makes the closure binding the borrow carrier. The frame
+    // records borrow vs `move` captures: a borrow-capture
+    // literal consumed transiently by a call (immediate call,
+    // argument to a call whose result carries no borrow and
+    // no closure) ends its capture borrow at that call, while
+    // a `move` closure may be stored by the callee, so its
+    // guard travels with the stored value instead.
+    struct PendingClosureCaptureFrame {
+        std::vector<size_t> borrowIds;
+        bool isMove = false;
+    };
+    std::vector<PendingClosureCaptureFrame>
+        pendingClosureCaptureFrames;
+    // Source borrow ids whose closure-capture clone guard has
+    // ended (transient call consumption, carrier rebind kill,
+    // scope-exit release). A carrier captured by a closure
+    // keeps its own token for direct uses; once every clone
+    // guarding the closure's life has ended -- or a clone is
+    // still active and guards the owner itself -- the
+    // carrier's token may release at its direct last use
+    // instead of staying lexical for the whole scope.
+    std::unordered_set<size_t> endedCaptureSourceIds;
     // What is proven about the owned environment a closure
     // carrier binding may hold, by backend binding key. A
     // borrow/static/plain/carrier-only literal proves no
@@ -345,6 +365,21 @@ private:
         closureEnvKnowledgeByKey;
     ClosureEnvKnowledge closureEnvKnowledgeOf(
         const Expr* expr) const;
+    // Static Pool claims a closure binding's call result is
+    // proven to carry, by binding key: the literal's every
+    // return path forwards a claim of a named static root
+    // (`|| claim()`), so a call result guards that root
+    // exactly as a direct `claim()` result does. Provenance
+    // that cannot be proven this way is never guessed: the
+    // binding key lands in the unknown set instead and its
+    // call results keep unknown provenance (a `fn`
+    // parameter, a literal returning a capture/parameter
+    // view, a rebind from an unproven source).
+    std::unordered_map<std::string, std::vector<BorrowToken>>
+        closureReturnClaimsByKey;
+    std::unordered_set<std::string> closureReturnClaimUnknownKeys;
+    std::optional<std::vector<BorrowToken>>
+    closureReturnStaticClaims(const Expr* source) const;
     // Capture tokens whose owner binding left its scope before
     // any carrier adopted the closure (a branch-local owner
     // whose container value flows out of an `if`/`pick`
@@ -391,7 +426,8 @@ private:
     // `stmt` reads again before a rebind/define kill of the
     // exact binding (borrow spec is dataflow; the lexical
     // scope end is only the fallback). Conservative guards:
-    // closure-mentioned names, carriers defined outside the
+    // closure-mentioned names whose capture clone neither
+    // guards the owner nor has ended, carriers defined outside the
     // current repeating body, and tokens shared with another
     // live binding (pick/try carrier inheritance) never release
     // early. Branch joins union active borrows, so a release on
@@ -409,6 +445,19 @@ private:
     void duplicateClosureCaptureTokens(const Expr* source,
                                        const std::string& carrierKey);
     void releaseClosureCaptureTokens(const std::string& carrierKey);
+    // Record the source ids a set of ending capture tokens
+    // was cloned from, so last-use release can tell the
+    // captured carrier's own token is no longer the only
+    // guard on its owner.
+    void noteCaptureTokensEnded(
+        const std::vector<BorrowToken>& tokens);
+    // End the capture borrows of borrow-capture closure
+    // literals created since `frameDepth`: the call that
+    // consumed them transiently has finished and its result
+    // carries no borrow and no closure, so no later call can
+    // read through their captures. `move` frames stay: the
+    // callee may have stored that closure.
+    void releaseTransientBorrowCaptures(size_t frameDepth);
     // One binding/assignment receiving a closure value: clone
     // the source closure bindings' capture tokens, kill the
     // carrier's previous captures (a rebind), then tag the

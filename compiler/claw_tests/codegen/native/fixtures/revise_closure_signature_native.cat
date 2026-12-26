@@ -1,0 +1,230 @@
+// Closure signature/capture parity (integrasi29): a
+// `fn(A) -> R` value lowers through the named-function ABI
+// for every signature type that resolves natively -- owned
+// and aggregate parameters/returns travel indirect through
+// the caller's slot, address borrows (`ref`/`ref mut`
+// String/Vec/Array/shape) reach the owner's storage so
+// mutation is visible at the call site, nested `fn`, Unit,
+// Span/Str, and a `ref Array` return keep their view
+// identity. Borrowed-storage captures (Span, a Str view,
+// Maybe[Span], a `ref T` carrier) copy the viewed bits into
+// the environment; the frontend guard keeps the owner alive
+// and unmutated and rejects escape at check. A mutated
+// capture assignment persists in the environment slot for
+// plain aggregates and handles (Tuple, Id) as well as owned
+// values. A closure capturing a static Pool claims it
+// through `take()` exactly like a direct take.
+shape Box[T] {
+    value: T
+}
+
+shape Pair {
+    a: Int32,
+    b: Int32
+}
+
+shape Holder {
+    f: fn(String) -> String
+}
+
+shape Empty {}
+
+implements Empty {
+    fn value(self: ref) -> Int32 { return 7 }
+}
+
+choice Color {
+    red,
+    green
+}
+
+static pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+
+fn apply[T](f: fn() -> T) -> T {
+    return f()
+}
+
+fn show_len[T](value: ref T) -> USize with T: Show {
+    val f = || value.show().len()
+    return f()
+}
+
+fn call_recursive(f: fn() -> USize, n: Int32) -> USize {
+    if n > 0 {
+        return call_recursive(f, n - 1) + 1
+    }
+    return f()
+}
+
+fn main() -> Int32 {
+    // Owned parameter/return (indirect ABI).
+    val len_of: fn(String) -> USize = |s: String| s.len()
+    println(len_of("hello".to_string()))
+    val make_text: fn() -> String = || "hello".to_string()
+    val text = make_text()
+    println(text)
+    val vec_len: fn(Vec[Int32]) -> USize = |xs: Vec[Int32]| xs.len()
+    var numbers = vec[1, 2, 3]
+    println(vec_len(numbers))
+    val make_vec: fn() -> Vec[Int32] = || vec[4, 5]
+    var made = make_vec()
+    made.push(6)
+    println(made[2])
+    val maybe_len: fn(Maybe[String]) -> USize = |m: Maybe[String]| -> {
+        pick m {
+            Some(s) { return s.len() }
+            None { return 0 }
+        }
+    }
+    println(maybe_len(Some("abcd".to_string())))
+    println(maybe_len(None))
+    val make_maybe: fn() -> Maybe[String] = || Some("xy".to_string())
+    val maybe = make_maybe()
+    pick maybe {
+        Some(s) { println(s) }
+        None { println("none") }
+    }
+    val box_of: fn(String) -> Box[String] =
+        |s: String| Box { value: s }
+    val unbox: fn(Box[String]) -> USize = |b: Box[String]| b.value.len()
+    println(unbox(box_of("hello".to_string())))
+    val swap: fn(Pair) -> Pair = |p: Pair| Pair { a: p.b, b: p.a }
+    val swapped = swap(Pair { a: 1, b: 2 })
+    println(swapped.a)
+    val array_len: fn(Array[String, 2]) -> USize =
+        |a: Array[String, 2]| a[0].len() + a[1].len()
+    println(array_len(["ab".to_string(), "cde".to_string()]))
+    val make_array: fn() -> Array[String, 2] =
+        || ["ab".to_string(), "cde".to_string()]
+    val pair_text = make_array()
+    println(pair_text[1])
+    val holder = Holder { f: |s: String| s }
+    println(holder.f("abc".to_string()))
+    var stored: Vec[fn(String) -> USize] = vec[]
+    stored.push(|s: String| s.len())
+    println(stored[0]("hello".to_string()))
+
+    // Borrowed parameters: mutation through `ref mut` is
+    // visible to the caller, `ref` reads the owner.
+    val grow: fn(ref mut String) -> USize = |s: ref mut String| -> {
+        s = "longer".to_string()
+        return s.len()
+    }
+    var word = "cat".to_string()
+    println(grow(ref mut word))
+    println(word)
+    val read_len: fn(ref String) -> USize = |s: ref String| s.len()
+    println(read_len(ref word))
+    val push_four: fn(ref mut Vec[Int32]) -> USize =
+        |xs: ref mut Vec[Int32]| -> {
+            xs.push(4)
+            return xs.len()
+        }
+    var list = vec[1, 2, 3]
+    println(push_four(ref mut list))
+    println(list[3])
+    val list_len: fn(ref Vec[Int32]) -> USize =
+        |xs: ref Vec[Int32]| xs.len()
+    println(list_len(ref list))
+
+    // Nested fn, Unit, Span/Str views, ref Array identity.
+    val apply_len: fn(fn(String) -> USize) -> USize =
+        |g: fn(String) -> USize| g("abc".to_string())
+    println(apply_len(len_of))
+    val make_len: fn() -> fn(String) -> USize = || |s: String| s.len()
+    val nested = make_len()
+    println(nested("abcd".to_string()))
+    val unit_fn: fn(Unit) -> Unit = |_u: Unit| -> { println("unit") }
+    unit_fn(())
+    var view_owner = vec[7, 8, 9]
+    val span_id: fn(Span[Int32]) -> Span[Int32] =
+        |s: Span[Int32]| s
+    val view = span_id(view_owner.span())
+    println(view[1])
+    var owned_text = "hello".to_string()
+    val borrow_text = || owned_text.as_str()
+    println(borrow_text())
+    println(owned_text)
+    var fixed: Array[Int32, 3] = [7, 8, 9]
+    val array_id: fn(ref Array[Int32, 3]) -> ref Array[Int32, 3] =
+        |a: ref Array[Int32, 3]| a
+    val fixed_view = array_id(ref fixed)
+    println(fixed_view[1])
+
+    // Generic instantiations at owned/aggregate/choice types
+    // and a `ref T` carrier capture.
+    val make_box: fn() -> Box[String] =
+        || Box { value: "hello".to_string() }
+    println(apply(make_box).value)
+    val color: Color = apply(|| green)
+    pick color {
+        red { println("red") }
+        green { println("green") }
+    }
+    println(apply(|| "hello".to_string()))
+    val shown: Int32 = 41
+    println(show_len(ref shown))
+
+    // Borrowed-storage captures stay local and exact.
+    var span_owner = vec[10, 20, 30]
+    val span = span_owner.span()
+    val read_span = || span[1]
+    println(read_span())
+    val maybe_span: Maybe[Span[Int32]] = Some(span_owner.span())
+    val read_maybe_span = move || -> {
+        pick maybe_span {
+            Some(s) { return s[2] }
+            None { return 0 }
+        }
+    }
+    println(read_maybe_span())
+    var str_owner = "abcd".to_string()
+    val str_view = str_owner.as_str()
+    val read_view = || str_view.len()
+    println(read_view())
+    println(str_owner)
+
+    // Zero-size capture, borrow and move.
+    val empty = Empty {}
+    val base = 40
+    val zero_move = move || empty.value() + base
+    println(zero_move())
+    val empty_two = Empty {}
+    val zero_borrow = || empty_two.value() + 1
+    println(zero_borrow())
+
+    // Mutated plain-aggregate/handle captures persist.
+    var tuple_pair = (1, 2)
+    var bump = move || -> {
+        tuple_pair = (tuple_pair.0 + 10, tuple_pair.1)
+        return tuple_pair.0
+    }
+    println(bump())
+    println(bump())
+    var arena = Arena[Int32].new()
+    val first_id = arena.alloc(1)
+    val second_id = arena.alloc(2)
+    var current_id = first_id
+    var read_id = move || -> {
+        current_id = second_id
+        return arena.get(current_id)
+    }
+    println(read_id())
+    println(read_id())
+
+    // A recursive helper that only calls its closure
+    // parameter is the legal pair of the recursive storing
+    // helper (revise_bad_closure_escape_recursive_helper_store).
+    var recursive_text = "hello".to_string()
+    println(call_recursive(|| recursive_text.len(), 2))
+    println(recursive_text)
+
+    // Static Pool claim through a closure capture.
+    val claim = || -> {
+        var taken = pool.take()
+        val id = taken.alloc(41)
+        return taken.get(id) + taken.len() as Int32
+    }
+    println(claim())
+    return 0
+}

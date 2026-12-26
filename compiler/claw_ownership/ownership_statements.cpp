@@ -317,6 +317,16 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                     bind, bind->backendBindingKey,
                     scopeStack.size() - 1, bind->name);
             }
+        } else if (bind->value && isBorrowCarrierType(bindingType)) {
+            // A carrier result of a closure literal call
+            // (`val u = (|| t)()`): the capture clone guards
+            // the ultimate owner until this binding's last
+            // use, exactly like the carrier token acquired
+            // below. Without the tag the clone stayed lexical
+            // and mutating the owner after `u`'s last use was
+            // a false reject.
+            tagPendingClosureCaptures(bind->backendBindingKey,
+                                      closureFrameDepth);
         }
 
         TrackedVar state;
@@ -626,6 +636,17 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                                 targetPosition->first, ident->name);
                         }
                     }
+                    if (assign->value &&
+                        isBorrowCarrierType(state.type)) {
+                        // Carrier result of a closure literal
+                        // call: tag its capture clone to this
+                        // binding (after the old value's tokens
+                        // were killed above, so the new clone
+                        // is not killed with them).
+                        tagPendingClosureCaptures(
+                            state.backendBindingKey,
+                            closureFrameDepth);
+                    }
                     if (assign->value) {
                         std::optional<BorrowToken> token;
                         if (!carrierNeedsCandidateTokens(assign->value.get()) &&
@@ -841,12 +862,51 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 }
             }
 
+            // Tokens tagged with the Span carrier itself are
+            // its provenance set (the authorizing borrow and
+            // the capture guards it adopted from its source
+            // carrier, e.g. a writable `Span[fn]` adopting
+            // `r: ref mut Vec[fn]`'s tokens): storing through
+            // the proven mutable Span is exactly what they
+            // authorize, and replacing an element ends the
+            // old element closure whose guard they carry. A
+            // guard tagged with any other binding (a closure
+            // capturing the owner or the Span) still
+            // conflicts below.
+            std::string spanCarrierKey;
+            if (authorizedCarrier && spanExpr) {
+                const Expr* root = spanExpr;
+                while (root) {
+                    if (const auto* memberNode =
+                            dynamic_cast<const MemberExpr*>(root)) {
+                        root = memberNode->object.get();
+                    } else if (const auto* indexNode =
+                                   dynamic_cast<const IndexExpr*>(root)) {
+                        root = indexNode->object.get();
+                    } else {
+                        break;
+                    }
+                }
+                if (const auto* rootIdent =
+                        dynamic_cast<const IdentExpr*>(root)) {
+                    const auto rootIt = varStates.find(rootIdent->name);
+                    if (rootIt != varStates.end()) {
+                        spanCarrierKey =
+                            rootIt->second.backendBindingKey;
+                    }
+                }
+            }
             bool reported = false;
             bool authorizingSkipped = false;
             for (const auto& active : it->second.activeBorrows) {
                 if (active.borrowId != 0 &&
                     std::find(exemptBorrowIds.begin(), exemptBorrowIds.end(), active.borrowId) !=
                         exemptBorrowIds.end()) {
+                    continue;
+                }
+                if (!spanCarrierKey.empty() &&
+                    active.carrierBindingKey == spanCarrierKey &&
+                    borrowPathIsPrefix(active, mutationTarget)) {
                     continue;
                 }
                 if (authorizingBorrow.has_value() && !authorizingSkipped &&
@@ -976,6 +1036,8 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
     }
 
     if (auto* scan = dynamic_cast<ScanStmt*>(stmt)) {
+        const size_t scanClosureFrameDepth =
+            pendingClosureCaptureFrames.size();
         checkExpr(scan->iterable.get(), false);
 
         const auto itemTypeIt = semantic->result().scanItemTypes.find(scan);
@@ -1057,6 +1119,16 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             }
         };
 
+        // A closure literal inside the iterable (a
+        // `Vec[fn]` literal holding a capture, an immediate
+        // call returning the iterable carrier) guards its
+        // owner for the whole scan and no longer: tag its
+        // capture clone with a synthetic scan key and
+        // release it when the scan ends.
+        const std::string scanCarrierKey =
+            "$scan-iterable-" + std::to_string(nextBorrowId);
+        tagPendingClosureCaptures(scanCarrierKey,
+                                  scanClosureFrameDepth);
         checkRepeatedBody([&]() {
             if (scanBorrow.has_value()) {
                 acquireBorrowToken(*scanBorrow, scan->iterable.get());
@@ -1065,6 +1137,18 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             TrackedVar itemState{itemType, false, StorageState::Initialized, {}, std::nullopt};
             itemState.backendBindingKey = scan->itemBindingKey;
             defineTrackedVar(scan->itemName, itemState);
+            if (typeContainsFnDeep(itemType)) {
+                // The item holds a closure (or a container of
+                // one) copied out of the iterable: clone the
+                // iterable carrier's capture guard onto the
+                // item binding, like a pick payload, so storing
+                // or assigning the item onward clones the guard
+                // again instead of laundering it, and the
+                // iterable's own guard may release at its last
+                // use (the scan) once the item clone ends.
+                duplicateClosureCaptureTokens(
+                    scan->iterable.get(), scan->itemBindingKey);
+            }
             if (!scan->indexName.empty()) {
                 TrackedVar indexState{indexType, false, StorageState::Initialized, {}, std::nullopt};
                 indexState.backendBindingKey = scan->indexBindingKey;
@@ -1082,6 +1166,15 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
         // The merged stop/skip edges may still carry the scan token;
         // the item ref is gone once the scan ends either way.
         releaseScanBorrow();
+        releaseClosureCaptureTokens(scanCarrierKey);
+        if (typeContainsFnDeep(itemType)) {
+            // Stop/skip edge states merged past the scan can
+            // still carry the item clone; the item binding is
+            // gone here. A value stored onward from the item
+            // cloned the guard under its own key, so this
+            // release cannot unguard it.
+            releaseClosureCaptureTokens(scan->itemBindingKey);
+        }
         return;
     }
 
@@ -1095,6 +1188,8 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
     }
 
     if (auto* pick = dynamic_cast<PickStmt*>(stmt)) {
+        const size_t pickClosureFrameDepth =
+            pendingClosureCaptureFrames.size();
         checkExpr(pick->value.get(), false);
 
         const ResolvedType pickedType = typeOfExpr(pick->value.get());
@@ -1206,6 +1301,44 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 }
             }
         }
+        // A closure literal inside a temporary scrutinee
+        // (an immediate call returning `Maybe[Str]`, a
+        // `Maybe[fn]` literal) guards its owner for the
+        // whole pick: tag its capture clone with the
+        // scrutinee key so the payload binding clones the
+        // whole guard set, and release the scrutinee's own
+        // clone when the pick ends. A named scrutinee's
+        // tokens belong to that binding and release at its
+        // last use instead.
+        const bool syntheticScrutinee =
+            !scrutineeCarrierKey.empty() &&
+            scrutineeCarrierKey.rfind("$pick-scrutinee-", 0) == 0;
+        if (syntheticScrutinee) {
+            tagPendingClosureCaptures(scrutineeCarrierKey,
+                                      pickClosureFrameDepth);
+        } else if (scrutineeCarrierKey.empty() &&
+                   typeContainsFnDeep(pickedType)) {
+            // A named Fn-deep scrutinee (`Maybe[fn]`) is not a
+            // borrow carrier type, so the carrier branch above
+            // never named its key: the payload binding cloned
+            // a synthetic key with no tokens, and the
+            // scrutinee's capture guard released at the pick
+            // while the payload closure was still callable
+            // (mutating its captured owner inside the branch
+            // or after storing the payload outward passed).
+            // Name the scrutinee binding itself so the
+            // payload clones its guard; only a temporary
+            // scrutinee takes the synthetic key.
+            if (auto* ident =
+                    dynamic_cast<IdentExpr*>(pick->value.get())) {
+                scrutineeCarrierKey = ident->backendBindingKey;
+            } else {
+                scrutineeCarrierKey = "$pick-scrutinee-" +
+                    std::to_string(nextBorrowId);
+                tagPendingClosureCaptures(scrutineeCarrierKey,
+                                          pickClosureFrameDepth);
+            }
+        }
         const auto baseline = varStates;
         const bool baselineReachable = pathReachable;
 
@@ -1280,6 +1413,10 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
         for (const BorrowToken& token : pickBorrows) {
             releaseBorrowTokenById(token);
         }
+        if (!scrutineeCarrierKey.empty() &&
+            scrutineeCarrierKey.rfind("$pick-scrutinee-", 0) == 0) {
+            releaseClosureCaptureTokens(scrutineeCarrierKey);
+        }
         return;
     }
 
@@ -1295,6 +1432,8 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                         "` value because unwrapping would move data the owner still holds and both would be destroyed. Hint: `try` the owning value directly instead of a `ref` view, or handle the value where its owner lives.");
             }
         }
+        const size_t tryClosureFrameDepth =
+            pendingClosureCaptureFrames.size();
         checkExpr(tryStmt->expr.get(), true);
         if (!pathReachable) {
             return;
@@ -1341,6 +1480,17 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
         }
 
         TrackedVar tryState{okType, false, StorageState::Initialized, {}, std::nullopt, tryStmt->backendBindingKey};
+        if (typeContainsFnDeep(okType)) {
+            adoptClosureValue(tryStmt->expr.get(),
+                              tryStmt->backendBindingKey,
+                              tryClosureFrameDepth);
+        } else if (isBorrowCarrierType(okType)) {
+            // Carrier payload of a closure literal call: its
+            // capture clone guards the owner until this
+            // binding's last use.
+            tagPendingClosureCaptures(tryStmt->backendBindingKey,
+                                      tryClosureFrameDepth);
+        }
         if (isBorrowCarrierType(okType)) {
             // `val node = try arena.try_get(id)`: the Ok payload is a
             // borrow of the arena and stays live with this binding.

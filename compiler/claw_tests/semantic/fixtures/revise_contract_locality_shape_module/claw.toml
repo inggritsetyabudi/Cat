@@ -1,0 +1,7 @@
+[project]
+name = "revise_contract_locality_shape_module"
+version = "0.1.0"
+edition = "2025"
+entry = "main.cat"
+
+[dependencies]

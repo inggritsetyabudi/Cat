@@ -2,8 +2,14 @@
 
 Folder ini menyimpan log perubahan compiler dan dokumentasi per topik/tanggal. Changelog mendokumentasikan implementasi dan validasi yang terjadi; dokumen desain kanonis tetap berada di [`docs/design/`](../design/).
 
-Indeks ini digenerate dari nama berkas (347 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
+Indeks ini digenerate dari nama berkas (353 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
 ## 2026-12
+- [`2026-12-26-integrasi29-lima-lane.md`](./2026-12-26-integrasi29-lima-lane.md) — Integrasi29: lima lane di atas main integrasi28 — 26 Des 2026
+- [`2026-12-26-check-build-parity-closure-signature.md`](./2026-12-26-check-build-parity-closure-signature.md) — Paritas check/build: signature/tangkapan closure native, gabung teks, pick temporary — 26 Des 2026
+- [`2026-12-26-folder-matrix-clean-init-toctou.md`](./2026-12-26-folder-matrix-clean-init-toctou.md) — Matriks folder satu aturan per verb, clean/init fd-pinned anti symlink-swap — 26 Des 2026
+- [`2026-12-26-nested-generic-layout-static-claim.md`](./2026-12-26-nested-generic-layout-static-claim.md) — Layout generik bersarang finite + claim static Pool — 26 Des 2026
+- [`2026-12-26-docs-stale-sanitizer-combined-migration.md`](./2026-12-26-docs-stale-sanitizer-combined-migration.md) — Docs stale direkonsiliasi + seluruh relink sanitizer ke modul gabungan — 26 Des 2026
+- [`2026-12-26-closure-carrier-borrow-admission.md`](./2026-12-26-closure-carrier-borrow-admission.md) — Closure carrier transient, signature owned, Span[fn] writable, static di closure, setter field lewat index — 26 Des 2026
 - [`2026-12-25-fieldcopy-setter-copy-out.md`](./2026-12-25-fieldcopy-setter-copy-out.md) — Setter field lewat borrow + copy-out plain — 25 Des 2026
 - [`2026-12-25-pick-ref-owned-payload.md`](./2026-12-25-pick-ref-owned-payload.md) — Pick atas scrutinee borrowed mengikat payload owned sebagai `ref payload` — 25 Des 2026
 - [`2026-12-25-validate-mir-gate-run-exec.md`](./2026-12-25-validate-mir-gate-run-exec.md) — `claw validate` menjalankan gerbang MIR; `claw run` exec tanpa shell — 25 Des 2026

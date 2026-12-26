@@ -1,0 +1,11 @@
+// Dangerous pair (integrasi29): must stay rejected by name.
+shape Holder { f: fn() -> Int32 }
+fn main() -> Int32 {
+    var a = vec[1]
+    val s = a.span()
+    val holder = Holder { f: move || s[0] }
+    val copy = holder
+    a.push(2)
+    println(copy.f())
+    return 0
+}

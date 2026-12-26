@@ -1,0 +1,17 @@
+// Pick-expression payload closure (integrasi29), check-exact:
+// calling the Maybe[fn] payload inside the branch ends the
+// guard, so the captured Span owner may mutate after the
+// pick. Storing the payload outward is the bad pair.
+fn main() -> Int32 {
+    var a = vec[1]
+    val s = a.span()
+    val maybe: Maybe[fn() -> Int32] = Some(move || s[0])
+    val value = pick maybe {
+        Some(f) { f() }
+        None { 0 }
+    }
+    println(value)
+    a.push(2)
+    println(a.len())
+    return 0
+}

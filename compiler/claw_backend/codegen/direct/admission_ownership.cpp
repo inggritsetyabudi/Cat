@@ -27,7 +27,26 @@ namespace {
 //   Maybe    paths disagree (bottom; any use/drop rejects)
 enum class OwnState { Unknown, Uninit, Live, Dropped, Maybe };
 
-using StateMap = std::unordered_map<std::string, OwnState>;
+// Copyable-closure provenance, joined alongside ownership: a
+// `fn(A) -> R` value proven to carry a borrow or
+// non-capturing environment (created by `Closure.create`,
+// never `Closure.create_move`, a parameter, or a container
+// element) copies by duplicating the fat pointer -- its
+// environment drop header is null, so both copies may call
+// and drop without freeing anything. The frontend accepts
+// exactly those copies (`var g = f` with `f` a borrow/static
+// closure, both called afterwards) and rejects copying a
+// `move`/parameter closure as use-after-move (CAT0201), so
+// admission must not mark the source dropped for the proven
+// copy, or a legal program rejects here as used-after-move.
+// Provenance is a must-analysis: an identity is copyable at a
+// join only when every reaching path proves it, and any
+// rebind from an unproven source clears it.
+struct StateMap {
+    std::unordered_map<std::string, OwnState> own;
+    std::unordered_map<std::string, bool> copyable_closure;
+    bool operator==(const StateMap&) const = default;
+};
 
 OwnState join_state(OwnState left, OwnState right) {
     if (left == OwnState::Unknown) return right;
@@ -37,10 +56,10 @@ OwnState join_state(OwnState left, OwnState right) {
 
 bool join_into(StateMap& target, const StateMap& source) {
     bool changed = false;
-    for (const auto& [identity, state] : source) {
-        const auto found = target.find(identity);
-        if (found == target.end()) {
-            target.emplace(identity, state);
+    for (const auto& [identity, state] : source.own) {
+        const auto found = target.own.find(identity);
+        if (found == target.own.end()) {
+            target.own.emplace(identity, state);
             changed = true;
         } else {
             const OwnState joined = join_state(found->second, state);
@@ -48,6 +67,16 @@ bool join_into(StateMap& target, const StateMap& source) {
                 found->second = joined;
                 changed = true;
             }
+        }
+    }
+    for (const auto& [identity, copyable] : source.copyable_closure) {
+        const auto found = target.copyable_closure.find(identity);
+        if (found == target.copyable_closure.end()) {
+            target.copyable_closure.emplace(identity, copyable);
+            changed = true;
+        } else if (found->second && !copyable) {
+            found->second = false;
+            changed = true;
         }
     }
     return changed;
@@ -94,9 +123,9 @@ struct FlowChecker {
         if (!verify || !tracked(identity)) {
             return;
         }
-        const auto found = state.find(identity);
+        const auto found = state.own.find(identity);
         const OwnState current =
-            found == state.end() ? OwnState::Unknown : found->second;
+            found == state.own.end() ? OwnState::Unknown : found->second;
         if (current == OwnState::Live || current == OwnState::Unknown) {
             return;
         }
@@ -123,15 +152,35 @@ struct FlowChecker {
         if (is_direct_ref_type(normalize_direct_type(value.type))) {
             return;
         }
+        // A proven borrow/static closure copies: the source
+        // stays live (see StateMap). Every other owned value,
+        // including an unproven `fn` value, moves.
+        const auto copyable = state.copyable_closure.find(identity);
+        if (copyable != state.copyable_closure.end() && copyable->second &&
+            normalize_direct_type(value.type).starts_with("fn(")) {
+            return;
+        }
         if (tracked(identity) && owned(identity)) {
-            state[identity] = OwnState::Dropped;
+            state.own[identity] = OwnState::Dropped;
         }
     }
 
-    void define_live(StateMap& state, const std::string& identity) {
+    void define_live(
+        StateMap& state, const std::string& identity,
+        bool copyable_closure = false) {
         if (tracked(identity)) {
-            state[identity] = OwnState::Live;
+            state.own[identity] = OwnState::Live;
+            state.copyable_closure[identity] = copyable_closure;
         }
+    }
+
+    bool copyable_source(StateMap& state, const LirValue& value) {
+        if (!normalize_direct_type(value.type).starts_with("fn(")) {
+            return false;
+        }
+        const auto found = state.copyable_closure.find(
+            binding_identity(value.bindingKey, value.text));
+        return found != state.copyable_closure.end() && found->second;
     }
 
     void transfer_block(std::size_t block_index, StateMap& state) {
@@ -142,7 +191,8 @@ struct FlowChecker {
         for (const auto& [identity, definition] : context.binding_definitions) {
             if (definition.block_index == block_index &&
                 !definition.inline_try_binding) {
-                state[identity] = OwnState::Live;
+                state.own[identity] = OwnState::Live;
+                state.copyable_closure[identity] = false;
             }
         }
         for (std::size_t j = 0; j < block.insts.size(); ++j) {
@@ -157,19 +207,27 @@ struct FlowChecker {
                 const auto info = resolve_direct_type(
                     context.program,
                     strip_direct_ref(normalize_direct_type(object->type)));
-                state[binding_identity(object->bindingKey, object->name)] =
+                const std::string identity =
+                    binding_identity(object->bindingKey, object->name);
+                state.own[identity] =
                     info.has_value() && info->size_bytes == 0
                         ? OwnState::Live
                         : OwnState::Uninit;
+                state.copyable_closure[identity] = false;
             } else if (const auto* store = std::get_if<LirStoreInst>(&inst)) {
+                const bool copyable = copyable_source(state, store->value);
                 move_value(state, store->value, "store");
-                state[binding_identity(store->targetBindingKey, store->target)] =
-                    OwnState::Live;
+                const std::string identity = binding_identity(
+                    store->targetBindingKey, store->target);
+                state.own[identity] = OwnState::Live;
+                state.copyable_closure[identity] = copyable;
             } else if (const auto* store = std::get_if<LirStoreFieldInst>(&inst)) {
                 // Field store may be partial initialization of the object.
                 move_value(state, store->value, "field store");
-                state[binding_identity(store->object.bindingKey, store->object.text)] =
-                    OwnState::Live;
+                const std::string identity = binding_identity(
+                    store->object.bindingKey, store->object.text);
+                state.own[identity] = OwnState::Live;
+                state.copyable_closure[identity] = false;
             } else if (const auto* store = std::get_if<LirStoreIndexInst>(&inst)) {
                 use_value(state, store->object, "index store object");
                 use_value(state, store->index, "index store index");
@@ -185,7 +243,8 @@ struct FlowChecker {
                 // an absent one does not, and afterwards the
                 // binding is absent on every path.
                 if (tracked(identity)) {
-                    state[identity] = OwnState::Dropped;
+                    state.own[identity] = OwnState::Dropped;
+                    state.copyable_closure[identity] = false;
                 }
             } else if (const auto* call = std::get_if<LirCallInst>(&inst)) {
                 if (call->builtinReceiver.has_value()) {
@@ -195,7 +254,10 @@ struct FlowChecker {
                     use_value(state, arg, "call argument");
                 }
                 if (call->result.has_value()) {
-                    define_live(state, *call->result);
+                    define_live(
+                        state, *call->result,
+                        call->builtinTag.has_value() &&
+                            *call->builtinTag == "Closure.create");
                 }
             } else if (const auto* unary = std::get_if<LirUnaryInst>(&inst)) {
                 use_value(state, unary->operand, "unary operand");
@@ -351,7 +413,8 @@ void validate_ownership_flow(FunctionContext& context) {
     };
     for (const auto& [identity, definition] : context.definitions) {
         if (definition.kind == Definition::Kind::Param) {
-            in_states[0][identity] = OwnState::Live;
+            in_states[0].own[identity] = OwnState::Live;
+            in_states[0].copyable_closure[identity] = false;
         }
     }
     FlowChecker checker{context, false};

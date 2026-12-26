@@ -1,4 +1,4 @@
-// Test-only artifact generator. Two modes, neither is user surface
+// Test-only artifact generator. Three modes, none is user surface
 // (user builds link the runtime in-process and never take this path):
 //
 //   claw-runtime-ir <output.ll>
@@ -14,6 +14,11 @@
 //       separate program/runtime IR instruments no memory access
 //       (no function carries the attribute); see
 //       compiler/claw_backend/optimization/README.md.
+//
+//   claw-runtime-ir --sanitizer-library <program.ll> <output.ll>
+//       Library form of the above for a module without `main`:
+//       merged+marked module with `share` exports preserved (no
+//       internalize/globaldce) for C-harness suites.
 #include "claw_native/src/runtime_object.h"
 
 #include <exception>
@@ -53,8 +58,16 @@ int main(int argc, char** argv) {
                 claw::native::runtime::emitWholeProgramSanitizerIrText(argv[2]);
             return writeText(argv[3], irText) ? 0 : 1;
         }
+        if (argc == 4 &&
+            std::string(argv[1]) == "--sanitizer-library") {
+            const std::string irText =
+                claw::native::runtime::emitSanitizerLibraryIrText(argv[2]);
+            return writeText(argv[3], irText) ? 0 : 1;
+        }
         std::cerr << "usage: claw-runtime-ir <output.ll>\n"
                      "       claw-runtime-ir --whole-program-sanitizer "
+                     "<program.ll> <output.ll>\n"
+                     "       claw-runtime-ir --sanitizer-library "
                      "<program.ll> <output.ll>\n";
         return 1;
     } catch (const std::exception& error) {

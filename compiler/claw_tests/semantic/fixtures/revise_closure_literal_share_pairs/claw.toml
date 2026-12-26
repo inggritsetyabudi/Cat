@@ -1,0 +1,7 @@
+[project]
+name = "revise_closure_literal_share_pairs"
+version = "0.1.0"
+edition = "2025"
+entry = "main.cat"
+
+[dependencies]

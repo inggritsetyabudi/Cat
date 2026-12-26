@@ -144,10 +144,14 @@ def main() -> int:
     ARTIFACTS.mkdir(parents=True, exist_ok=True)
     compiler = compiler_path()
     # Relink clang must parse LLVM 23 IR with ASan/UBSan (probe in
-    # claw_runtime_ir); runtime is runtime-ir.ll from the
-    # claw-runtime-ir helper beside claw, never the retired C runtime.
+    # claw_runtime_ir); non-sanitizer relinks use runtime-ir.ll from
+    # the claw-runtime-ir helper beside claw, never the retired C
+    # runtime. The sanitizer run is one combined whole-program
+    # module (merged+marked) at -O0 per case: a bare -fsanitize over
+    # the separate program/runtime IR instruments no memory access.
     sys.path.insert(0, str(TEST_DIR.parent.parent))
-    from claw_runtime_ir import RelinkFailure, runtime_ir, sanitizer_clang
+    from claw_runtime_ir import (RelinkFailure, runtime_ir, sanitizer_clang,
+                                 whole_program_sanitizer_ir)
     try:
         clang = sanitizer_clang()
         runtime = runtime_ir(Path(compiler), ARTIFACTS)
@@ -187,12 +191,23 @@ def main() -> int:
             compile_commands += 1
             assert_native(exe, expected, name + "/" + opt)
             native_checks += 1
-            if sys.platform.startswith("linux"):
-                instrumented = exe.with_name(exe.stem + "_san.exe")
-                require_success([*args, "-fsanitize=address,undefined", "-fno-omit-frame-pointer", "-o", native_arg(instrumented)], name + "/san link " + opt)
-                compile_commands += 1
-                assert_native(instrumented, expected, name + "/san " + opt, sanitized=True)
-                sanitizer_checks += 1
+        if sys.platform.startswith("linux"):
+            try:
+                combined = whole_program_sanitizer_ir(
+                    Path(compiler), direct, ARTIFACTS / f"{name}_combined.ll")
+            except RelinkFailure as exc:
+                raise RuntimeError(str(exc)) from exc
+            instrumented = ARTIFACTS / f"{name}_san.exe"
+            require_success([clang, "-Wno-override-module", "-O0",
+                             "-fsanitize=address,undefined",
+                             "-fno-omit-frame-pointer",
+                             native_arg(combined),
+                             "-o", native_arg(instrumented)],
+                            name + "/combined san link")
+            compile_commands += 1
+            assert_native(instrumented, expected, name + "/combined san",
+                          sanitized=True)
+            sanitizer_checks += 1
         print(f"[fixed-alloca/pass] {name}: check, llvm, build, native O0/O2 exact stdout/exit", flush=True)
     if sys.platform.startswith("linux"):
         print("LINUX_STACK_LIMIT maximum_bytes=1048576 (native sanitizers use unchanged host stack)")

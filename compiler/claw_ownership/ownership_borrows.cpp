@@ -457,6 +457,285 @@ OwnershipChecker::closureEnvKnowledgeOf(const Expr* expr) const {
     return ClosureEnvKnowledge::Unknown;
 }
 
+
+// Static Pool claims a closure value's call result is
+// proven to carry. Only a literal whose every return path
+// forwards a claim of a named static root proves anything
+// (`|| claim()`, `|| pool.take()`, a branch merge of the
+// two): the claim token is a global root, so it stamps on
+// every call result exactly as a direct `claim()` result
+// is stamped. Anything else -- a `fn` parameter, a return
+// of a capture/parameter/local view, a raw block -- stays
+// unknown and is never stamped by guessing which static
+// the closure might claim.
+std::optional<std::vector<BorrowToken>>
+OwnershipChecker::closureReturnStaticClaims(
+    const Expr* source) const {
+    if (!source) {
+        return std::nullopt;
+    }
+    const auto addClaim = [](std::vector<BorrowToken>& claims,
+                             BorrowToken token) {
+        token.accessPath.clear();
+        token.viewKind = "ref mut";
+        token.borrowId = 0;
+        token.reborrowAncestorIds.clear();
+        token.carrierBindingKey.clear();
+        for (const BorrowToken& existing : claims) {
+            if (existing.rootBindingIdentity ==
+                token.rootBindingIdentity) {
+                return;
+            }
+        }
+        claims.push_back(std::move(token));
+    };
+    if (const auto* ident =
+            dynamic_cast<const IdentExpr*>(source)) {
+        if (closureReturnClaimUnknownKeys.contains(
+                ident->backendBindingKey)) {
+            return std::nullopt;
+        }
+        const auto found = closureReturnClaimsByKey.find(
+            ident->backendBindingKey);
+        if (found == closureReturnClaimsByKey.end()) {
+            return std::nullopt;
+        }
+        return found->second;
+    }
+    const auto branchTail = [](const BlockStmt* block) -> const Expr* {
+        if (!block || block->statements.empty()) {
+            return nullptr;
+        }
+        const auto* stmt =
+            dynamic_cast<const ExprStmt*>(
+                block->statements.back().get());
+        return stmt ? stmt->expr.get() : nullptr;
+    };
+    if (const auto* ifExpr =
+            dynamic_cast<const IfExpr*>(source)) {
+        std::vector<BorrowToken> claims;
+        for (const BlockStmt* branch :
+             {ifExpr->thenBlock.get(), ifExpr->elseBlock.get()}) {
+            const auto branchClaims =
+                closureReturnStaticClaims(branchTail(branch));
+            if (!branchClaims.has_value()) {
+                return std::nullopt;
+            }
+            for (const BorrowToken& token : *branchClaims) {
+                addClaim(claims, token);
+            }
+        }
+        return claims;
+    }
+    if (const auto* pick =
+            dynamic_cast<const PickExpr*>(source)) {
+        if (pick->branches.empty()) {
+            return std::nullopt;
+        }
+        std::vector<BorrowToken> claims;
+        for (const PickBranch& branch : pick->branches) {
+            const auto branchClaims = closureReturnStaticClaims(
+                branchTail(branch.body.get()));
+            if (!branchClaims.has_value()) {
+                return std::nullopt;
+            }
+            for (const BorrowToken& token : *branchClaims) {
+                addClaim(claims, token);
+            }
+        }
+        return claims;
+    }
+    const auto* closure =
+        dynamic_cast<const ClosureExpr*>(source);
+    if (!closure) {
+        return std::nullopt;
+    }
+    // Names the body itself binds (parameters and locals)
+    // shadow any same-spelled caller binding, so a return
+    // mentioning one cannot be proven from caller state.
+    std::unordered_set<std::string> shadowed;
+    for (const ClosureParam& param : closure->params) {
+        shadowed.insert(param.name);
+    }
+    std::vector<Expr*> returns;
+    bool unproven = false;
+    const std::function<void(const BlockStmt*, bool)> collect =
+        [&](const BlockStmt* block, bool tailBlock) {
+            if (!block) {
+                unproven = true;
+                return;
+            }
+            for (std::size_t i = 0; i < block->statements.size();
+                 ++i) {
+                const Stmt* stmt = block->statements[i].get();
+                const bool last =
+                    tailBlock &&
+                    i + 1 == block->statements.size();
+                if (const auto* ret =
+                        dynamic_cast<const ReturnStmt*>(stmt)) {
+                    if (ret->value) {
+                        returns.push_back(ret->value.get());
+                    } else {
+                        unproven = true;
+                    }
+                } else if (const auto* nested =
+                               dynamic_cast<const BlockStmt*>(
+                                   stmt)) {
+                    collect(nested, false);
+                } else if (const auto* ifStmt =
+                               dynamic_cast<const IfStmt*>(stmt)) {
+                    collect(ifStmt->thenBlock.get(), false);
+                    if (ifStmt->elseBlock) {
+                        collect(ifStmt->elseBlock.get(), false);
+                    }
+                } else if (const auto* pickStmt =
+                               dynamic_cast<const PickStmt*>(
+                                   stmt)) {
+                    for (const PickBranch& branch :
+                         pickStmt->branches) {
+                        collect(branch.body.get(), false);
+                    }
+                } else if (const auto* scope =
+                               dynamic_cast<const ScopeStmt*>(
+                                   stmt)) {
+                    collect(scope->body.get(), false);
+                } else if (const auto* loop =
+                               dynamic_cast<const LoopStmt*>(
+                                   stmt)) {
+                    collect(loop->body.get(), false);
+                } else if (const auto* scan =
+                               dynamic_cast<const ScanStmt*>(
+                                   stmt)) {
+                    shadowed.insert(scan->itemName);
+                    collect(scan->body.get(), false);
+                } else if (dynamic_cast<const RawStmt*>(stmt)) {
+                    unproven = true;
+                } else if (const auto* binding =
+                               dynamic_cast<const BindingStmt*>(
+                                   stmt)) {
+                    shadowed.insert(binding->name);
+                } else if (const auto* tryStmt =
+                               dynamic_cast<const TryStmt*>(
+                                   stmt)) {
+                    shadowed.insert(tryStmt->name);
+                    if (tryStmt->failBlock) {
+                        collect(tryStmt->failBlock.get(), false);
+                    }
+                } else if (const auto* exprStmt =
+                               dynamic_cast<const ExprStmt*>(
+                                   stmt)) {
+                    if (last && exprStmt->expr) {
+                        returns.push_back(exprStmt->expr.get());
+                    }
+                }
+            }
+        };
+    if (closure->bodyExpr) {
+        returns.push_back(closure->bodyExpr.get());
+    } else if (closure->bodyBlock) {
+        collect(closure->bodyBlock.get(), true);
+    } else {
+        return std::nullopt;
+    }
+    if (unproven || returns.empty()) {
+        return std::nullopt;
+    }
+    const std::function<bool(const Expr*)> mentionsShadowed =
+        [&](const Expr* expr) -> bool {
+        if (!expr) {
+            return false;
+        }
+        if (const auto* ident =
+                dynamic_cast<const IdentExpr*>(expr)) {
+            return shadowed.contains(ident->name);
+        }
+        if (const auto* member =
+                dynamic_cast<const MemberExpr*>(expr)) {
+            return mentionsShadowed(member->object.get());
+        }
+        if (const auto* index =
+                dynamic_cast<const IndexExpr*>(expr)) {
+            return mentionsShadowed(index->object.get()) ||
+                mentionsShadowed(index->index.get());
+        }
+        if (const auto* borrow =
+                dynamic_cast<const BorrowExpr*>(expr)) {
+            return mentionsShadowed(borrow->target.get());
+        }
+        if (const auto* call =
+                dynamic_cast<const CallExpr*>(expr)) {
+            if (mentionsShadowed(call->callee.get())) {
+                return true;
+            }
+            for (const auto& arg : call->args) {
+                if (mentionsShadowed(arg.get())) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (const auto* tuple =
+                dynamic_cast<const TupleExpr*>(expr)) {
+            for (const auto& element : tuple->elements) {
+                if (mentionsShadowed(element.get())) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (const auto* shape =
+                dynamic_cast<const ShapeInitExpr*>(expr)) {
+            for (const auto& field : shape->fields) {
+                if (mentionsShadowed(field.value.get())) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        if (const auto* binary =
+                dynamic_cast<const BinaryExpr*>(expr)) {
+            return mentionsShadowed(binary->left.get()) ||
+                mentionsShadowed(binary->right.get());
+        }
+        if (const auto* ifExpr =
+                dynamic_cast<const IfExpr*>(expr)) {
+            return mentionsShadowed(branchTail(ifExpr->thenBlock.get())) ||
+                mentionsShadowed(branchTail(ifExpr->elseBlock.get()));
+        }
+        if (const auto* pick =
+                dynamic_cast<const PickExpr*>(expr)) {
+            for (const PickBranch& branch : pick->branches) {
+                if (mentionsShadowed(
+                        branchTail(branch.body.get()))) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        // A nested closure literal binds its own parameters;
+        // its body mentions are not this closure's returns.
+        return dynamic_cast<const ClosureExpr*>(expr) == nullptr &&
+            !dynamic_cast<const StringExpr*>(expr);
+    };
+    std::vector<BorrowToken> claims;
+    for (Expr* value : returns) {
+        if (mentionsShadowed(value)) {
+            return std::nullopt;
+        }
+        const auto candidates = borrowCandidateSet(value);
+        if (!candidates.has_value()) {
+            return std::nullopt;
+        }
+        for (const BorrowToken& token : *candidates) {
+            if (token.rootBindingIdentity.rfind("static:", 0) != 0) {
+                return std::nullopt;
+            }
+            addClaim(claims, token);
+        }
+    }
+    return claims;
+}
+
 std::optional<BorrowToken>
 OwnershipChecker::ownerPlaceToken(Expr* expr) const {
     if (!expr) {
@@ -924,17 +1203,32 @@ OwnershipChecker::borrowCandidateSet(Expr* expr) const {
             // A closure call may also hand back a capture.
             // Only a closure binding with tagged capture
             // tokens proves that part of the set; a fn
-            // parameter's captures are unknown here.
+            // parameter's captures are unknown here. A
+            // literal/binding whose every return path is
+            // proven to forward a static Pool claim stamps
+            // that root on the result, so a second live
+            // claim through the closure conflicts exactly
+            // as a second direct `claim()` does; unknown
+            // return provenance stamps nothing.
             auto* calleeIdent =
                 dynamic_cast<IdentExpr*>(call->callee.get());
             const auto calleeSet = calleeIdent
                 ? borrowCandidateSet(calleeIdent)
                 : std::nullopt;
-            if (!calleeSet.has_value()) {
+            const auto claims =
+                closureReturnStaticClaims(call->callee.get());
+            if (!calleeSet.has_value() && !claims.has_value()) {
                 known = false;
             } else {
-                for (const BorrowToken& token : *calleeSet) {
-                    addBorrowCandidate(candidates, token);
+                if (calleeSet.has_value()) {
+                    for (const BorrowToken& token : *calleeSet) {
+                        addBorrowCandidate(candidates, token);
+                    }
+                }
+                if (claims.has_value()) {
+                    for (const BorrowToken& token : *claims) {
+                        addBorrowCandidate(candidates, token);
+                    }
                 }
             }
         }
@@ -1648,7 +1942,7 @@ void OwnershipChecker::tagPendingClosureCaptures(
     std::unordered_set<size_t> borrowIds;
     for (size_t frame = frameDepth;
          frame < pendingClosureCaptureFrames.size(); ++frame) {
-        for (const size_t borrowId : pendingClosureCaptureFrames[frame]) {
+        for (const size_t borrowId : pendingClosureCaptureFrames[frame].borrowIds) {
             borrowIds.insert(borrowId);
         }
     }
@@ -1772,14 +2066,72 @@ void OwnershipChecker::duplicateClosureCaptureTokens(
     if (sourceKeys.empty()) {
         return;
     }
+    // The source carrier's own lexical token is not a capture
+    // guard: cloning it onto the adopting binding duplicates
+    // the exclusive borrow itself (`var view = r.span()` over
+    // `r: ref mut Vec[fn]` cloned r's `ref mut fs` token onto
+    // `view`, where it conflicted with the Span token derived
+    // from that same borrow -- writable Span[fn] could not be
+    // created at all, while Span[String] never adopted). The
+    // adopting carrier acquires its own token for the value it
+    // holds; only the capture guards tagged with the source
+    // carrier clone across.
+    std::unordered_set<size_t> lexicalTokenIds;
+    // A view carrier (`r: ref mut Vec[fn]`, a writable
+    // `Span[fn]`) also carries a tagged copy of its own
+    // authorizing borrow at the same place and kind as its
+    // lexical token, under a different id. Cloning that copy
+    // onto the adopting binding (`var view = r.span()`,
+    // `var view2 = view`) duplicates the exclusive borrow and
+    // the store through the new view then conflicts with the
+    // clone, which no exemption names. The adopting carrier
+    // acquires its own authorizing token; only capture guards
+    // (shared clones on ultimate owners) travel. A closure
+    // binding is not a view: its lexical token may be the
+    // only guard (direct owner capture), so it still clones.
+    std::unordered_set<std::string> viewAuthorizingPlaces;
+    for (const auto& [name, state] : varStates) {
+        (void)name;
+        if (sourceKeys.count(state.backendBindingKey) &&
+            state.lexicalBorrow.has_value() &&
+            state.lexicalBorrow->borrowId != 0) {
+            lexicalTokenIds.insert(state.lexicalBorrow->borrowId);
+            if (state.type.isView()) {
+                std::string place =
+                    state.lexicalBorrow->rootBindingIdentity + "|" +
+                    state.lexicalBorrow->viewKind;
+                for (const std::string& step :
+                     state.lexicalBorrow->accessPath) {
+                    place += "/" + step;
+                }
+                viewAuthorizingPlaces.insert(place);
+            }
+        }
+    }
+    const auto isViewAuthorizingToken = [&](const BorrowToken& active) {
+        std::string place =
+            active.rootBindingIdentity + "|" + active.viewKind;
+        for (const std::string& step : active.accessPath) {
+            place += "/" + step;
+        }
+        return viewAuthorizingPlaces.count(place) != 0;
+    };
     for (auto& [ownerName, ownerState] : varStates) {
         (void)ownerName;
         std::vector<BorrowToken> clones;
         for (const BorrowToken& active : ownerState.activeBorrows) {
-            if (sourceKeys.count(active.carrierBindingKey)) {
+            if (sourceKeys.count(active.carrierBindingKey) &&
+                !lexicalTokenIds.count(active.borrowId) &&
+                !isViewAuthorizingToken(active)) {
                 BorrowToken clone = active;
                 clone.borrowId = nextBorrowId++;
                 clone.carrierBindingKey = carrierKey;
+                if (std::find(clone.reborrowAncestorIds.begin(),
+                              clone.reborrowAncestorIds.end(),
+                              active.borrowId) ==
+                    clone.reborrowAncestorIds.end()) {
+                    clone.reborrowAncestorIds.push_back(active.borrowId);
+                }
                 clones.push_back(clone);
             }
         }
@@ -1793,6 +2145,31 @@ void OwnershipChecker::adoptClosureValue(const Expr* source,
                                          const std::string& carrierKey,
                                          size_t frameDepth) {
     if (!carrierKey.empty()) {
+        // Record the static Pool claims this binding's call
+        // results are proven to carry, or poison the key
+        // when the incoming closure's return provenance is
+        // unknown: a later call must never stamp a guessed
+        // root. Proven sets union across paths (the binding
+        // may hold either closure), unknown never downgrades.
+        const auto claims = closureReturnStaticClaims(source);
+        if (!claims.has_value()) {
+            closureReturnClaimUnknownKeys.insert(carrierKey);
+            closureReturnClaimsByKey.erase(carrierKey);
+        } else if (!closureReturnClaimUnknownKeys.contains(
+                       carrierKey)) {
+            auto& recorded = closureReturnClaimsByKey[carrierKey];
+            for (const BorrowToken& token : *claims) {
+                bool present = false;
+                for (const BorrowToken& existing : recorded) {
+                    present = present ||
+                        existing.rootBindingIdentity ==
+                            token.rootBindingIdentity;
+                }
+                if (!present) {
+                    recorded.push_back(token);
+                }
+            }
+        }
         const ClosureEnvKnowledge incoming =
             closureEnvKnowledgeOf(source);
         const auto existing =
@@ -1861,6 +2238,17 @@ void OwnershipChecker::adoptClosureValue(const Expr* source,
         return found;
     }();
     if (!selfSource) {
+        std::vector<BorrowToken> ending;
+        for (const auto& [ownerName, ownerState] : varStates) {
+            (void)ownerName;
+            for (const BorrowToken& active : ownerState.activeBorrows) {
+                if (active.carrierBindingKey == carrierKey &&
+                    before.count(active.borrowId)) {
+                    ending.push_back(active);
+                }
+            }
+        }
+        noteCaptureTokensEnded(ending);
         for (auto& [ownerName, ownerState] : varStates) {
             (void)ownerName;
             auto& borrows = ownerState.activeBorrows;
@@ -1877,10 +2265,93 @@ void OwnershipChecker::adoptClosureValue(const Expr* source,
     tagPendingClosureCaptures(carrierKey, frameDepth);
 }
 
+void OwnershipChecker::noteCaptureTokensEnded(
+    const std::vector<BorrowToken>& tokens) {
+    for (const BorrowToken& token : tokens) {
+        for (const size_t ancestor : token.reborrowAncestorIds) {
+            endedCaptureSourceIds.insert(ancestor);
+        }
+    }
+}
+
+void OwnershipChecker::releaseTransientBorrowCaptures(
+    size_t frameDepth) {
+    std::unordered_set<size_t> borrowIds;
+    for (size_t frame = frameDepth;
+         frame < pendingClosureCaptureFrames.size(); ++frame) {
+        if (pendingClosureCaptureFrames[frame].isMove) {
+            continue;
+        }
+        for (const size_t borrowId :
+             pendingClosureCaptureFrames[frame].borrowIds) {
+            borrowIds.insert(borrowId);
+        }
+    }
+    if (borrowIds.empty()) {
+        return;
+    }
+    // A token a binding/container already adopted (tagged
+    // with its carrier key) is not transient: the adopting
+    // carrier may call the closure after this call, so only
+    // still-untagged capture tokens end here.
+    std::vector<BorrowToken> ending;
+    for (const auto& [ownerName, ownerState] : varStates) {
+        (void)ownerName;
+        for (const BorrowToken& active : ownerState.activeBorrows) {
+            if (borrowIds.count(active.borrowId) &&
+                active.carrierBindingKey.empty()) {
+                ending.push_back(active);
+            }
+        }
+    }
+    noteCaptureTokensEnded(ending);
+    std::unordered_set<size_t> endingIds;
+    for (const BorrowToken& token : ending) {
+        endingIds.insert(token.borrowId);
+    }
+    for (auto& [ownerName, ownerState] : varStates) {
+        (void)ownerName;
+        auto& borrows = ownerState.activeBorrows;
+        borrows.erase(
+            std::remove_if(
+                borrows.begin(), borrows.end(),
+                [&](const BorrowToken& active) {
+                    return endingIds.count(active.borrowId) != 0;
+                }),
+            borrows.end());
+    }
+    orphanedCaptureTokens.erase(
+        std::remove_if(
+            orphanedCaptureTokens.begin(), orphanedCaptureTokens.end(),
+            [&](const std::pair<BorrowToken, size_t>& orphan) {
+                return endingIds.count(orphan.first.borrowId) != 0;
+            }),
+        orphanedCaptureTokens.end());
+}
+
 void OwnershipChecker::releaseClosureCaptureTokens(
     const std::string& carrierKey) {
     if (carrierKey.empty()) {
         return;
+    }
+    {
+        std::vector<BorrowToken> ending;
+        for (const auto& [ownerName, ownerState] : varStates) {
+            (void)ownerName;
+            for (const BorrowToken& active : ownerState.activeBorrows) {
+                if (active.carrierBindingKey == carrierKey) {
+                    ending.push_back(active);
+                }
+            }
+        }
+        for (const auto& [orphan, ownerDepth] :
+             orphanedCaptureTokens) {
+            (void)ownerDepth;
+            if (orphan.carrierBindingKey == carrierKey) {
+                ending.push_back(orphan);
+            }
+        }
+        noteCaptureTokensEnded(ending);
     }
     for (auto& [ownerName, ownerState] : varStates) {
         (void)ownerName;
@@ -2002,7 +2473,7 @@ void OwnershipChecker::checkReturnClosureEscape(
     std::unordered_set<size_t> pendingIds;
     for (size_t frame = frameDepth;
          frame < pendingClosureCaptureFrames.size(); ++frame) {
-        for (const size_t borrowId : pendingClosureCaptureFrames[frame]) {
+        for (const size_t borrowId : pendingClosureCaptureFrames[frame].borrowIds) {
             pendingIds.insert(borrowId);
         }
     }
@@ -2272,8 +2743,8 @@ OwnershipChecker::acquireCarrierCandidateTokens(
             // is the MIR temporary-escape check's rejection.
             if (!pendingClosureCaptureFrames.empty()) {
                 const std::unordered_set<size_t> pending(
-                    pendingClosureCaptureFrames.back().begin(),
-                    pendingClosureCaptureFrames.back().end());
+                    pendingClosureCaptureFrames.back().borrowIds.begin(),
+                    pendingClosureCaptureFrames.back().borrowIds.end());
                 for (const auto& [ownerName, ownerState] : varStates) {
                     (void)ownerName;
                     for (const BorrowToken& active :
@@ -2460,6 +2931,24 @@ OwnershipChecker::acquireCarrierCandidateTokens(
         collect(source);
     }
 
+    // A Span carrier that contains an fn (`Span[fn]`,
+    // `Maybe[Span[fn]]`) takes this candidate path so the
+    // capture owners are guarded too, but the candidate
+    // reset below downgraded its own owner token to a
+    // shared borrow, losing the proven-mutable proof a
+    // plain `Span[String]` keeps through
+    // resolveBorrowToken: a writable Span[fn] could not be
+    // created at all. Resolve the single-token span proof
+    // once and restore `ref mut` on exactly the candidate
+    // naming that owner place; capture-guard candidates on
+    // other owners stay shared, and a shared span source
+    // resolves to `ref` and upgrades nothing.
+    std::optional<BorrowToken> spanProofToken;
+    if (carrierType.name == "Span" ||
+        isBorrowedSpanMaybeType(carrierType)) {
+        spanProofToken =
+            resolveBorrowToken(source, carrierType, false, true);
+    }
     std::vector<BorrowToken> acquired;
     for (BorrowToken candidate : candidates) {
         const auto ownerPosition =
@@ -2482,6 +2971,13 @@ OwnershipChecker::acquireCarrierCandidateTokens(
             : isBorrowedArenaResultType(carrierType)
                 ? carrierType.params.front().viewKind
                 : "ref";
+        if (spanProofToken.has_value() &&
+            spanProofToken->viewKind == "ref mut" &&
+            candidate.rootBindingIdentity ==
+                spanProofToken->rootBindingIdentity &&
+            candidate.accessPath == spanProofToken->accessPath) {
+            candidate.viewKind = "ref mut";
+        }
         if (candidate.rootBindingIdentity.rfind("static:", 0) ==
                 0 &&
             sourceKind == "ref mut") {
