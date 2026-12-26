@@ -1,0 +1,30 @@
+// Generic identity over the borrowed carriers, exact in
+// debug and release: `Str` binds `T = Str` (its `ref` is
+// intrinsic), and `Span` / `Maybe[Str]` / `ref Int32`
+// keep their exact types through the same generic call.
+fn identity[T](value: T) -> T {
+    return value
+}
+
+fn choose_first[T](left: T, right: T) -> T with T: Show {
+    println(right.show())
+    return left
+}
+
+fn main() -> Int32 {
+    println(identity("inferred"))
+    println(identity[Str]("explicit"))
+    val annotated: Str = identity("annotated")
+    println(annotated)
+    println(choose_first("first", "second"))
+    val owned = "hello".to_string()
+    pick identity(owned.as_str().get(0..2)) {
+        Some(part) { println(part) }
+        None { println("none") }
+    }
+    val values = vec[10, 20, 30]
+    println(identity(values.span(0, 2))[1])
+    var number = 7
+    println(identity(ref number))
+    return 0
+}

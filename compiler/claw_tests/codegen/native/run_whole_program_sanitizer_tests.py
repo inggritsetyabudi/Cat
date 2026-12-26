@@ -259,6 +259,39 @@ def main() -> int:
                   "preserve-list + sanitize_address, __asan_report_* in "
                   "object, exact stdout, no leak", flush=True)
 
+        # Already-merged input (integrasi30): `claw llvm
+        # --release` output is the exact merged whole-program
+        # module. Feeding it to the sanitizer helper must mark
+        # it as-is -- not merge the runtime a second time into
+        # LLVM's raw multiply-defined error.
+        release_source = CASES["single-file"][0]
+        release_ir = artifacts / "release-ir.ll"
+        proc = run([claw, "llvm", "--release", release_source])
+        if proc.returncode != 0:
+            raise Failure(f"release-ir: claw llvm --release failed:\n"
+                          f"{proc.stdout}{proc.stderr}")
+        release_ir.write_text(proc.stdout, encoding="utf-8")
+        combined = combined_ir("release-ir", release_ir)
+        exe = sanitized_exe("release-ir", combined)
+        proc = run([exe], env=SAN_ENV, timeout=60)
+        if proc.returncode != 0 or proc.stdout != CASES["single-file"][1] \
+                or proc.stderr:
+            raise Failure(
+                f"release-ir: sanitized run mismatch: "
+                f"rc={proc.returncode} stdout={proc.stdout!r} "
+                f"stderr={proc.stderr!r}")
+        library_combined = artifacts / "release-ir.library-sanitizer.ll"
+        proc = run([helper, "--sanitizer-library", release_ir,
+                    library_combined])
+        if proc.returncode != 0 or "multiply defined" in proc.stderr \
+                or "sanitize_address" not in library_combined.read_text():
+            raise Failure(
+                "release-ir: library sanitizer over already-merged "
+                f"IR failed:\n{proc.stdout}{proc.stderr}")
+        print("[whole-program-sanitizer/pass] release-ir: "
+              "already-merged IR marked as-is, exact stdout, no "
+              "multiply-defined error", flush=True)
+
         # Stack guard under ASan: handler uninstrumented by design,
         # foreign faults chain to ASan's handler; exhaustion must
         # still end in the named fatal with exit 101, not an ASan

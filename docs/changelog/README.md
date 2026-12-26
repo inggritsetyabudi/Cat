@@ -2,9 +2,14 @@
 
 Folder ini menyimpan log perubahan compiler dan dokumentasi per topik/tanggal. Changelog mendokumentasikan implementasi dan validasi yang terjadi; dokumen desain kanonis tetap berada di [`docs/design/`](../design/).
 
-Indeks ini digenerate dari nama berkas (353 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
+Indeks ini digenerate dari nama berkas (358 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
 ## 2026-12
+- [`2026-12-26-integrasi30-empat-lane.md`](./2026-12-26-integrasi30-empat-lane.md) — Integrasi30: empat lane di atas integrasi29 — 26 Des 2026
+- [`2026-12-26-cli-artifact-guard-symlink-term-sanitizer.md`](./2026-12-26-cli-artifact-guard-symlink-term-sanitizer.md) — 2026-12-26 — Guard artefak implisit anti header ELF palsu, kontrak symlink eksplisit, TERM, sanitizer IR gabungan
+- [`2026-12-26-closure-parity-field-disjoint-pick-reinit.md`](./2026-12-26-closure-parity-field-disjoint-pick-reinit.md) — Paritas closure/carrier, field-disjoint, reinisialisasi pick — 26 Des 2026
+- [`2026-12-26-pool-carrier-payload-tutor.md`](./2026-12-26-pool-carrier-payload-tutor.md) — Pool payload carrier Maybe/choice/Map, tutor jujur, carrier owned — 26 Des 2026
 - [`2026-12-26-integrasi29-lima-lane.md`](./2026-12-26-integrasi29-lima-lane.md) — Integrasi29: lima lane di atas main integrasi28 — 26 Des 2026
+- [`2026-12-26-nested-generic-perf-generic-str.md`](./2026-12-26-nested-generic-perf-generic-str.md) — Perf generik bersarang + identitas generik `Str` — 26 Des 2026
 - [`2026-12-26-check-build-parity-closure-signature.md`](./2026-12-26-check-build-parity-closure-signature.md) — Paritas check/build: signature/tangkapan closure native, gabung teks, pick temporary — 26 Des 2026
 - [`2026-12-26-folder-matrix-clean-init-toctou.md`](./2026-12-26-folder-matrix-clean-init-toctou.md) — Matriks folder satu aturan per verb, clean/init fd-pinned anti symlink-swap — 26 Des 2026
 - [`2026-12-26-nested-generic-layout-static-claim.md`](./2026-12-26-nested-generic-layout-static-claim.md) — Layout generik bersarang finite + claim static Pool — 26 Des 2026

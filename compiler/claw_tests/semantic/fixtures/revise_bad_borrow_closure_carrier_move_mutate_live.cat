@@ -1,0 +1,8 @@
+fn main() -> Int32 {
+    var a = "left".to_string()
+    val sa = a.as_str()
+    val f = move || sa.len()
+    a = "changed".to_string()
+    println(f())
+    return 0
+}

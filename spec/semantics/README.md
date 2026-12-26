@@ -769,8 +769,17 @@ Inventaris permukaan yang melacaknya:
    `arena.get_mut(id) = nilai` (termasuk payload skalar dan bentuk
    compound) juga ditolak `CAT0112` di `check` dan `build`, dengan tutor
    bentuk sah hari ini: bind carrier dulu (`val cell = arena.get_mut(id)`
-   lalu `cell = nilai` untuk payload skalar), store field/index lewat
-   `get_mut(...)`, dan `pick` untuk `try_get_mut(...)`. Aturan umum assignment lewat hasil `get_mut` di
+   lalu `cell = nilai` mengganti payload utuh di slot owner untuk
+   payload skalar maupun owned -- `Maybe`/choice/`Map`/`String`/shape,
+   payload lama di-drop tepat sekali; payload `Map` juga dimutasi lewat
+   `cell.insert(kunci, nilai)` yang mengganti value dan mengembalikan
+   yang lama), store field/index lewat `get_mut(...)`, dan `pick`
+   langsung atas `try_get(...)`/`try_get_mut(...)` (payload `Ok` adalah
+   carrier borrow, termasuk payload choice). Binding pola atas payload
+   borrowed dan binding `Map.get` (`Maybe[ref V]`) read-only tanpa
+   ejaan `var`/`ref mut`; diagnostiknya menutor bentuk owner di atas,
+   bukan deklarasi yang tidak bisa ditulis. `Map`/`Set` tidak punya
+   `get_mut` (permukaan baru, keputusan Setya tertunda). Aturan umum assignment lewat hasil `get_mut` di
    luar bentuk itu belum dinyatakan normatif di PRD bagian 22, jadi
    dokumen ini tidak menggeneralisasikannya.
 4. **[conflict] `@inline` vs daftar annotation tertutup.** PRD bagian 22

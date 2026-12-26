@@ -375,6 +375,32 @@ CASES = [
      "for mutation; Vec elements are borrowed through `.span()` first.",
      (3, 5, 5), "var elements = owner.span(0, owner.len())",
      "not `val`"),
+    # Pool carrier payload (integrasi30): a pattern binding
+    # over a borrowed payload has no var/ref mut spelling, so
+    # the tutor names the bound-carrier replacement instead.
+    ("pool_pattern_binding_tutor",
+     "fn main() -> Int32 {\n"
+     "    var pool: Pool[Maybe[String], 2] = Pool[Maybe[String], 2].new()\n"
+     "    val id = pool.alloc(Some(\"aa\".to_string()))\n"
+     "    pick pool.get_mut(id) {\n"
+     "        Some(text) { text = \"bb\".to_string() }\n"
+     "        None { println(\"none\") }\n    }\n"
+     "    return 0\n}\n", True,
+     "error[CAT0112]: Cannot assign to immutable binding: text.",
+     (5, 22, 4), "val cell = pool.get_mut(id)",
+     "declare it `ref mut` at the source"),
+    # Direct get_mut assignment over a Maybe payload tutors
+    # the bound carrier whole-payload replacement that works,
+    # never that replacing the whole payload is unsupported.
+    ("pool_get_mut_maybe_assign_tutor",
+     "fn main() -> Int32 {\n"
+     "    var pool: Pool[Maybe[String], 2] = Pool[Maybe[String], 2].new()\n"
+     "    val id = pool.alloc(Some(\"aa\".to_string()))\n"
+     "    pool.get_mut(id) = Some(\"bb\".to_string())\n"
+     "    return 0\n}\n", True,
+     "error[CAT0112]: Cannot assign directly to the result of `get_mut(...)`.",
+     (4, 5, 4), "replace the whole payload with `cell = value`",
+     "not supported"),
     ("valid_control",
      "fn main() {\n    val count: Int32 = 3\n    println(count)\n}\n", False,
      "Check passed",

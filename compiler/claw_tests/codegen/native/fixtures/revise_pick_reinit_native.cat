@@ -1,0 +1,38 @@
+shape Wrap[T] { inner: T }
+
+fn main() -> Int32 {
+    var holder: Maybe[Wrap[Pool[Int32, 4]]] =
+        Some(Wrap { inner: Pool[Int32, 4].new() })
+    pick holder {
+        Some(w) {
+            var wrap = w
+            val id = wrap.inner.alloc(41)
+            println(wrap.inner.get(id))
+            holder = Some(wrap)
+        }
+        None { println(0) }
+    }
+    pick holder {
+        Some(w) { println(w.inner.len()) }
+        None { println(9) }
+    }
+
+    var nested: Maybe[Wrap[Wrap[Pool[Int32, 4]]]] =
+        Some(Wrap { inner: Wrap { inner: Pool[Int32, 4].new() } })
+    val n: Int32 = pick nested {
+        Some(w) {
+            var wrap = w
+            val id = wrap.inner.inner.alloc(42)
+            println(wrap.inner.inner.get(id))
+            nested = Some(wrap)
+            42
+        }
+        None { 0 }
+    }
+    println(n)
+    pick nested {
+        Some(w) { println(w.inner.inner.len()) }
+        None { println(9) }
+    }
+    return 0
+}

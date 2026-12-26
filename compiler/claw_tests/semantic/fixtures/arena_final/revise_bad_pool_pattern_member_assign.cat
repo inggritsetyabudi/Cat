@@ -1,0 +1,17 @@
+// A field store through a pattern binding over a borrowed
+// payload tutors the owner's mutable API, not `var`/`ref mut`
+// on the binding itself.
+shape Node {
+    value: Int32
+}
+
+fn main() -> Int32 {
+    var pool: Pool[Maybe[Node], 2] = Pool[Maybe[Node], 2].new()
+    val id = pool.alloc(Some(Node { value: 1 }))
+    pick pool.get_mut(id) {
+        Some(node) { node.value = 2 }
+        None { println("none") }
+    }
+    println(pool.len())
+    return 0
+}

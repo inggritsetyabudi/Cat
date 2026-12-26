@@ -1,0 +1,9 @@
+// Direct assignment to a `get_mut(...)` result stays rejected
+// (open design conflict); the diagnostic tutors the bound
+// carrier whole-payload replacement that does work.
+fn main() -> Int32 {
+    var pool: Pool[Maybe[String], 2] = Pool[Maybe[String], 2].new()
+    val id = pool.alloc(Some("aa".to_string()))
+    pool.get_mut(id) = Some("bb".to_string())
+    return 0
+}

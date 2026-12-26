@@ -1,0 +1,12 @@
+fn make(box: ref mut Vec[fn() -> Int32]) {
+    var a = vec[41]
+    val s = a.span()
+    box.push(move || s[0])
+    println(box[0]())
+}
+fn main() -> Int32 {
+    var box: Vec[fn() -> Int32] = Vec[fn() -> Int32].default()
+    make(ref mut box)
+    println(box[0]())
+    return 0
+}

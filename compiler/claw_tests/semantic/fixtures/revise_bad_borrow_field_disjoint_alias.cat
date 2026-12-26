@@ -1,0 +1,9 @@
+shape Selfish { values: Vec[Int32], name: String }
+implements Selfish { fn view(self: ref) -> Span[Int32] { return self.values.span() } }
+fn main() -> Int32 {
+    var s = Selfish { values: vec[2], name: "x".to_string() }
+    val v = s.view()
+    s.values.push(3)
+    println(v[0])
+    return 0
+}

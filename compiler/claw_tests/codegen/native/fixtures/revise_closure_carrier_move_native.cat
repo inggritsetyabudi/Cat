@@ -1,0 +1,44 @@
+fn apply(f: fn() -> USize) -> USize { return f() }
+
+fn main() -> Int32 {
+    var a = "left".to_string()
+    var b = "right!".to_string()
+    val sa = a.as_str()
+    val sb = b.as_str()
+    var fs: Vec[fn() -> USize] = vec[
+        if a.len() == 4 { move || sa.len() } else { move || sb.len() }
+    ]
+    println(fs[0]())
+    println(apply(move || sa.len()))
+    var f: fn() -> USize = || 0 as USize
+    var i: Int32 = 0
+    loop i < 2 {
+        f = if i == 0 { || sa.len() } else { || sb.len() }
+        println(f())
+        i += 1
+    }
+    fs = Vec[fn() -> USize].default()
+    a = "changed".to_string()
+    b = "changed!".to_string()
+    println(a.len() + b.len())
+
+    var cell: Int32 = 41
+    val rc = ref cell
+    val g = move || rc + 1
+    println(g())
+    cell = 100
+    println(cell)
+
+    var handlers: Vec[fn(Int32) -> Int32] = vec[|x: Int32| x + 1]
+    val view = handlers.span()
+    var h: fn() -> Int32 = || 0
+    var j: Int32 = 0
+    loop j < 2 {
+        h = || view[0](41)
+        println(h())
+        j += 1
+    }
+    handlers.push(|x: Int32| x + 2)
+    println(handlers.len())
+    return 0
+}

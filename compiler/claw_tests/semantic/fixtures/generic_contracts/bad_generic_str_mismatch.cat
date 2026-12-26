@@ -1,0 +1,10 @@
+// A real mismatch stays a mismatch: naming `String`
+// explicitly does not make a `Str` argument owned.
+fn identity[T](value: T) -> T {
+    return value
+}
+
+fn main() -> Int32 {
+    println(identity[String]("borrowed"))
+    return 0
+}

@@ -1,0 +1,9 @@
+// Arena: same owned-payload carrier rule as Pool.
+fn main() -> Int32 {
+    var arena: Arena[Map[String, Int32]] = Arena[Map[String, Int32]].new()
+    val id = arena.alloc(map{"a".to_string(): 1})
+    val cell = arena.get_mut(id)
+    arena.reset()
+    cell = map{"b".to_string(): 2}
+    return 0
+}

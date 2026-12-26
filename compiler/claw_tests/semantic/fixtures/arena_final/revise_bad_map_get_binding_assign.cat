@@ -1,0 +1,13 @@
+// Map.get hands out Maybe[ref V]; the pattern binding cannot
+// be declared `var` or `ref mut`, so the diagnostic tutors
+// `insert(key, value)` replacing the value instead. The plain
+// payload form must not cascade a type-mismatch error.
+fn main() -> Int32 {
+    var table = map{"a".to_string(): 1}
+    val key = "a".to_string()
+    pick table.get(ref key) {
+        Some(value) { value = 2 }
+        None { println("none") }
+    }
+    return 0
+}

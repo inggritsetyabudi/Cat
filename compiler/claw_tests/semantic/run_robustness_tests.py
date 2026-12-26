@@ -167,4 +167,58 @@ check("giant leading-zero literal still fits",
       MAIN.format("return " + "0" * 100_000 + "1"),
       0)
 
+# Deeply nested finite generic instantiations are legal and
+# must check in polynomial time: MIR place classification
+# evaluated its recursive call three times per type
+# parameter (3^depth), and the fn-containment / plain-copy /
+# drop / contract walks re-walked the same subterm through
+# both the type argument and the substituted field (2^depth),
+# so depth 16 took tens of seconds and depth 17+ hung.
+def _nest(depth, name, inner="Int32"):
+    result = inner
+    for _ in range(depth):
+        result = f"{name}[{result}]"
+    return result
+
+
+def _wrap_literal(depth):
+    result = "1"
+    for _ in range(depth):
+        result = f"Wrap{{value: {result}}}"
+    return result
+
+
+check("deep nested Wrap annotation and literal check",
+      "shape Wrap[T] { value: T }\n"
+      + MAIN.format(
+          f"val w: {_nest(32, 'Wrap')} = {_wrap_literal(32)} "
+          f"return w{'.value' * 32}"),
+      0)
+check("deep nested Pair copy Show Send check",
+      "@derive(Show)\nshape Pair[T] { a: T\n b: T }\n"
+      "fn send_it[T](v: T) -> Int32 with T: Send { return 1 }\n"
+      f"fn take(w: {_nest(32, 'Pair')}) -> Int32 "
+      "{ println(w.show()) val x = w return send_it(x) }\n"
+      + MAIN.format("return 0"),
+      0)
+check("deep nested choice pick checks",
+      "choice C[T] { node(T), leaf }\n"
+      f"fn take(w: {_nest(32, 'C')}) -> Int32 "
+      "{ return pick w { node(x) { 1 } leaf { 2 } } }\n"
+      + MAIN.format("return 0"),
+      0)
+check("deep nested Pair static Pool checks",
+      "shape Pair[T] { a: T\n b: T }\n"
+      f"static pool: Pool[{_nest(32, 'Pair')}, 2] = "
+      f"Pool[{_nest(32, 'Pair')}, 2].new()\n"
+      + MAIN.format("return 0"),
+      0)
+# Past the source nesting limit the rejection is named and
+# immediate, never a hang.
+check("extreme nested generic type is rejected by name",
+      "shape Wrap[T] { value: T }\n"
+      f"fn take(w: {_nest(1000, 'Wrap')}) -> Int32 {{ return 1 }}\n"
+      + MAIN.format("return 0"),
+      1, "Source nesting is too deep")
+
 print(f"robustness: {CASES} cases passed")

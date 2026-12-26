@@ -207,6 +207,31 @@ PALETTE
     fi
     grep -Fq 'Completed' "$pty_dumb_stderr" || fail "TERM=dumb PTY success summary missing"
 
+    # TERM unset or empty is plain too (integrasi30: both used
+    # to color on a TTY, contradicting the help/docs contract).
+    for term_case in unset empty; do
+      pty_term_stderr="$TEST_DIR/pty-term-$term_case.stderr"
+      pty_term_stdout="$TEST_DIR/pty-term-$term_case.stdout"
+      printf '%s\n' "[cli-status/pass] TERM $term_case suppresses ANSI in a PTY"
+      set +e
+      if [[ "$term_case" == unset ]]; then
+        env -u NO_COLOR -u TERM \
+          python3 "$SCRIPT_DIR/capture_pty.py" "$pty_term_stderr" "$pty_term_stdout" color -- \
+          "$CLAW_EXE" build "$FIXTURE_DIR/revise_maybe.cat" "$TEST_DIR/pty-term-$term_case.exe"
+      else
+        env -u NO_COLOR TERM= \
+          python3 "$SCRIPT_DIR/capture_pty.py" "$pty_term_stderr" "$pty_term_stdout" color -- \
+          "$CLAW_EXE" build "$FIXTURE_DIR/revise_maybe.cat" "$TEST_DIR/pty-term-$term_case.exe"
+      fi
+      pty_term_rc=$?
+      set -e
+      [[ "$pty_term_rc" -eq 0 ]] || fail "TERM $term_case PTY build failed: $pty_term_rc"
+      if has_ansi_color "$pty_term_stderr"; then
+        fail "TERM $term_case did not suppress ANSI color codes in a PTY"
+      fi
+      grep -Fq 'Completed' "$pty_term_stderr" || fail "TERM $term_case PTY success summary missing"
+    done
+
     pty_compile_failure_stderr="$TEST_DIR/pty-compile-failure.stderr"
     pty_compile_failure_stdout="$TEST_DIR/pty-compile-failure.stdout"
     printf '%s\n' '[cli-status/pass] PTY compile error keeps diagnostics and honors platform color policy'

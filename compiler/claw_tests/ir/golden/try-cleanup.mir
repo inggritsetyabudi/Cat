@@ -38,6 +38,8 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=try_cleanup_minim
   block entry:
     %t0 = call propagate() : Result[Int32, String]
     val result: Result[Int32, String] = %t0
+    drop_flag result = true
+    drop_flag result = false
     pick result : Result[Int32, String]
     case Ok(value) -> pick_Ok_1
     case Fail(error) -> pick_Fail_2
@@ -50,4 +52,5 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=try_cleanup_minim
     goto pick_join_0
   block pick_join_0:
     call println("after") : Unit
+    drop? result : Result[Int32, String]
     return 0 : Int32

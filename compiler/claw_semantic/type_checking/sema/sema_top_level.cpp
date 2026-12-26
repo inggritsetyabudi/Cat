@@ -127,7 +127,8 @@ const NominalExpansion* nearestAncestor(
 
 bool SemanticAnalyzer::typeNeedsDrop(
     const ResolvedType& type,
-    std::vector<NominalExpansion>& visiting) const {
+    std::vector<NominalExpansion>& visiting,
+    std::unordered_map<std::string, bool>& memo, int& taints) const {
     if (type.isView() || type.name == "Str" || type.name == "Span") {
         return false;
     }
@@ -144,7 +145,7 @@ bool SemanticAnalyzer::typeNeedsDrop(
             ? std::min<std::size_t>(type.params.size(), 1)
             : type.params.size();
         for (std::size_t i = 0; i < count; ++i) {
-            if (typeNeedsDrop(type.params[i], visiting)) {
+            if (typeNeedsDrop(type.params[i], visiting, memo, taints)) {
                 return true;
             }
         }
@@ -167,6 +168,18 @@ bool SemanticAnalyzer::typeNeedsDrop(
     if (dropTypes.contains(type.name)) {
         return true;
     }
+    // Memoized per top-level query: a two-field generic
+    // (`Pair[T] { a: T, b: T }` nested) reaches the same
+    // subterm through both fields, and re-walking it per
+    // field cost 2^depth. A result that depended on the
+    // cycle/budget guard below is tainted and never
+    // memoized, because the same type under a different
+    // expansion stack could answer differently.
+    const std::string memoKey = type.describeQualified();
+    if (const auto found = memo.find(memoKey); found != memo.end()) {
+        return found->second;
+    }
+    const int taintsBefore = taints;
     const NominalExpansion entry = expansionOf(type);
     if (const NominalExpansion* ancestor =
             nearestAncestor(visiting, entry.nominal);
@@ -181,9 +194,11 @@ bool SemanticAnalyzer::typeNeedsDrop(
         // still reach the owned payload, or a static
         // `Pool[Wrap[Wrap[String]], N]` would slip past
         // the no-drop rule for statics.
+        ++taints;
         return true;
     }
     if (visiting.size() >= 128) {
+        ++taints;
         return true;
     }
     visiting.push_back(entry);
@@ -197,7 +212,7 @@ bool SemanticAnalyzer::typeNeedsDrop(
         for (const std::string& field : shape->fieldOrder) {
             const auto it = shape->fields.find(field);
             if (it != shape->fields.end() &&
-                typeNeedsDrop(substituteType(it->second, bindings), visiting)) {
+                typeNeedsDrop(substituteType(it->second, bindings), visiting, memo, taints)) {
                 needs = true;
                 break;
             }
@@ -213,7 +228,7 @@ bool SemanticAnalyzer::typeNeedsDrop(
                 continue;
             }
             for (const ResolvedType& payload : it->second.payloadTypes) {
-                if (typeNeedsDrop(substituteType(payload, bindings), visiting)) {
+                if (typeNeedsDrop(substituteType(payload, bindings), visiting, memo, taints)) {
                     needs = true;
                     break;
                 }
@@ -227,6 +242,9 @@ bool SemanticAnalyzer::typeNeedsDrop(
         needs = true;
     }
     visiting.pop_back();
+    if (taints == taintsBefore) {
+        memo[memoKey] = needs;
+    }
     return needs;
 }
 
@@ -524,8 +542,11 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
 
     for (const auto& [stat, poolType] : pendingStaticPools) {
         std::vector<NominalExpansion> visiting;
+        std::unordered_map<std::string, bool> dropMemo;
+        int dropTaints = 0;
         if (!poolType.params.empty() &&
-            typeNeedsDrop(poolType.params.front(), visiting)) {
+            typeNeedsDrop(poolType.params.front(), visiting, dropMemo,
+                          dropTaints)) {
             reportError(
                 stat,
                 "Static '" + stat->name + "' type '" + poolType.describeDiagnostic() +

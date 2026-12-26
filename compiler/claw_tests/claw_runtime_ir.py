@@ -12,7 +12,10 @@ carries ``sanitize_address``; measured 25 Dec 2026). They go through
 ``whole_program_sanitizer_ir`` / ``sanitizer_library_ir`` below, which
 ask the helper for the merged, attribute-marked combined module, then
 relink that one module at ``-O0`` (a second optimization pipeline
-would eliminate accesses before the ASan pass sees them).
+would eliminate accesses before the ASan pass sees them). Input that
+is already the merged whole-program module (``claw llvm --release``
+output) is marked as-is by the helper, never re-merged into a raw
+multiply-defined error.
 ``-fsanitize=undefined`` over IR creates no UBSan checks in LLVM 23;
 the flag is kept for runtime/interceptor parity, not coverage.
 

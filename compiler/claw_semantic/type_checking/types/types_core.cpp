@@ -543,6 +543,25 @@ bool typeCarriesBorrow(const ResolvedType& type) {
 ViewSourceExpr unionViewSources(ViewSourceExpr left,
                                 const ViewSourceExpr& right) {
     left.unknown = left.unknown || right.unknown;
+    // Path confinement survives a union only when every
+    // side that names the parameter confines it: a side
+    // borrowing the whole root widens the union back to
+    // the whole root.
+    for (const size_t param : right.params) {
+        const auto rightPaths = right.paramPaths.find(param);
+        if (!left.params.contains(param)) {
+            if (rightPaths != right.paramPaths.end()) {
+                left.paramPaths[param] = rightPaths->second;
+            }
+        } else if (rightPaths == right.paramPaths.end()) {
+            left.paramPaths.erase(param);
+        } else if (const auto leftPaths =
+                       left.paramPaths.find(param);
+                   leftPaths != left.paramPaths.end()) {
+            leftPaths->second.insert(rightPaths->second.begin(),
+                                     rightPaths->second.end());
+        }
+    }
     left.params.insert(right.params.begin(), right.params.end());
     left.staticClaims.insert(right.staticClaims.begin(),
                              right.staticClaims.end());
