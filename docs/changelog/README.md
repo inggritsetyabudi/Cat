@@ -2,8 +2,9 @@
 
 Folder ini menyimpan log perubahan compiler dan dokumentasi per topik/tanggal. Changelog mendokumentasikan implementasi dan validasi yang terjadi; dokumen desain kanonis tetap berada di [`docs/design/`](../design/).
 
-Indeks ini digenerate dari nama berkas (372 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
+Indeks ini digenerate dari nama berkas (373 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
 ## 2026-12
+- [`2026-12-26-integrasi33-asan-altstack.md`](./2026-12-26-integrasi33-asan-altstack.md) — Integrasi33: alt stack thread provisioning dipulihkan sebelum exit — 26 Des 2026
 - [`2026-12-26-public-presentation-attribution-cleanup.md`](./2026-12-26-public-presentation-attribution-cleanup.md) — Cleanup presentasi publik: atribusi keputusan dinetralkan — 26 Des 2026
 - [`2026-12-26-depth-guard-consistency.md`](./2026-12-26-depth-guard-consistency.md) — Depth-guard consistency: split monolithic walker frames, provisioned compiler stack, import-chain limit, loop/scan dataflow worklists — 26 Des 2026
 - [`2026-12-26-integrasi33-residual.md`](./2026-12-26-integrasi33-residual.md) — Integration batch 33 residual: last-use kontainer closure, guard legacy, symlink jujur, audit P3 — 26 Des 2026

@@ -39,6 +39,7 @@
 #endif
 #include <windows.h>
 #elif defined(__unix__) || defined(__APPLE__)
+#include <csignal>
 #include <pthread.h>
 #endif
 
@@ -64,11 +65,54 @@ struct StackTask {
 template <typename Fn>
 void runStackTask(StackTask<Fn>& task) {
     onProvisionedStack() = true;
+#if defined(__unix__) || defined(__APPLE__)
+    // Libraries the pipeline drives may replace this thread's
+    // alternate signal stack and leave their own registered:
+    // LLVM's signal-handler registration (reached through the
+    // in-process LLD link) installs a malloc'd stack of
+    // SIGSTKSZ + 64 KiB whenever the current one is smaller,
+    // which the AddressSanitizer runtime's per-thread stack
+    // is. That was harmless while the pipeline ran on the
+    // main thread, whose sanitizer teardown never unmaps the
+    // registered stack; on this provisioned thread it is
+    // fatal -- AsanThread::Destroy unmaps whatever is
+    // registered, and munmap of a malloc'd (not page-aligned)
+    // address fails with EINVAL after the build has already
+    // succeeded. Capture the thread's original alternate
+    // stack and restore it before the thread exits, so the
+    // registration the runtime tears down is its own again.
+    // The library's stack stays allocated (it is reachable
+    // from its static registration state, not a leak), and
+    // its handlers stay installed; only this dying thread's
+    // registration returns to what it started with.
+    stack_t originalAltStack{};
+    const bool haveOriginalAltStack =
+        sigaltstack(nullptr, &originalAltStack) == 0;
+#endif
     try {
         task.result = task.fn();
     } catch (...) {
         task.error = std::current_exception();
     }
+#if defined(__unix__) || defined(__APPLE__)
+    if (haveOriginalAltStack) {
+        stack_t currentAltStack{};
+        if (sigaltstack(nullptr, &currentAltStack) == 0 &&
+            (currentAltStack.ss_sp != originalAltStack.ss_sp ||
+             currentAltStack.ss_size != originalAltStack.ss_size ||
+             currentAltStack.ss_flags != originalAltStack.ss_flags)) {
+            stack_t restoreAltStack = originalAltStack;
+            if ((restoreAltStack.ss_flags & SS_DISABLE) != 0) {
+                restoreAltStack.ss_sp = nullptr;
+                restoreAltStack.ss_size = 0;
+            }
+            // Best effort: if restoring fails there is no
+            // better registration to leave behind, and the
+            // pipeline result above already stands.
+            (void)sigaltstack(&restoreAltStack, nullptr);
+        }
+    }
+#endif
 }
 
 } // namespace compiler_stack_detail
