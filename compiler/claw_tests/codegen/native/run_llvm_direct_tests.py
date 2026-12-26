@@ -644,8 +644,8 @@ ADMITTED = {
     # and owned/aggregate/text type arguments with nested
     # generic signature types and user contract bounds execute
     # exact; closures mentioning a type parameter execute in
-    # slice 3 below, with the carrier/owned-signature boundary
-    # rejected below ("monomorph-closure-staged").
+    # slice 3 below, including the carrier/owned-signature
+    # forms admitted natively since integrasi29.
     "monomorph-method-owned": (
         FIXTURES / "revise_monomorph_method_owned.cat",
         "7\n7\ntrue\ncat\n7\n7\n!\n7\n7\n3\n7\n7\ntrue\n7\n"
@@ -856,6 +856,20 @@ ADMITTED = {
         FIXTURES / "revise_nested_generic_literal_native.cat",
         "false\ntrue\n2\n1\n2\nseven\ninserted\n2\n"
         "1\n2\n3\n4\n5\n9\n"),
+    # Finite nested generic field layout (Wrap[Wrap[T]]
+    # expands to a Wrap[T] field and terminates): depth
+    # 3-4 fields, Vec/Arena/Pool payloads, choice payload,
+    # derived Show/Default/Hash/Equal, owned nested String
+    # drop, and a static Pool of the plain nested type,
+    # exact in debug and release.
+    "nested-generic-field-layout": (
+        FIXTURES / "revise_nested_generic_field_layout.cat",
+        "7\n8\n"
+        "Holder { w: Wrap { value: Wrap { value: 7 } }, "
+        "deep: Wrap { value: Wrap { value: Wrap { value: 8 } } } }\n"
+        "0\n0\n9\nfalse\ntrue\n2\n7\n11\n12\n13\n14\n"
+        "wrap(Wrap { value: Wrap { value: 7 } })\n7\n11\n"
+        "after-drop\n15\n1\n"),
     # Static Pool + take (Setya decision, 2026-12-21): fixed
     # address inline storage, one atomic exclusive claim, then
     # ordinary pool use; second static independent.
@@ -1272,7 +1286,8 @@ ADMITTED = {
         "0\n"),
     "borrow-carrier-temporary-argument": (
         FRONTEND / "revise_borrow_carrier_temporary_argument.cat",
-        "5\nbeta\n41\n5\n41\n3\n4\n41\n"),
+        "5\nbeta\n41\n5\n41\n3\n4\n41\n41\n1\n41\n2\n42\n4\n4\n"
+        "beta-longer\n"),
     "closure-local-assign-merge-pairs": (
         FRONTEND / "revise_closure_local_assign_merge_pairs.cat",
         "5\n5\nalpha\n"),
@@ -1300,6 +1315,118 @@ ADMITTED = {
         "owned-env\nstatic\nstatic-text\n"
         "held-env\nm\nimmediate\nleft\ndone\nidentity\ndone\n"
         "42\n7\nlive\n"),
+    # Check/build parity (integrasi29): the closure signature
+    # matrix (owned/aggregate/borrowed/nested-fn/Unit/Span/
+    # Str/ref-Array parameters and returns, generic owned
+    # instantiations, borrowed-storage and zero-size
+    # captures, mutated Tuple/Id captures, a recursive
+    # call-only helper, and a static Pool claim through a
+    # closure capture), text joining by f-string vs
+    # one-source Str views, and the formerly check-only
+    # carrier-capture/static-copy/generic-literal fixtures,
+    # exact in both modes. The recursive storing helper,
+    # text `+`, and temporary pick forms reject at check in
+    # the frontend suite.
+    "closure-signature-native": (
+        FIXTURES / "revise_closure_signature_native.cat",
+        "5\nhello\n3\n6\n4\n0\nxy\n5\n2\n5\ncde\nabc\n5\n"
+        "6\nlonger\n6\n4\n4\n4\n3\n4\nunit\n8\nhello\n"
+        "hello\n8\nhello\ngreen\nhello\n2\n20\n30\n4\n"
+        "abcd\n47\n8\n11\n21\n2\n2\n7\nhello\n42\n"),
+    "text-join-native": (
+        FIXTURES / "revise_text_join_native.cat",
+        "ab\nx\nabcd\nowned\n"),
+    "borrow-closure-env-static-copy": (
+        FRONTEND / "revise_borrow_closure_env_static_copy.cat",
+        "static-text\nstatic-text\n"),
+    "borrow-closure-env-carrier-capture-release": (
+        FRONTEND
+        / "revise_borrow_closure_env_carrier_capture_release.cat",
+        "1\n4\n7\n5\n0\n6\n0\n7\n"),
+    "borrow-closure-env-if-merge-carrier-transfer": (
+        FRONTEND
+        / "revise_borrow_closure_env_if_merge_carrier_transfer.cat",
+        "1\n44\n1\n44\n1\n44\n1\n44\n1\n44\n1\n44\n"),
+    "borrow-carrier-stamp-closure-move": (
+        FRONTEND / "revise_borrow_carrier_stamp_closure_move.cat",
+        "1\n3\n"),
+    "borrow-closure-env-borrow-rebind": (
+        FRONTEND / "revise_borrow_closure_env_borrow_rebind.cat",
+        "borrowed\nchanged\n"),
+    "generic-literal-closure": (
+        FRONTEND / "revise_generic_literal_closure.cat",
+        "0\n0\n"),
+    "monomorph-ref-carrier-native": (
+        FIXTURES / "revise_monomorph_ref_carrier_native.cat",
+        "2\n"),
+    # Integrasi29 closure/carrier/borrow: a borrow-capture
+    # closure over a Span/Str/ref/Maybe[Span] carrier that
+    # does not escape ends its guard at the call/last use
+    # (immediate, argument, named, method-argument, mixed
+    # borrow, branch call, shadowed parameter, carrier
+    # result), exact in both modes. The container forms
+    # (shape field / Vec[fn] / Maybe[fn] move capture) are
+    # check-exact frontend fixtures; move capture of
+    # borrowed storage and borrowed/nested fn signatures
+    # execute natively in the entries below.
+    "borrow-closure-carrier-transient": (
+        FRONTEND / "revise_borrow_closure_carrier_transient.cat",
+        "1\n3\n20\n3\n5\n11\n42\n10\n3\n3\n12\n2\n14\n42\n2\n"
+        "11\n2\n42\n3\nalpha\n11\n"),
+    # Owned closure signatures and borrowed-bits captures
+    # (integrasi29): fn(String)->String and Vec/shape/
+    # Maybe[String] signatures, generic maker[String], a
+    # field signature, borrow captures of Str/ref/ref mut
+    # (read-only)/Maybe[Span], exact in both modes.
+    "closure-owned-signature-native": (
+        FIXTURES / "revise_closure_owned_signature_native.cat",
+        "cat\ndog\n5\ncaptured\ncaptured\n3\n41\ntwo\n42\nb\ncat\n"
+        "abc\n5\n11\n42\n10\n42\n10\n41\n3\n100\n"),
+    "closure-owned-signature-binding-native": (
+        FIXTURES / "revise_closure_owned_signature_binding_native.cat",
+        "cat\n"),
+    "closure-field-owned-signature-native": (
+        FIXTURES / "revise_closure_field_owned_signature_native.cat",
+        "abc\n"),
+    "monomorph-ref-capture-native": (
+        FIXTURES / "revise_monomorph_ref_capture_native.cat",
+        "2\n"),
+    "monomorph-closure-owned-signature-native": (
+        FIXTURES / "revise_monomorph_closure_owned_signature_native.cat",
+        "cat\n"),
+    # Audit P2-1: writable Span[fn] from a ref mut Vec[fn]
+    # (copy and ref mut Span[fn] parameter included),
+    # element replacement exact in both modes.
+    "span-fn-writable-native": (
+        FIXTURES / "revise_span_fn_writable_native.cat",
+        "101\n1\n101\n201\n101\n100\n100\n"),
+    # Audit P2-2: field assignment through an index writes
+    # the element storage (Vec and writable Span), RHS may
+    # read the old field, compound place recomputed after a
+    # growing RHS, exact in both modes.
+    "index-field-assignment-native": (
+        FIXTURES / "revise_index_field_assignment_native.cat",
+        "old\n42\nsecond\nsecond\n42\n6\nloop\n"),
+    # Audit P2-3: a static is not captured by a closure; the
+    # outlined body names it directly, so pool.take() claims
+    # it once and a shadowing local is captured normally.
+    "static-closure-take-native": (
+        FIXTURES / "revise_static_closure_take_native.cat",
+        "12\n12\n5\n"),
+    # Formerly staged in the closure lane, native through
+    # the parity admission/ABI (integrasi29 union): a move
+    # capture of a Span whose owner outlives the closure's
+    # last call, a borrowed Span signature, and a nested fn
+    # signature, exact in both modes.
+    "closure-move-span-capture-native": (
+        FIXTURES / "revise_closure_move_span_capture_native.cat",
+        "1\n2\n"),
+    "closure-span-signature-native": (
+        FIXTURES / "revise_closure_span_signature_native.cat",
+        "41\n"),
+    "closure-nested-fn-signature-native": (
+        FIXTURES / "revise_closure_nested_fn_signature_native.cat",
+        "41\n"),
 }
 # Bounds defects are named traps in every mode, like integer
 # overflow: the runtime defect function prints the exact fatal
@@ -1480,22 +1607,6 @@ REJECTED = {
         "`@derive(Default)` on choice 'Token' is rejected by "
         "design: a choice chooses no variant for you, not even "
         "the first."),
-    # Monomorphization slice 3 boundary: a closure mentioning
-    # a type parameter instantiates natively above, but
-    # capturing a `ref T` carrier stays rejected by name,
-    # exactly like a concrete `ref Int32` capture, and an
-    # owned closure signature at an owned type argument stays
-    # rejected by name. Sentinels byte-identical.
-    "monomorph-closure-staged": (
-        FIXTURES / "revise_monomorph_staged.cat",
-        "builtin 'Closure.create' capture type 'ref Int32' is "
-        "not supported by the native backend yet"),
-    "monomorph-closure-owned-signature-staged": (
-        FIXTURES / "revise_monomorph_closure_owned_signature_rejected.cat",
-        "generic monomorphization lowering is staged for the "
-        "return type 'fn(T) -> T' instantiated as "
-        "'fn(String) -> String' (an owned/aggregate/borrowed "
-        "closure signature is staged"),
     # A derived shape over a Set field: Vec/Array/Span fields
     # render in construction form, but Set/Map/Queue Show has
     # no decided text form, so the derive itself is rejected
@@ -1511,11 +1622,10 @@ REJECTED = {
     # ownership pass or the MIR param-escape summary (the
     # parameter store included, at `check` and build alike); a
     # direct store into a collection rejects at `check` (sema
-    # CAT0114). Owned
-    # signatures (including a field signature) stay staged by
-    # name. Sentinels stay intact; borrow captures of owned
-    # values that stay local and owned closure collection
-    # storage execute above.
+    # CAT0114). Sentinels stay intact; borrow captures of
+    # owned values that stay local, owned closure collection
+    # storage, and owned/aggregate/borrowed signatures
+    # execute above (integrasi29).
     "closure-borrow-escape-staged": (
         FIXTURES / "revise_closure_borrow_escape_rejected.cat",
         "error[CAT0202]: This borrow-capture closure escapes "
@@ -1571,9 +1681,6 @@ REJECTED = {
         FRONTEND / "revise_bad_closure_literal_rebind_store.cat",
         "error[CAT0202]: This borrow-capture closure escapes "
         "its owner"),
-    "closure-field-owned-signature-staged": (
-        FIXTURES / "revise_closure_field_owned_signature_rejected.cat",
-        "has a closure signature that is staged"),
     # The annotated slot is rebound to a borrow literal inside
     # the branch, so the flow-current category makes the return
     # a direct CAT0114 (it was CAT0202 from the MIR summary
@@ -1582,9 +1689,6 @@ REJECTED = {
         FIXTURES / "revise_closure_return_binding_rejected.cat",
         "error[CAT0114]: This closure captures by borrow, so it "
         "cannot be returned"),
-    "closure-owned-signature-staged": (
-        FIXTURES / "revise_closure_owned_signature_rejected.cat",
-        "closure lowering admits a `fn(A) -> R` value with "),
 }
 REJECTED_PARSE = {
     # Nonzero float overflow is a semantic rejection (PRD: overflow and

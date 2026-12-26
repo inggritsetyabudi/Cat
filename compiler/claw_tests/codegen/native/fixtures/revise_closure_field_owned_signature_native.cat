@@ -1,0 +1,12 @@
+// A closure field whose signature takes an owned parameter
+// lowers through the same indirect ABI as an owned-signature
+// binding (integrasi29), exact debug and release.
+shape Holder {
+    f: fn(String) -> String
+}
+
+fn main() -> Int32 {
+    val holder = Holder { f: |s: String| s }
+    println(holder.f("abc".to_string()))
+    return 0
+}

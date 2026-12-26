@@ -385,22 +385,27 @@ CASES = [
 # Workspace cases (integrasi28): import/module-member spans and
 # did-you-mean. name, files, header, (line, column, caret), help
 MATH = "share fn double(value: Int32) -> Int32 {\n    return value * 2\n}\n"
+MANIFEST = ('[project]\nname = "diagqual"\nversion = "0.1.0"\n'
+            'edition = "2025"\nentry = "main.cat"\n\n[dependencies]\n')
 WORKSPACE_CASES = [
     ("import_module_typo",
      {"main.cat": "import src.maths\nfn main() {\n    println(1)\n}\n",
-      "src/math.cat": MATH},
+      "src/math.cat": MATH,
+      "claw.toml": MANIFEST},
      "Unable to resolve imported module 'src.maths'.",
      (1, 8, 9), "did you mean `import src.math`?"),
     ("import_item_typo",
      {"main.cat": "import src.math.{ doubl }\nfn main() {\n"
                   "    println(doubl(21))\n}\n",
-      "src/math.cat": MATH},
+      "src/math.cat": MATH,
+      "claw.toml": MANIFEST},
      "Module 'src.math' does not share item 'doubl'.",
      (1, 19, 5), "did you mean 'double'?"),
     ("module_member_typo",
      {"main.cat": "import src.math as math_ops\nfn main() {\n"
                   "    println(math_ops.doubl(21))\n}\n",
-      "src/math.cat": MATH},
+      "src/math.cat": MATH,
+      "claw.toml": MANIFEST},
      "error[CAT0110]: Module 'math_ops' does not expose callable "
      "member 'doubl'.",
      (3, 22, 5), "did you mean `math_ops.double(...)`?"),

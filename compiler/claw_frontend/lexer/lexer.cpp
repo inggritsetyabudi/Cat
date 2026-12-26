@@ -658,9 +658,27 @@ std::vector<Token> Lexer::tokenize() {
                     tokens.push_back(makeToken(TokenKind::Percent, "%", startLine, startColumn, 1));
                 }
                 break;
-            default:
-                tokens.push_back(makeToken(TokenKind::Error, std::string(1, c), startLine, startColumn, 1));
+            default: {
+                // A non-ASCII character is one Error token over
+                // its whole UTF-8 sequence, not one per byte, so
+                // the parser can name it (BOM, non-ASCII
+                // identifier) with one span. Invalid bytes stay
+                // single-byte errors.
+                const unsigned char lead = static_cast<unsigned char>(c);
+                size_t length = 1;
+                if (lead >= 0xC2 && lead <= 0xDF) length = 2;
+                else if (lead >= 0xE0 && lead <= 0xEF) length = 3;
+                else if (lead >= 0xF0 && lead <= 0xF4) length = 4;
+                std::string text(1, c);
+                while (text.size() < length && !isAtEnd() &&
+                       (static_cast<unsigned char>(peek()) & 0xC0) == 0x80) {
+                    text += advance();
+                }
+                tokens.push_back(makeToken(TokenKind::Error, text,
+                                           startLine, startColumn,
+                                           text.size()));
                 break;
+            }
         }
 
         if (!tokens.empty() && tokens.back().kind == TokenKind::LBrace) {

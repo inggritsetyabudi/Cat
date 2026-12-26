@@ -88,9 +88,11 @@ std::string emitRuntimeIrText(std::string_view expectedTargetTriple) {
     return text;
 }
 
-std::string emitWholeProgramSanitizerIrText(
-    const std::filesystem::path& programIrPath) {
-    llvm::LLVMContext context;
+namespace {
+
+std::unique_ptr<llvm::Module> parseProgramIr(
+    const std::filesystem::path& programIrPath, llvm::LLVMContext& context,
+    const char* mode) {
     llvm::SMDiagnostic diagnostic;
     auto program = llvm::parseIRFile(programIrPath.string(), diagnostic, context);
     if (!program) {
@@ -99,12 +101,32 @@ std::string emitWholeProgramSanitizerIrText(
         diagnostic.print("claw-runtime-ir", stream);
         stream.flush();
         throw std::runtime_error(
-            "Cat whole-program sanitizer IR: cannot parse program IR " +
+            std::string("Cat ") + mode +
+            " sanitizer IR: cannot parse program IR " +
             programIrPath.string() + ": " + message);
     }
+    return program;
+}
+
+} // namespace
+
+std::string emitWholeProgramSanitizerIrText(
+    const std::filesystem::path& programIrPath) {
+    llvm::LLVMContext context;
+    auto program = parseProgramIr(programIrPath, context, "whole-program");
     auto runtime = buildRuntimeModule(
         context, runtimeManifest().targetTriple);
     return claw::codegen::emitWholeProgramSanitizerIr(
+        std::move(program), std::move(runtime));
+}
+
+std::string emitSanitizerLibraryIrText(
+    const std::filesystem::path& programIrPath) {
+    llvm::LLVMContext context;
+    auto program = parseProgramIr(programIrPath, context, "library");
+    auto runtime = buildRuntimeModule(
+        context, runtimeManifest().targetTriple);
+    return claw::codegen::emitSanitizerLibraryIr(
         std::move(program), std::move(runtime));
 }
 

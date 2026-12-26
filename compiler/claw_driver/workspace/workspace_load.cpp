@@ -2,7 +2,10 @@
 
 #include "claw_frontend/ast/ast.h"
 
+#include <array>
+#include <system_error>
 #include <utility>
+#include <vector>
 
 namespace claw::workspace {
 
@@ -55,6 +58,142 @@ std::filesystem::path ProjectLoader::resolveWorkspaceEntryPath(const std::filesy
     return candidate;
 }
 
+namespace {
+
+// Manifest spellings from the pre-claw.toml archive design.
+// They are not a second manifest form: a folder holding one
+// of these and no claw.toml is not a project, and the error
+// names the file so the user converts it instead of guessing
+// why the folder was refused.
+constexpr std::array<const char*, 5> kLegacyManifestNames = {
+    "claw.yaml", "claw.yml", "project.toml", "project.yaml", "project.yml",
+};
+
+bool lexists(const std::filesystem::path& path) {
+    std::error_code ec;
+    const auto status = std::filesystem::symlink_status(path, ec);
+    return !ec && std::filesystem::exists(status);
+}
+
+bool isLegacyManifestName(const std::filesystem::path& path) {
+    for (const char* name : kLegacyManifestNames) {
+        if (path.filename() == name) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+// One folder rule for every project verb (check, validate,
+// build, run, llvm, hir, mir, lir, mir-check): a folder is a
+// project exactly when it contains claw.toml, and then its
+// entry is root main.cat. A folder without claw.toml is never
+// silently promoted -- not by holding main.cat plus modules,
+// not by holding exactly one .cat file, and not by sitting
+// inside a project as a subfolder (which used to make
+// src/ its own package root and write src/target/...). The
+// rejection tutors the form that does work for the folder
+// actually given. Without claw.toml the only input form is a
+// single .cat file (see load()).
+[[noreturn]] void ProjectLoader::throwFolderWithoutManifest(
+    const std::filesystem::path& dir) const {
+    const std::string shown = dir.string();
+    if (const auto root = findProjectRoot(dir.parent_path())) {
+        throwDiagnostic(
+            dir, "workspace",
+            "Folder '" + shown + "' is inside the project at '" +
+                root->string() +
+                "' but is not the project root, and a project is "
+                "loaded from its root only. Hint: pass the project "
+                "root '" +
+                root->string() + "' or its root main.cat '" +
+                (*root / "main.cat").string() +
+                "' instead; a module file inside the project can "
+                "still be checked on its own, and `claw init '" +
+                shown +
+                "'` would make this folder a separate nested "
+                "project.");
+    }
+    for (const char* name : kLegacyManifestNames) {
+        if (lexists(dir / name)) {
+            throwDiagnostic(
+                dir, "workspace",
+                "Folder '" + shown + "' contains '" + name +
+                    "' but no claw.toml: the project manifest is "
+                    "claw.toml only, so this folder is not a "
+                    "project yet. Hint: convert '" +
+                    name +
+                    "' to claw.toml ([project] name, version, "
+                    "edition, entry = \"main.cat\", then "
+                    "[dependencies]) beside root main.cat, or run "
+                    "`claw init '" +
+                    shown + "'` to create claw.toml.");
+        }
+    }
+    // Name the single-file form when the folder holds exactly
+    // one top-level .cat file; the scan is bounded and never
+    // recurses (a folder tree is not searched for an entry).
+    std::vector<std::filesystem::path> catFiles;
+    bool hasRootMain = false;
+    std::error_code ec;
+    size_t scanned = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(dir, ec)) {
+        if (++scanned > 2048 || catFiles.size() > 2) {
+            break;
+        }
+        std::error_code entryEc;
+        const auto status = entry.symlink_status(entryEc);
+        if (entryEc || (!std::filesystem::is_regular_file(status) &&
+                        !std::filesystem::is_symlink(status))) {
+            continue;
+        }
+        if (entry.path().extension() != ".cat") {
+            continue;
+        }
+        if (entry.path().filename() == "main.cat") {
+            hasRootMain = true;
+        }
+        catFiles.push_back(entry.path());
+    }
+    if (hasRootMain && catFiles.size() > 1) {
+        throwDiagnostic(
+            dir, "workspace",
+            "Folder '" + shown +
+                "' has main.cat and other .cat files but no "
+                "claw.toml, so it is not a project yet: without "
+                "claw.toml only a single .cat file is loaded, and "
+                "added module files need a project. Hint: run "
+                "`claw init '" +
+                shown +
+                "'` to create claw.toml (the existing main.cat "
+                "is kept), then pass the folder itself.");
+    }
+    if (catFiles.size() == 1) {
+        throwDiagnostic(
+            dir, "workspace",
+            "Folder '" + shown +
+                "' has no claw.toml, so it is not a project: "
+                "without claw.toml only a single .cat file is "
+                "loaded, never a folder. Hint: pass the file "
+                "itself, '" +
+                catFiles.front().string() +
+                "', as the input, or run `claw init '" + shown +
+                "'` to make the folder a project (claw.toml + "
+                "root main.cat).");
+    }
+    throwDiagnostic(
+        dir, "workspace",
+        "Folder '" + shown +
+            "' has no claw.toml, so it is not a project: without "
+            "claw.toml only a single .cat file is loaded, never a "
+            "folder. Hint: run `claw init '" +
+            shown +
+            "'` to create a project there (claw.toml + root "
+            "main.cat), or pass a single .cat file directly.");
+}
+
 LoadedProject ProjectLoader::load(const std::filesystem::path& inputPath) {
     project = LoadedProject{};
     project.target = defaultTargetSpec();
@@ -63,53 +202,88 @@ LoadedProject ProjectLoader::load(const std::filesystem::path& inputPath) {
     loadStack.clear();
 
     project.inputPath = normalizePath(inputPath);
+    const std::filesystem::path& input = project.inputPath;
 
-    auto loadWorkspaceConfigIfPresent = [&]() {
-        if (project.configPath.has_value()) {
-            project.config = loadProjectConfig(*project.configPath);
-        } else {
-            project.config.reset();
-        }
+    // Load one claw.toml project: manifest first (an invalid
+    // claw.toml is CAT0005 even when root main.cat is also
+    // missing), then the entry unit. `entryFile` is the root
+    // main.cat for a folder/claw.toml/root-main input, or the
+    // named module file for a module-inside-project input
+    // (check/inspection of that module in project context;
+    // build/run/validate reject a non-entry module in the
+    // driver, where the verb is known).
+    auto loadProject = [&](const std::filesystem::path& root,
+                           const std::filesystem::path* entryFile) {
+        project.packageRoot = root;
+        project.configPath = root / "claw.toml";
+        project.structuredPackage = true;
+        project.config = loadProjectConfig(*project.configPath);
+        const std::filesystem::path entry =
+            entryFile != nullptr ? *entryFile
+                                 : resolveWorkspaceEntryPath(root);
+        project.entryIndex = loadUnitRecursive(entry);
+        return std::move(project);
     };
 
-    if (std::filesystem::is_directory(project.inputPath)) {
-        project.packageRoot = project.inputPath;
-        project.configPath = detectWorkspaceConfig(project.packageRoot);
-        project.structuredPackage = true;
-        loadWorkspaceConfigIfPresent();
-        project.entryIndex = loadUnitRecursive(resolveWorkspaceEntryPath(project.packageRoot));
-        return std::move(project);
+    std::error_code ec;
+    if (std::filesystem::is_directory(input, ec)) {
+        if (hasProjectManifest(input)) {
+            return loadProject(input, nullptr);
+        }
+        throwFolderWithoutManifest(input);
     }
 
-    if (isSupportedConfigFile(project.inputPath)) {
-        project.packageRoot = normalizePath(project.inputPath.parent_path());
-        project.configPath = project.inputPath;
-        project.structuredPackage = true;
-        loadWorkspaceConfigIfPresent();
-        project.entryIndex = loadUnitRecursive(resolveWorkspaceEntryPath(project.packageRoot));
-        return std::move(project);
+    if (!std::filesystem::is_regular_file(input, ec)) {
+        throwDiagnostic(
+            input, "module",
+            "Input '" + input.string() +
+                "' is not a regular file or folder. Hint: pass a "
+                ".cat source file, a project folder containing "
+                "claw.toml, or the claw.toml file itself.");
     }
 
-    if (project.inputPath.filename() == "main.cat") {
-        project.packageRoot = normalizePath(project.inputPath.parent_path());
-        project.configPath = detectWorkspaceConfig(project.packageRoot);
-        project.structuredPackage = true;
-        loadWorkspaceConfigIfPresent();
-        project.entryIndex = loadUnitRecursive(project.inputPath);
-        return std::move(project);
+    if (input.filename() == "claw.toml") {
+        return loadProject(normalizePath(input.parent_path()), nullptr);
     }
 
-    if (const auto workspaceRoot = findWorkspaceRoot(project.inputPath.parent_path())) {
-        project.packageRoot = *workspaceRoot;
-        project.configPath = detectWorkspaceConfig(project.packageRoot);
-        project.structuredPackage = true;
-        loadWorkspaceConfigIfPresent();
-        project.entryIndex = loadUnitRecursive(project.inputPath);
-        return std::move(project);
+    // An explicitly named regular file is loaded as Cat
+    // source as given, whatever its extension: integrasi28
+    // ratified `claw build collide/foo.ll collide/foo`
+    // succeeding with the source byte-identical (no sibling
+    // .ll is ever written), so tightening this to .cat-only
+    // would be a new surface decision, not a folder-rule
+    // alignment. The one exception is a legacy manifest
+    // spelling, which is rejected by name below because the
+    // manifest is claw.toml only. (doc stays .cat-only, as
+    // documented; see the report's extension-policy option.)
+    if (isLegacyManifestName(input)) {
+        throwDiagnostic(
+            input, "module",
+            "Input '" + input.string() +
+                "' is not a project manifest: the manifest is "
+                "claw.toml only. Hint: convert it to claw.toml "
+                "in the same folder ([project] name, version, "
+                "edition, entry = \"main.cat\", then "
+                "[dependencies]), or pass the project folder "
+                "once claw.toml exists.");
     }
 
-    project.packageRoot = normalizePath(project.inputPath.parent_path());
-    project.entryIndex = loadUnitRecursive(project.inputPath);
+    // A .cat file inside a project (nearest claw.toml ancestor
+    // wins, so a nested project is its own root) loads in
+    // project context rooted at that project -- never at the
+    // file's subfolder, so output can never land in
+    // src/target/... and imports resolve from the root.
+    if (const auto root = findProjectRoot(input.parent_path())) {
+        return loadProject(*root, &input);
+    }
+
+    // Standalone single file: no claw.toml ancestor. This is
+    // the only no-manifest form; local imports are rejected in
+    // resolveImports with an init tutor, and the default
+    // output is build/<stem> beside the file (see
+    // defaultNativeOutputPath), main.cat included.
+    project.packageRoot = normalizePath(input.parent_path());
+    project.entryIndex = loadUnitRecursive(input);
     return std::move(project);
 }
 

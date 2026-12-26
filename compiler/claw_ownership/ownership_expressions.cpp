@@ -183,6 +183,8 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
     }
 
     if (auto* pickExpr = dynamic_cast<PickExpr*>(expr)) {
+        const size_t pickClosureFrameDepth =
+            pendingClosureCaptureFrames.size();
         checkExpr(pickExpr->value.get(), false);
         const ResolvedType pickedType = typeOfExpr(pickExpr->value.get());
         if (pickedType.name == "Tuple" && std::any_of(pickExpr->branches.begin(), pickExpr->branches.end(), [](const PickBranch& branch) {
@@ -285,6 +287,40 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                 if (!pickBorrows.empty()) {
                     carrierBorrow = pickBorrows.front();
                 }
+            }
+        }
+        // Same scrutinee tagging as the pick statement: a
+        // closure literal inside a temporary scrutinee
+        // guards its owner for the whole pick, the payload
+        // binding clones the guard, and the scrutinee's own
+        // clone ends with the pick (a carrier/Fn result
+        // re-acquires its guard at the receiving binding
+        // through provenance/adoption).
+        if (!scrutineeCarrierKey.empty() &&
+            scrutineeCarrierKey.rfind("$pick-scrutinee-", 0) == 0) {
+            tagPendingClosureCaptures(scrutineeCarrierKey,
+                                      pickClosureFrameDepth);
+        } else if (scrutineeCarrierKey.empty() &&
+                   typeContainsFnDeep(pickedType)) {
+            // A named Fn-deep scrutinee (`Maybe[fn]`) is not a
+            // borrow carrier type, so the carrier branch above
+            // never named its key: the payload binding cloned
+            // a synthetic key with no tokens, and the
+            // scrutinee's capture guard released at the pick
+            // while the payload closure was still callable
+            // (mutating its captured owner inside the branch
+            // or after storing the payload outward passed).
+            // Name the scrutinee binding itself so the
+            // payload clones its guard; only a temporary
+            // scrutinee takes the synthetic key.
+            if (auto* ident =
+                    dynamic_cast<IdentExpr*>(pickExpr->value.get())) {
+                scrutineeCarrierKey = ident->backendBindingKey;
+            } else {
+                scrutineeCarrierKey = "$pick-scrutinee-" +
+                    std::to_string(nextBorrowId);
+                tagPendingClosureCaptures(scrutineeCarrierKey,
+                                          pickClosureFrameDepth);
             }
         }
         const auto baseline = varStates;
@@ -483,6 +519,10 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
         for (const BorrowToken& token : pickBorrows) {
             releaseBorrowTokenById(token);
         }
+        if (!scrutineeCarrierKey.empty() &&
+            scrutineeCarrierKey.rfind("$pick-scrutinee-", 0) == 0) {
+            releaseClosureCaptureTokens(scrutineeCarrierKey);
+        }
         return;
     }
 
@@ -508,7 +548,8 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
         // closure's last use, like a `ref` carrier, unless the
         // closure escapes. An untagged capture (a closure stored
         // or passed where no binding adopts it) stays lexical.
-        pendingClosureCaptureFrames.emplace_back();
+        pendingClosureCaptureFrames.push_back(
+            PendingClosureCaptureFrame{{}, closure->isMove});
         std::vector<std::pair<std::string, TrackedVar>> captureStates;
         for (const ClosureCapture& capture : closure->captures) {
             const std::string& name = capture.name;
@@ -580,7 +621,7 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                                 sourceToken.borrowId);
                         }
                         if (acquireBorrowToken(clone, closure)) {
-                            pendingClosureCaptureFrames.back()
+                            pendingClosureCaptureFrames.back().borrowIds
                                 .push_back(clone.borrowId);
                         }
                     }
@@ -612,7 +653,7 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                 token.borrowId = nextBorrowId++;
                 token.originSpan = closure->span;
                 if (acquireBorrowToken(token, closure)) {
-                    pendingClosureCaptureFrames.back().push_back(
+                    pendingClosureCaptureFrames.back().borrowIds.push_back(
                         token.borrowId);
                     // Capturing a static `take()` handle (or a
                     // view derived from it): the capture token
@@ -623,6 +664,85 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                     // borrow, keeps those mutations conflicting
                     // with the capture exactly as they did when
                     // the handle itself was the root.
+                    // Capturing a carrier (Span/Str/ref/Maybe
+                    // carrier, a closure, a container holding
+                    // one) also clones the carrier's own guard
+                    // tokens onto the ultimate owners, nested
+                    // under the source tokens and downgraded to
+                    // a shared borrow. The original token above
+                    // roots at the carrier name, so without the
+                    // clone the carrier's lexical token was the
+                    // only guard on its owner and could never
+                    // release early: mutating the owner after
+                    // the closure's last call stayed a false
+                    // CAT0202. With the clone tagged by the
+                    // adopting closure binding (or released at
+                    // a transient call), the owner stays guarded
+                    // exactly while the closure may still run,
+                    // and the carrier's own token releases at
+                    // its direct last use. A static root keeps
+                    // the dedicated handle token below instead.
+                    {
+                        std::vector<BorrowToken> sourceTokens;
+                        std::unordered_set<size_t> seenIds;
+                        const auto addSourceToken =
+                            [&](const BorrowToken& source) {
+                                if (source.borrowId != 0 &&
+                                    source.rootBindingIdentity
+                                            .rfind("static:", 0) != 0 &&
+                                    seenIds.insert(source.borrowId)
+                                        .second) {
+                                    sourceTokens.push_back(source);
+                                }
+                            };
+                        if (it->second.lexicalBorrow.has_value()) {
+                            addSourceToken(*it->second.lexicalBorrow);
+                        }
+                        if (!it->second.backendBindingKey.empty()) {
+                            for (const auto& [ownerName, ownerState] :
+                                 varStates) {
+                                (void)ownerName;
+                                for (const BorrowToken& active :
+                                     ownerState.activeBorrows) {
+                                    if (active.carrierBindingKey ==
+                                        it->second.backendBindingKey) {
+                                        addSourceToken(active);
+                                    }
+                                }
+                            }
+                        }
+                        std::unordered_set<std::string> clonedPlaces;
+                        for (const BorrowToken& source : sourceTokens) {
+                            std::string place =
+                                source.rootBindingIdentity;
+                            for (const std::string& step :
+                                 source.accessPath) {
+                                place += "/" + step;
+                            }
+                            if (!clonedPlaces.insert(place).second) {
+                                continue;
+                            }
+                            BorrowToken clone = source;
+                            clone.borrowId = nextBorrowId++;
+                            clone.viewKind = "ref";
+                            clone.carrierBindingKey.clear();
+                            clone.originSpan = closure->span;
+                            clone.reborrowAncestorIds =
+                                source.reborrowAncestorIds;
+                            if (std::find(
+                                    clone.reborrowAncestorIds.begin(),
+                                    clone.reborrowAncestorIds.end(),
+                                    source.borrowId) ==
+                                clone.reborrowAncestorIds.end()) {
+                                clone.reborrowAncestorIds.push_back(
+                                    source.borrowId);
+                            }
+                            if (acquireBorrowToken(clone, closure)) {
+                                pendingClosureCaptureFrames.back()
+                                    .borrowIds.push_back(clone.borrowId);
+                            }
+                        }
+                    }
                     if (it->second.lexicalBorrow.has_value() &&
                         it->second.lexicalBorrow->rootBindingIdentity
                                 .rfind("static:", 0) == 0) {
@@ -635,7 +755,7 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                         rootToken.carrierBindingKey.clear();
                         rootToken.originSpan = closure->span;
                         if (acquireBorrowToken(rootToken, closure)) {
-                            pendingClosureCaptureFrames.back()
+                            pendingClosureCaptureFrames.back().borrowIds
                                 .push_back(rootToken.borrowId);
                         }
                     }

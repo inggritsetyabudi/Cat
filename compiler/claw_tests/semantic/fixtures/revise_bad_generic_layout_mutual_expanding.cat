@@ -1,0 +1,10 @@
+// Mutual expanding recursion is the same infinite layout
+// through two names: A[T] -> B[Vec[T]] -> A[Vec[T]] -> ...
+shape A[T] { b: B[Vec[T]] }
+shape B[T] { a: A[T] }
+
+fn main() -> Int32 {
+    var values: Vec[A[Int32]] = vec[]
+    println(values.len())
+    return 0
+}

@@ -283,6 +283,35 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
     };
 
     for (const auto& imp : imports) {
+        // Without claw.toml only a single .cat file is loaded:
+        // a local import is an added module file, and added
+        // files need a project. Reject it here, before any
+        // sibling file is resolved, with the init tutor --
+        // whether or not the named module file exists. The
+        // staged external roots (core/std/sys) carry no local
+        // file and keep their opaque binding.
+        if (!project.structuredPackage) {
+            const std::string rootSegment =
+                splitModulePath(imp.modulePath).front();
+            const bool externalRoot = !imp.isSuper &&
+                (rootSegment == "core" || rootSegment == "std" ||
+                 rootSegment == "sys");
+            if (!externalRoot) {
+                throwDiagnostic(
+                    importerPath, "module",
+                    "Single-file mode cannot import local module '" +
+                        imp.modulePath +
+                        "': without claw.toml only one .cat file is "
+                        "loaded, and added module files need a "
+                        "project. Hint: run `claw init '" +
+                        project.packageRoot.string() +
+                        "'` to create claw.toml (keep fn main in "
+                        "root main.cat), then pass the project "
+                        "folder; or remove the import and keep "
+                        "everything in this one file.",
+                    spanOr(imp.pathSpan, imp.span));
+            }
+        }
         if (imp.isSuper) {
             for (const auto& item : imp.items) {
                 const size_t moduleIndex = loadUnitRecursive(resolveSiblingModule(importerPath, item.name, spanOr(item.span, imp.span)));

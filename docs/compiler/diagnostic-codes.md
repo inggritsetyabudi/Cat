@@ -23,7 +23,7 @@ from message text. Stage families whose code is the stage itself
 | `CAT0002` | Parse (including named rejections of staged or forbidden syntax) |
 | `CAT0003` | Module loading and imports |
 | `CAT0004` | Entry point (`main.cat` placement and signature at the driver) |
-| `CAT0005` | Unallocated; never issued |
+| `CAT0005` | Config (`claw.toml` invalid: bad TOML string/escape, duplicate key, non-UTF-8, wrong `entry`; legacy manifest spellings such as `claw.yaml` are never parsed and are rejected by name as a workspace error (`CAT0004`)) |
 | `CAT0007` | `claw doc` |
 | `CAT0008` | Release-build summary (warnings treated as errors) |
 | `CAT01xx` | Semantic rules, per category below |
@@ -60,7 +60,7 @@ a generic semantic code.
 | `CAT0110` | Visibility and `share` | Private field or method; module member not shared or not exposed; `share` used where it has no effect; constructing a shape outside its defining module. |
 | `CAT0111` | Invalid declaration or type form | Declaration name casing and reserved names; `main` signature; static form; annotation target; generic/type-argument form (`Pool` without payload, `Fn`/`Tuple` spelled as a type); layout cycles; body-less function. |
 | `CAT0112` | Invalid statement or control context | `stop`/`skip` outside a loop; `try` form; assignment to immutable or invalid target; mutability of receiver/storage; scan form; `if` as a value without `else`; `Self` outside a contract or implements block. |
-| `CAT0113` | Staged or unsupported form | A named staged surface rejected by name (`String.from` sources, `Queue`, `Float128` elements, `to[Char]()`, forms "not part of Cat"). A staged *hint* on another category does not move the diagnostic here. |
+| `CAT0113` | Staged or unsupported form | A named staged surface rejected by name (`String.from` sources, a `Queue` literal, `Float128` elements, `to[Char]()`, forms "not part of Cat"). A staged *hint* on another category does not move the diagnostic here. |
 | `CAT0114` | View, scope, and temporary-owner rule | Borrowed view escaping its owner or named scope; storing a borrowed view in an owned payload, field, or collection; returning `ref mut`; closure capture escape; static `Pool` exclusive-access (`take()`) misuse. Ownership dataflow conflicts stay `CAT02xx`. |
 | `CAT0115` | Raw and foreign boundary | Raw address values or types outside `raw { }` or a safe signature; `raw CStr` outside a `foreign c` signature; using an opaque external value as an ordinary Cat value; foreign signature type not supported. |
 | `CAT0116` | Name used as the wrong kind | A type, contract, module, or function named where a value is required (or called where it is not callable); method/field read through its type name; qualified variant construction; a bare choice case named where no context determines a unique expected choice type (including a pick scrutinee whose patterns determine no unique choice, an ambiguous method receiver/`is` operand/comparison/`Show` position, a closure result without a binder, and a generic type argument nothing binds; one root diagnostic names the candidate choice(s) and tutors annotating the binding, while a sole candidate whose method/tag/operand disagrees keeps the ordinary `CAT0101`/`CAT0103` for that disagreement); reading `_`. |

@@ -1,0 +1,7 @@
+[project]
+name = "revise_bare_case_receiver_closure_is_workspace"
+version = "0.1.0"
+edition = "2025"
+entry = "main.cat"
+
+[dependencies]

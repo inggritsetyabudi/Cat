@@ -70,23 +70,36 @@ const std::vector<HelpCommand>& helpCommands() {
           "`claw llvm [--release] <input> > output.ll`.",
           "An explicit [output] path is used exactly as given. Artifact",
           "paths that would overwrite a source file, or an existing file",
-          "that is not a prior build artifact, are refused."}},
+          "that is not a prior build artifact, are refused.",
+          "Input is a project folder (claw.toml), its claw.toml or root",
+          "main.cat, or a standalone .cat file; a module file inside a",
+          "project is not an entry, build the project root instead.",
+          "Project output is target/debug|release/<name>; a standalone",
+          "file defaults to build/<name> beside it."}},
         {"run", "run [--release] [input] [output]",
          "Build and run a project or a single .cat file",
          {{"--release", "Build with optimizations; warnings are errors"},
           {"-h, --help", "Print this help"}},
-         {"With no [input], the current folder is built and run. Build",
-          "status goes to stderr; the program's own output stays on stdout.",
-          "Like build, run writes no .ll file; use `claw llvm` for IR."}},
+         {"With no [input], the current folder must be a project root",
+          "(claw.toml). A standalone .cat file runs directly; a folder",
+          "without claw.toml is rejected with an init tutor, never",
+          "searched for a lone .cat file. Build status goes to stderr;",
+          "the program's own output stays on stdout. Like build, run",
+          "writes no .ll file; use `claw llvm` for IR."}},
         {"check", "check <input>",
          "Check a program for errors without building it",
          {{"-h, --help", "Print this help"}},
          {"Runs the same semantic, ownership, and MIR gates as build,",
-          "without code generation. Dead code is a warning here."}},
+          "without code generation. Dead code is a warning here.",
+          "A module file inside a project is checked in project",
+          "context; a folder without claw.toml is rejected."}},
         {"validate", "validate <input>",
          "Check a workspace, including its entry point",
          {{"-h, --help", "Print this help"}},
-         {}},
+         {"Like check, plus a required entry point: a project folder,",
+          "its claw.toml or root main.cat, or a standalone file with",
+          "fn main. A module file inside a project is rejected with",
+          "a tutor to the project root."}},
         {"init", "init [folder]",
          "Create a new project (claw.toml and root main.cat)",
          {{"-h, --help", "Print this help"}},
@@ -97,20 +110,25 @@ const std::vector<HelpCommand>& helpCommands() {
          "Format .cat source files; --check only reports changes",
          {{"--check", "Report files that would change; write nothing"},
           {"-h, --help", "Print this help"}},
-         {}},
+         {"An explicitly named file is formatted as given; a folder",
+          "is traversed recursively for .cat files,",
+          "skipping target/, build/, hidden entries, and symlinks."}},
         {"clean", "clean [--cache | --all] [path]",
          "Remove build artifacts",
          {{"--cache", "Remove only target/build/cache/"},
           {"--all", "Remove all of target/ plus legacy build/"},
           {"-h, --help", "Print this help"}},
          {"Without a flag, removes target/debug/, target/release/, and",
-          "legacy build/. [path] must be a project folder containing",
-          "claw.toml; a file or unsafe root is refused, nothing removed."}},
+          "legacy build/. [path] must be the project root folder",
+          "containing claw.toml; a file, a project subfolder, or an",
+          "unsafe root is refused, nothing removed."}},
         {"doc", "doc <source.cat>",
          "Print Markdown documentation for shared items",
          {{"-h, --help", "Print this help"}},
          {"Parses one .cat file and renders documented shared items;",
-          "this is not a semantic check (run `claw check` for that)."}},
+          "a folder is refused (workspace-wide documentation is not",
+          "generated yet). This is not a semantic check; run",
+          "`claw check` for that."}},
         {"hir", "hir <input>",
          "Print the analyzed HIR (compiler inspection output)",
          {{"-h, --help", "Print this help"}},
@@ -137,7 +155,8 @@ const std::vector<HelpCommand>& helpCommands() {
           "lowers (a library module without fn main prints its admitted",
           "functions). With --release it is the exact merged whole-program",
           "module a release build links, under the same admission as",
-          "`claw build --release` (an entry point is required)."}},
+          "`claw build --release` (an entry point is required, so a",
+          "module file inside a project is rejected there)."}},
         {"help", "help [command]",
          "Print help for Claw or one command",
          {{"-h, --help", "Print this help"}},
@@ -244,124 +263,6 @@ std::string lowered(std::string_view text) {
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
     return out;
-}
-
-} // namespace
-
-namespace {
-
-namespace fs = std::filesystem;
-
-// True when `path` itself exists, including as a dangling symlink
-// (fs::exists follows the link and reports a dangling link as
-// missing, which is exactly the case init/clean must not write or
-// delete through).
-bool lexists(const fs::path& path) {
-    std::error_code ec;
-    const auto status = fs::symlink_status(path, ec);
-    return !ec && fs::exists(status);
-}
-
-bool isAncestorOf(const fs::path& ancestor, const fs::path& path) {
-    auto ancestorIt = ancestor.begin();
-    auto pathIt = path.begin();
-    for (; ancestorIt != ancestor.end(); ++ancestorIt, ++pathIt) {
-        if (pathIt == path.end() || *ancestorIt != *pathIt) {
-            return false;
-        }
-    }
-    return pathIt != path.end();
-}
-
-// Strict UTF-8: no overlong forms, no surrogates, nothing above
-// U+10FFFF. A project name that is not UTF-8 cannot be written
-// into claw.toml (TOML documents are UTF-8), so init rejects it
-// before creating anything instead of emitting an invalid file.
-bool isValidUtf8(std::string_view text) {
-    size_t i = 0;
-    while (i < text.size()) {
-        const auto lead = static_cast<unsigned char>(text[i]);
-        if (lead < 0x80) {
-            ++i;
-            continue;
-        }
-        size_t length = 0;
-        char32_t value = 0;
-        char32_t minimum = 0;
-        if ((lead & 0xE0) == 0xC0) {
-            length = 2;
-            value = lead & 0x1F;
-            minimum = 0x80;
-        } else if ((lead & 0xF0) == 0xE0) {
-            length = 3;
-            value = lead & 0x0F;
-            minimum = 0x800;
-        } else if ((lead & 0xF8) == 0xF0) {
-            length = 4;
-            value = lead & 0x07;
-            minimum = 0x10000;
-        } else {
-            return false;
-        }
-        if (i + length > text.size()) {
-            return false;
-        }
-        for (size_t j = 1; j < length; ++j) {
-            const auto continuation =
-                static_cast<unsigned char>(text[i + j]);
-            if ((continuation & 0xC0) != 0x80) {
-                return false;
-            }
-            value = static_cast<char32_t>((value << 6) |
-                                          (continuation & 0x3F));
-        }
-        if (value < minimum || value > 0x10FFFF ||
-            (value >= 0xD800 && value <= 0xDFFF)) {
-            return false;
-        }
-        i += length;
-    }
-    return true;
-}
-
-// Escape a folder name as a TOML basic string body, so a folder
-// named `bad"name` or `bad\name` still produces a claw.toml that
-// parses back to exactly that name. Spaces and non-ASCII UTF-8
-// stay literal; only the characters TOML requires escaped are.
-std::string escapeTomlBasicString(std::string_view text) {
-    static constexpr char kHex[] = "0123456789ABCDEF";
-    std::string out;
-    for (const char c : text) {
-        switch (c) {
-        case '"': out += "\\\""; break;
-        case '\\': out += "\\\\"; break;
-        case '\b': out += "\\b"; break;
-        case '\t': out += "\\t"; break;
-        case '\n': out += "\\n"; break;
-        case '\f': out += "\\f"; break;
-        case '\r': out += "\\r"; break;
-        default:
-            if (static_cast<unsigned char>(c) < 0x20 || c == '\x7f') {
-                out += "\\u00";
-                out += kHex[(static_cast<unsigned char>(c) >> 4) & 0xF];
-                out += kHex[static_cast<unsigned char>(c) & 0xF];
-            } else {
-                out += c;
-            }
-            break;
-        }
-    }
-    return out;
-}
-
-bool writeNewFile(const fs::path& path, const std::string& content) {
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out) {
-        return false;
-    }
-    out << content;
-    out.close();
-    return static_cast<bool>(out);
 }
 
 } // namespace
@@ -522,325 +423,6 @@ std::string buildUnitContext(const claw::workspace::LoadedProject& project,
         else normalized += character;
     }
     return std::string(projectName) + "::" + (normalized.empty() ? unit.path.stem().string() : normalized);
-}
-
-// `claw clean [--cache | --all] [path]`: remove exactly the
-// documented artifact folders of one Claw project, and nothing
-// else. The root must be a project folder (it contains
-// claw.toml): a regular file is never silently promoted to its
-// parent folder, a symlink root is resolved first and judged by
-// its real target, and the filesystem root, the home folder, and
-// any folder containing the home folder are refused even if a
-// stray claw.toml sits there. Every in-scope path is preflighted
-// before anything is removed: an artifact path that is a symlink
-// loses only the link, a symlinked intermediate folder (target/
-// or target/build/) would resolve the removal outside the
-// project and refuses the whole clean, and a non-directory at an
-// artifact path is not an artifact folder and also refuses.
-int runCleanCommand(int argc, char** argv) {
-    std::string mode = "default";
-    bool modeSeen = false;
-    bool targetSeen = false;
-    fs::path target = ".";
-    for (int i = 2; i < argc; ++i) {
-        const std::string_view arg(argv[i]);
-        if (arg == "--cache" || arg == "--all") {
-            if (modeSeen) {
-                std::cerr << cliErrorPrefix()
-                          << "claw clean: give only one of --cache or --all.\n";
-                printCommandHelp("clean", true);
-                return 1;
-            }
-            modeSeen = true;
-            mode = arg;
-        } else if (!arg.empty() && arg.front() == '-') {
-            std::cerr << cliErrorPrefix() << "claw clean: unknown option "
-                      << arg << ".\n";
-            printCommandHelp("clean", true);
-            return 1;
-        } else if (targetSeen) {
-            std::cerr << cliErrorPrefix()
-                      << "claw clean: unexpected extra argument '" << arg
-                      << "'.\n";
-            printCommandHelp("clean", true);
-            return 1;
-        } else {
-            targetSeen = true;
-            target = arg;
-        }
-    }
-
-    std::error_code ec;
-    const auto targetStatus = fs::symlink_status(target, ec);
-    if (ec || !fs::exists(targetStatus)) {
-        std::cerr << "claw clean: path does not exist: " << target.string() << "\n";
-        return 1;
-    }
-    if (!fs::is_directory(target)) {
-        if (fs::is_symlink(targetStatus)) {
-            std::cerr << "claw clean: '" << target.string()
-                      << "' is a symlink that does not resolve to a folder, so nothing was removed. "
-                         "Hint: pass the project folder itself (the folder containing claw.toml).\n";
-        } else {
-            std::cerr << "claw clean: '" << target.string()
-                      << "' is not a folder; clean removes artifacts from a project folder, "
-                         "never from a file's parent folder, so nothing was removed. "
-                         "Hint: pass the folder that contains claw.toml, for example `claw clean .` inside the project.\n";
-        }
-        return 1;
-    }
-    const fs::path root = fs::canonical(target, ec);
-    if (ec) {
-        std::cerr << "claw clean: cannot resolve path: " << target.string()
-                  << ": " << ec.message() << "\n";
-        return 1;
-    }
-    if (root == root.root_path()) {
-        std::cerr << "claw clean: refusing to clean the filesystem root '" << root.string()
-                  << "'; nothing was removed. Hint: pass a project folder.\n";
-        return 1;
-    }
-    const char* homeEnv = std::getenv("HOME");
-    if (homeEnv == nullptr || homeEnv[0] == '\0') {
-        homeEnv = std::getenv("USERPROFILE");
-    }
-    if (homeEnv != nullptr && homeEnv[0] != '\0') {
-        std::error_code homeEc;
-        const fs::path home = fs::canonical(fs::path(homeEnv), homeEc);
-        if (!homeEc && (root == home || isAncestorOf(root, home))) {
-            std::cerr << "claw clean: refusing to clean '" << root.string()
-                      << "' because it is your home folder or contains it; nothing was removed. "
-                         "Hint: pass the project folder inside it.\n";
-            return 1;
-        }
-    }
-    if (!fs::is_regular_file(root / "claw.toml")) {
-        std::cerr << "claw clean: '" << root.string()
-                  << "' is not a Claw project folder (no claw.toml), so nothing was removed. "
-                     "Hint: run `claw clean` inside a project folder or pass its path; "
-                     "`claw init <folder>` creates a project.\n";
-        return 1;
-    }
-
-    // The documented scopes, with the intermediate folders whose
-    // being a symlink would move the removal outside the project.
-    struct ArtifactPath {
-        fs::path path;
-        std::vector<fs::path> intermediates;
-    };
-    std::vector<ArtifactPath> scope;
-    std::string scopeText;
-    if (mode == "--cache") {
-        scope.push_back({root / "target" / "build" / "cache",
-                         {root / "target", root / "target" / "build"}});
-        scopeText = "target/build/cache";
-    } else if (mode == "--all") {
-        scope.push_back({root / "target", {}});
-        scope.push_back({root / "build", {}});
-        scopeText = "target or build";
-    } else {
-        scope.push_back({root / "target" / "debug", {root / "target"}});
-        scope.push_back({root / "target" / "release", {root / "target"}});
-        scope.push_back({root / "build", {}});
-        scopeText = "target/debug, target/release, or build";
-    }
-
-    struct PlannedRemoval {
-        fs::path path;
-        bool linkOnly;
-    };
-    std::vector<PlannedRemoval> plan;
-    for (const auto& artifact : scope) {
-        for (const auto& intermediate : artifact.intermediates) {
-            std::error_code statusEc;
-            const auto status = fs::symlink_status(intermediate, statusEc);
-            if (!statusEc && fs::is_symlink(status)) {
-                std::cerr << "claw clean: '" << intermediate.string()
-                          << "' is a symlink, so removing '" << artifact.path.string()
-                          << "' would delete outside the project folder; nothing was removed. "
-                             "Hint: replace the symlink with a real folder inside the project, "
-                             "or remove the stale link yourself.\n";
-                return 1;
-            }
-        }
-        std::error_code statusEc;
-        const auto status = fs::symlink_status(artifact.path, statusEc);
-        if (statusEc || !fs::exists(status)) {
-            continue;
-        }
-        if (fs::is_symlink(status)) {
-            plan.push_back({artifact.path, true});
-        } else if (fs::is_directory(status)) {
-            plan.push_back({artifact.path, false});
-        } else {
-            std::cerr << "claw clean: '" << artifact.path.string()
-                      << "' exists but is not a folder, so it is not a build artifact folder; "
-                         "nothing was removed. Hint: move that file aside yourself if this path "
-                         "should hold build artifacts.\n";
-            return 1;
-        }
-    }
-
-    if (plan.empty()) {
-        std::cout << "Nothing to clean in " << root.string() << ": no " << scopeText
-                  << " to remove.\n";
-        return 0;
-    }
-    size_t totalEntries = 0;
-    for (const auto& removal : plan) {
-        std::error_code removeEc;
-        size_t removed = 0;
-        if (removal.linkOnly) {
-            removed = fs::remove(removal.path, removeEc) ? 1 : 0;
-        } else {
-            removed = fs::remove_all(removal.path, removeEc);
-        }
-        if (removeEc) {
-            std::cerr << "claw clean: failed to remove '" << removal.path.string()
-                      << "': " << removeEc.message() << "\n";
-            return 1;
-        }
-        totalEntries += removed;
-        std::cout << "Removed " << removal.path.string() << " (" << removed
-                  << (removed == 1 ? " entry" : " entries") << ")\n";
-    }
-    std::cout << "Cleaned " << root.string() << ": " << plan.size()
-              << (plan.size() == 1 ? " artifact path, " : " artifact paths, ")
-              << totalEntries << (totalEntries == 1 ? " entry" : " entries")
-              << " removed.\n";
-    return 0;
-}
-
-// `claw init [folder]`: create claw.toml + root main.cat (the one
-// fn main of a project lives in root main.cat, declared by
-// entry = "main.cat"). Everything that can refuse is checked
-// before anything is created or written, so a refused init
-// leaves the folder exactly as it was: the folder name must be
-// usable as the TOML project name (valid UTF-8; quotes,
-// backslashes, spaces, and unicode are escaped, not rejected),
-// an existing claw.toml means the folder is already a project,
-// and an existing main.cat is kept only when it is a regular
-// file -- a symlink or folder there is never written through.
-// main.cat is written before claw.toml, so the manifest is the
-// commit marker: an interrupted init can simply be rerun.
-int runInitCommand(int argc, char** argv) {
-    if (argc > 3 || (argc > 2 && std::string_view(argv[2]).rfind("-", 0) == 0)) {
-        std::cerr << cliErrorPrefix() << (argc > 3
-            ? "claw init: unexpected extra argument '" + std::string(argv[3]) + "'."
-            : "claw init: unknown option " + std::string(argv[2]) + ".") << "\n";
-        printCommandHelp("init", true);
-        return 1;
-    }
-    const fs::path dir = argc > 2 ? argv[2] : ".";
-    std::error_code ec;
-    fs::path absoluteDir = fs::absolute(dir, ec).lexically_normal();
-    // A trailing separator (`claw init my_project/`) leaves an
-    // empty filename; step up to the named folder itself. The
-    // filesystem root stays nameless and is refused below.
-    while (absoluteDir.filename().empty() &&
-           absoluteDir.parent_path() != absoluteDir) {
-        absoluteDir = absoluteDir.parent_path();
-    }
-    if (ec) {
-        std::cerr << "claw init: cannot resolve project folder: " << dir.string() << "\n";
-        return 1;
-    }
-    const std::string name = absoluteDir.filename().string();
-    if (name.empty() || name == "." || name == "..") {
-        std::cerr << "claw init: cannot derive a project name from '" << dir.string()
-                  << "'; nothing was created. Hint: run `claw init <folder>` with a named "
-                     "folder, for example `claw init my_project`.\n";
-        return 1;
-    }
-    if (!isValidUtf8(name)) {
-        std::cerr << "claw init: the folder name is not valid UTF-8, so it cannot be written "
-                     "as the project name in claw.toml; nothing was created. "
-                     "Hint: rename the folder to a UTF-8 name, then run `claw init` again.\n";
-        return 1;
-    }
-    if (lexists(dir) && !fs::is_directory(dir)) {
-        std::cerr << "claw init: '" << dir.string()
-                  << "' already exists and is not a folder; nothing was created. "
-                     "Hint: pass a new folder name or an existing folder.\n";
-        return 1;
-    }
-    const fs::path manifest = dir / "claw.toml";
-    const fs::path entry = dir / "main.cat";
-    if (lexists(manifest)) {
-        std::cerr << "claw init: " << manifest.string()
-                  << " already exists; this folder is already a Claw project. Nothing was changed.\n";
-        return 1;
-    }
-    bool keepEntry = false;
-    if (lexists(entry)) {
-        std::error_code statusEc;
-        const auto status = fs::symlink_status(entry, statusEc);
-        if (statusEc || !fs::is_regular_file(status)) {
-            std::cerr << "claw init: " << entry.string()
-                      << " already exists but is not a regular file, so init will not write "
-                         "through it; nothing was created. Hint: move it aside, then run "
-                         "`claw init` again.\n";
-            return 1;
-        }
-        keepEntry = true;
-    }
-
-    // Remember which ancestor folders init is about to create so
-    // a failed init can roll them back (deepest first, and only
-    // while still empty: fs::remove on a folder refuses otherwise).
-    std::vector<fs::path> createdDirs;
-    for (fs::path ancestor = absoluteDir; !lexists(ancestor);
-         ancestor = ancestor.parent_path()) {
-        createdDirs.push_back(ancestor);
-        if (ancestor == ancestor.parent_path()) {
-            break;
-        }
-    }
-    const auto rollbackDirs = [&createdDirs]() {
-        for (const auto& created : createdDirs) {
-            std::error_code removeEc;
-            fs::remove(created, removeEc);
-        }
-    };
-
-    fs::create_directories(dir, ec);
-    if (ec || !fs::is_directory(dir)) {
-        rollbackDirs();
-        std::cerr << "claw init: cannot create project folder: " << dir.string() << "\n";
-        return 1;
-    }
-
-    bool wroteEntry = false;
-    if (!keepEntry) {
-        wroteEntry = writeNewFile(
-            entry, "fn main() -> Int32 {\n    println(\"Hello, Cat!\")\n    return 0\n}\n");
-        if (!wroteEntry) {
-            std::error_code removeEc;
-            fs::remove(entry, removeEc);
-            rollbackDirs();
-            std::cerr << "claw init: cannot write file: " << entry.string() << "\n";
-            return 1;
-        }
-    }
-    const std::string manifestText =
-        "[project]\nname = \"" + escapeTomlBasicString(name) +
-        "\"\nversion = \"0.1.0\"\nedition = \"2025\"\n"
-        "entry = \"main.cat\"\n\n[dependencies]\n";
-    if (!writeNewFile(manifest, manifestText)) {
-        std::error_code removeEc;
-        fs::remove(manifest, removeEc);
-        if (wroteEntry) {
-            fs::remove(entry, removeEc);
-        }
-        rollbackDirs();
-        std::cerr << "claw init: cannot write file: " << manifest.string() << "\n";
-        return 1;
-    }
-
-    std::cout << "Created project " << name << " (" << manifest.string() << ", "
-              << entry.string() << (keepEntry ? "; kept the existing main.cat" : "")
-              << ")\n";
-    return 0;
 }
 
 } // namespace driver_detail

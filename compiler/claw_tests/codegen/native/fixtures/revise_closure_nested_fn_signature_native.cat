@@ -1,0 +1,7 @@
+// Nested fn signature lowers natively (integrasi29
+// parity admission/ABI).
+fn apply(f: fn(fn() -> Int32) -> Int32) -> Int32 { return f(|| 41) }
+fn main() -> Int32 {
+    println(apply(|g: fn() -> Int32| g()))
+    return 0
+}

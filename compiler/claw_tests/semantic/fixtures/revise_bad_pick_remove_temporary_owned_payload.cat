@@ -1,0 +1,18 @@
+// The Map.remove form of the temporary-pick boundary:
+// `table.remove(...)` returns a temporary Maybe[String],
+// so picking it directly rejects CAT0201 with the same
+// local-variable tutor as a call temporary.
+fn main() -> Int32 {
+    var table = Map[Int32, String].default()
+    val inserted = table.insert(1, "one".to_string())
+    pick inserted {
+        Some(old) { println(old.as_str()) }
+        None { println("inserted") }
+    }
+    val key: Int32 = 1
+    pick table.remove(ref key) {
+        Some(text) { println(text.as_str()) }
+        None { println("missing") }
+    }
+    return 0
+}

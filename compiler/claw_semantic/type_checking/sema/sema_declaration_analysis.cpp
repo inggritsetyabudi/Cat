@@ -210,9 +210,10 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                     }
                 } else if (valueType.name != "Never" && currentSignature &&
                            typeCarriesBorrow(currentSignature->returnType)) {
-                    const bool returnTypeMatches = currentSignature->returnType.isView()
-                        ? canBorrowAsView(valueType, currentSignature->returnType)
-                        : canAssignType(valueType, currentSignature->returnType);
+                    const bool returnTypeMatches = valueType.isUnknown() ||
+                        (currentSignature->returnType.isView()
+                             ? canBorrowAsView(valueType, currentSignature->returnType)
+                             : canAssignType(valueType, currentSignature->returnType));
                     if (!returnTypeMatches) {
                         reportError(
                             tailExprStmt,
@@ -222,6 +223,7 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                     recordViewReturnSources(tailExprStmt->expr.get(),
                                             tailExprStmt);
                 } else if (valueType.name != "Never" && currentSignature && currentFunction &&
+                           !valueType.isUnknown() &&
                            !canAssignType(valueType, currentSignature->returnType) &&
                            !canCopyOutPlain(valueType, currentSignature->returnType)) {
                     reportError(

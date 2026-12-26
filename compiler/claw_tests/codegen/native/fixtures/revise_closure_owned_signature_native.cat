@@ -1,0 +1,80 @@
+// Owned closure signatures and borrowed-bits captures
+// (integrasi29), exact debug and release: fn(String)->String,
+// owned parameter/return, Vec/shape/Maybe[String] signatures,
+// generic maker[String], a field signature, and borrow
+// captures of Str/ref/ref mut (read-only)/Maybe[Span]. The
+// owner mutates after each borrow-capture closure's last
+// call. Borrowed and nested fn signatures lower natively
+// too (revise_closure_signature_native.cat).
+shape Point { n: Int32, name: String }
+fn maker[T]() -> fn(T) -> T { return |x| x }
+shape Holder { f: fn(String) -> String }
+fn apply_vec(f: fn(Vec[Int32]) -> Int32) -> Int32 { return f(vec[41]) }
+fn main() -> Int32 {
+    val echo = |text: String| text
+    println(echo("cat".to_string()))
+    println(echo("dog".to_string()))
+    val len_of = |text: String| text.len()
+    println(len_of("hello".to_string()))
+    var captured = "captured".to_string()
+    val make = move || captured.clone()
+    println(make())
+    println(make())
+    val vec_len = |values: Vec[Int32]| values.len()
+    println(vec_len(vec[1, 2, 3]))
+    println(apply_vec(|values: Vec[Int32]| values[0]))
+    val maybe_name: fn(Int32) -> Maybe[String] = |n: Int32| -> {
+        if n == 1 { return Some("one".to_string()) }
+        return Some("two".to_string())
+    }
+    val chosen = maybe_name(2)
+    pick chosen {
+        Some(name) { println(name.as_str()) }
+        None { println("none") }
+    }
+    val point_id = |p: Point| p
+    val p = point_id(Point { n: 42, name: "b".to_string() })
+    println(p.n)
+    println(p.name.as_str())
+    val generic_echo = maker[String]()
+    println(generic_echo("cat".to_string()))
+    val holder = Holder { f: |s: String| s }
+    println(holder.f("abc".to_string()))
+    var text = "alpha".to_string()
+    val t = text.as_str()
+    val read_t = || t.len()
+    println(read_t())
+    text = "beta-longer".to_string()
+    println(text.len())
+    var x: Int32 = 42
+    val r: ref Int32 = ref x
+    val read_r = || r + 0
+    println(read_r())
+    x = 10
+    println(x)
+    var y: Int32 = 42
+    val rm: ref mut Int32 = ref mut y
+    val read_rm = || rm + 0
+    println(read_rm())
+    y = 10
+    println(y)
+    var values = vec[41, 2]
+    val maybe_span: Maybe[Span[Int32]] = Some(values.span())
+    val read_maybe = || -> {
+        pick maybe_span {
+            Some(view) { return view[0] }
+            None { return 0 }
+        }
+    }
+    println(read_maybe())
+    values.push(3)
+    println(values.len())
+    var i: Int32 = 0
+    var total: Int32 = 0
+    loop i < 100 {
+        total += echo("x".to_string()).len() as Int32
+        i += 1
+    }
+    println(total)
+    return 0
+}

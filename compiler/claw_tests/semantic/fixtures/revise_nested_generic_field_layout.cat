@@ -1,0 +1,32 @@
+// Finite nested generic fields check: depth 2-4, Vec and
+// Pool payloads, and a choice payload. The expanding
+// definition in revise_bad_generic_layout_expanding.cat
+// stays a named layout cycle.
+shape Wrap[T] { value: T }
+shape Holder { w: Wrap[Wrap[Int32]] }
+shape Deep { w: Wrap[Wrap[Wrap[Wrap[Int32]]]] }
+shape VecHolder { items: Vec[Wrap[Wrap[Int32]]] }
+shape PoolHolder { pool: Pool[Wrap[Wrap[Int32]], 2] }
+choice Payload {
+    wrap(Wrap[Wrap[Int32]])
+    none
+}
+
+fn main() -> Int32 {
+    val holder = Holder { w: Wrap { value: Wrap { value: 7 } } }
+    val deep = Deep { w: Wrap { value: Wrap { value: Wrap { value: Wrap { value: 8 } } } } }
+    var vec_holder = VecHolder { items: vec[Wrap { value: Wrap { value: 7 } }] }
+    vec_holder.items.push(Wrap { value: Wrap { value: 9 } })
+    var pool_holder = PoolHolder { pool: Pool[Wrap[Wrap[Int32]], 2].new() }
+    val id = pool_holder.pool.alloc(Wrap { value: Wrap { value: 7 } })
+    println(holder.w.value.value)
+    println(deep.w.value.value.value.value)
+    println(vec_holder.items[1].value.value)
+    println(pool_holder.pool.get(id).value.value)
+    val payload: Payload = wrap(Wrap { value: Wrap { value: 10 } })
+    pick payload {
+        wrap(inner) { println(inner.value.value) }
+        none { println(0) }
+    }
+    return 0
+}

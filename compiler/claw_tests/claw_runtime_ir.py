@@ -1,10 +1,20 @@
 #!/usr/bin/env python3
 """Shared Fase 3 relink helpers: IR runtime text + LLVM 23 clang probe.
 
-The C runtime is retired. Suites that relink a program ``.ll`` (sanitizer
-or O0/O2 verification) link it against ``runtime-ir.ll`` instead: the IR
-runtime text written by the ``claw-runtime-ir`` helper executable that
-ships beside ``claw`` in a product build (``claw-runtime-ir <path>``).
+The C runtime is retired. Non-sanitizer O0/O2 verification relinks link
+a program ``.ll`` against ``runtime-ir.ll``: the IR runtime text written
+by the ``claw-runtime-ir`` helper executable that ships beside ``claw``
+in a product build (``claw-runtime-ir <path>``).
+
+Sanitizer relinks must NOT do that: a bare ``-fsanitize=address`` over
+separate program/runtime IR instruments no memory access (no function
+carries ``sanitize_address``; measured 25 Dec 2026). They go through
+``whole_program_sanitizer_ir`` / ``sanitizer_library_ir`` below, which
+ask the helper for the merged, attribute-marked combined module, then
+relink that one module at ``-O0`` (a second optimization pipeline
+would eliminate accesses before the ASan pass sees them).
+``-fsanitize=undefined`` over IR creates no UBSan checks in LLVM 23;
+the flag is kept for runtime/interceptor parity, not coverage.
 
 ``CLAW_RUNTIME_IR`` overrides generation: a value ending in ``.ll`` is a
 pre-generated runtime-ir file used as-is; any other value is the helper
@@ -44,25 +54,74 @@ class RelinkFailure(RuntimeError):
     pass
 
 
+def runtime_ir_helper(claw: Path) -> Path:
+    """Resolve the claw-runtime-ir helper executable.
+
+    A ``CLAW_RUNTIME_IR`` override ending in ``.ll`` is a pre-generated
+    runtime text: enough for separate-module verification relinks, but
+    it cannot produce the combined sanitizer module, so asking for the
+    helper under that override is a hard, honest failure.
+    """
+    override = os.environ.get("CLAW_RUNTIME_IR")
+    if override:
+        if override.endswith(".ll"):
+            raise RelinkFailure(
+                "combined sanitizer IR needs the claw-runtime-ir helper "
+                f"binary; CLAW_RUNTIME_IR={override} is a pre-generated "
+                ".ll, which cannot merge/mark the module (unset it or "
+                "point it at the helper executable)")
+        return Path(override)
+    helper = claw.resolve().parent / (
+        "claw-runtime-ir.exe" if os.name == "nt" else "claw-runtime-ir")
+    if not helper.is_file():
+        raise RelinkFailure(
+            f"claw-runtime-ir helper missing beside claw: {helper} "
+            "(product build ships it; set CLAW_RUNTIME_IR to the "
+            "helper path)")
+    return helper
+
+
+def _combined_sanitizer_ir(claw: Path, mode: str, program_ir: Path,
+                           dest: Path) -> Path:
+    helper = runtime_ir_helper(claw)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    result = subprocess.run(
+        [str(helper), mode, str(program_ir), str(dest)],
+        text=True, capture_output=True, timeout=300, check=False)
+    if result.returncode != 0 or not dest.is_file() or not dest.stat().st_size:
+        raise RelinkFailure(
+            f"claw-runtime-ir {mode} failed for {program_ir}: "
+            f"rc={result.returncode}\n{result.stdout}{result.stderr}")
+    return dest
+
+
+def whole_program_sanitizer_ir(claw: Path, program_ir: Path,
+                               dest: Path) -> Path:
+    """Merged program+runtime module (exact release transform),
+    ``sanitize_address``-marked, for a sanitizer relink at ``-O0``."""
+    return _combined_sanitizer_ir(
+        claw, "--whole-program-sanitizer", program_ir, dest)
+
+
+def sanitizer_library_ir(claw: Path, program_ir: Path,
+                         dest: Path) -> Path:
+    """Merged+marked module with ``share`` exports preserved (no
+    internalize/globaldce) for C-harness library suites; relink the
+    one module plus harness at ``-O0``."""
+    return _combined_sanitizer_ir(
+        claw, "--sanitizer-library", program_ir, dest)
+
+
 def runtime_ir(claw: Path, dest_dir: Path) -> Path:
     """Return a runtime-ir.ll for relinking against `claw`'s program IR."""
     override = os.environ.get("CLAW_RUNTIME_IR")
-    if override:
+    if override and override.endswith(".ll"):
         path = Path(override)
-        if override.endswith(".ll"):
-            if not path.is_file():
-                raise RelinkFailure(
-                    f"CLAW_RUNTIME_IR={override} is not a file")
-            return path.resolve()
-        helper = path
-    else:
-        helper = claw.resolve().parent / (
-            "claw-runtime-ir.exe" if os.name == "nt" else "claw-runtime-ir")
-        if not helper.is_file():
+        if not path.is_file():
             raise RelinkFailure(
-                f"claw-runtime-ir helper missing beside claw: {helper} "
-                "(product build ships it; set CLAW_RUNTIME_IR to a "
-                "pre-generated runtime-ir.ll or helper path)")
+                f"CLAW_RUNTIME_IR={override} is not a file")
+        return path.resolve()
+    helper = runtime_ir_helper(claw)
     dest_dir.mkdir(parents=True, exist_ok=True)
     output = dest_dir / "runtime-ir.ll"
     result = subprocess.run([str(helper), str(output)], text=True,

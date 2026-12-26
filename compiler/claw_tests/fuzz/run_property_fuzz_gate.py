@@ -172,8 +172,10 @@ this gate stays the structured exact-oracle half. Families:
            alpha tag code is outside Equal, so alpha(k) and
            beta(k) coexist and a duplicate alpha keeps the stored
            tag code; the owned-payload form alpha(String) uses
-           the writable variant-only Equal -- pick through a ref
-           is CAT0201 today even binding only copy payloads --
+           the writable variant-only Equal (kept as a generator-
+           coverage choice; pick-ref since integrasi28 binds an
+           owned payload as `ref payload`, so a discriminating
+           Equal is writable too) --
            with the derived Show scan pinning the kept payload)
            and generic Wrap[T] keys (unconditional generic
            Hash/Equal over T; only the id discriminates, across
@@ -799,8 +801,10 @@ fn main() -> Int32 {{
                     files={"main.cat": main, "src/lib.cat": lib},
                     entry="main.cat",
                     stdout=f"{len(word)}\n{n}\n{word2}\n")
-    # Three modules: main -> src.mid -> src.leaf, with claw.toml on
-    # alternating rounds so the workspace config path is covered.
+    # Three modules: main -> src.mid -> src.leaf. The project
+    # manifest is written explicitly on alternating rounds and
+    # synthesized by write_case on the others; both must load
+    # the same project.
     x, c = rng.randint(1, 50), rng.randint(1, 20)
     files = {
         "main.cat": f"""import src.mid.{{ score }}
@@ -3635,13 +3639,12 @@ implements Key with Equal {
 # variant first and payload subset second (alpha(1, tag) and
 # beta(1) share a hash and an id yet are distinct keys; a duplicate
 # alpha carries a different tag code and the stored one is kept).
-# The owned-payload form alpha(String) cannot be picked through a
-# ref today (CAT0201 even when only copy payloads are bound and
-# the owned payload is wildcarded), so no discriminating Equal
-# over its payload is writable; that family uses the writable
-# variant-only Equal via `is` and pins the kept owned payload
-# with the derived Show scan, and the CAT0201 limitation is
-# recorded as residual in the lane changelog with a repro.
+# The owned-payload form alpha(String) can be picked through a
+# ref since integrasi28 (pick-ref binds the owned payload as a
+# read-only `ref payload`), so a discriminating Equal over its
+# payload is writable; that family keeps the variant-only Equal
+# via `is` as a generator-coverage choice and pins the kept
+# owned payload with the derived Show scan.
 # The generic key's hand-written Hash/Equal are unconditional over
 # T (no T: Hash bound), so Wrap[String], Wrap[Vec[String]],
 # Wrap[Wrap[String]], and zero-size Wrap[Empty] all collide in one
@@ -3742,10 +3745,11 @@ def gen_choice_hash_key_valid(rng, i):
     payload outside Equal, so a duplicate alpha proves the stored
     key is kept, while alpha(k) and beta(k) prove variant
     discrimination under total collision. The fourth family is
-    the owned-payload form (alpha(String)): pick through a ref
-    is CAT0201 today even binding only copy payloads, so its
-    Equal is the writable variant-only form and the derived
-    Show scan pins which owned payload was kept.
+    the owned-payload form (alpha(String)): pick-ref (integrasi28)
+    binds its owned payload as `ref payload`, so a discriminating
+    Equal is writable; the family keeps the variant-only form as
+    a coverage choice and the derived Show scan pins which owned
+    payload was kept.
     """
     family = i % 4
     const = rng.choice(CONST_HASH_VALUES)
@@ -3974,13 +3978,12 @@ def gen_choice_hash_key_valid(rng, i):
         lines.append("    println(values.len())")
         out.append(str(len(model)))
     else:  # owned String payload key, variant-only Equal
-        # A choice variant carrying an owned payload cannot be
-        # picked through a `ref` today (CAT0201 rejects the pick
-        # even when only copy payloads are bound and the owned
-        # payload is wildcarded), so a discriminating Equal over
-        # the payload is not writable; the honest writable form
-        # is variant-only Equal via `is`, with the stored key
-        # pinned by the derived Show scan. Duplicate inserts with
+        # Pick-ref (integrasi28) binds an owned payload through a
+        # `ref` scrutinee as a read-only `ref payload`, so a
+        # discriminating Equal over the payload is writable; this
+        # family keeps variant-only Equal via `is` as a generator-
+        # coverage choice, with the stored key pinned by the
+        # derived Show scan. Duplicate inserts with
         # a different owned payload prove the first key is kept
         # and the incoming payload dropped under total collision.
         header = """@derive(Show)
@@ -4706,8 +4709,21 @@ def run_bounded(argv, timeout, cwd):
 
 
 def write_case(work, case):
-    """Materialize every file of the case; return the entry path."""
-    for rel, body in case.files.items():
+    """Materialize every file of the case; return the entry path.
+
+    A case with more than one .cat file is a project, so it
+    carries claw.toml like any user workspace (without one,
+    only a single .cat file loads and local imports are
+    rejected); a case that writes its own claw.toml keeps it.
+    """
+    files = dict(case.files)
+    cat_files = [rel for rel in files if rel.endswith(".cat")]
+    if len(cat_files) > 1 and "claw.toml" not in files:
+        files["claw.toml"] = (
+            '[project]\nname = "fuzz-case"\nversion = "0.1.0"\n'
+            'edition = "2025"\nentry = "main.cat"\n\n'
+            '[dependencies]\n').encode()
+    for rel, body in files.items():
         path = work / rel
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(body)

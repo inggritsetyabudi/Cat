@@ -4,10 +4,8 @@
 #include "claw_frontend/lexer/lexer.h"
 #include "claw_frontend/parser/parser.h"
 
-#include <array>
 #include <fstream>
 #include <sstream>
-#include <stdexcept>
 #include <utility>
 
 namespace claw::workspace {
@@ -21,11 +19,26 @@ std::filesystem::path ProjectLoader::normalizePath(const std::filesystem::path& 
     return (ec ? path : absolute).lexically_normal();
 }
 
-std::optional<std::filesystem::path> ProjectLoader::findWorkspaceRoot(const std::filesystem::path& startDir) const {
+// A project is exactly a folder containing claw.toml. There
+// is no second manifest spelling (claw.yaml, project.toml,
+// ... were archive-design names, deleted rather than kept as
+// a parallel form) and root main.cat alone does not make a
+// folder a project: without claw.toml only a single .cat
+// file is loaded.
+bool ProjectLoader::hasProjectManifest(const std::filesystem::path& dir) const {
+    std::error_code ec;
+    return std::filesystem::is_regular_file(dir / "claw.toml", ec);
+}
+
+// Nearest ancestor (starting at startDir itself) that is a
+// project root. Nearest wins, so a nested project inside a
+// project is its own root and a module file belongs to the
+// innermost project containing it.
+std::optional<std::filesystem::path> ProjectLoader::findProjectRoot(const std::filesystem::path& startDir) const {
     auto current = normalizePath(startDir);
 
     while (!current.empty()) {
-        if (std::filesystem::exists(current / "main.cat")) {
+        if (hasProjectManifest(current)) {
             return current;
         }
         if (current == current.root_path()) {
@@ -35,31 +48,6 @@ std::optional<std::filesystem::path> ProjectLoader::findWorkspaceRoot(const std:
     }
 
     return std::nullopt;
-}
-
-std::optional<std::filesystem::path> ProjectLoader::detectWorkspaceConfig(const std::filesystem::path& rootDir) const {
-    static const std::array<const char*, 6> preferredNames = {
-        "claw.toml",
-        "claw.yaml",
-        "claw.yml",
-        "project.toml",
-        "project.yaml",
-        "project.yml",
-    };
-
-    for (const auto* name : preferredNames) {
-        const auto candidate = normalizePath(rootDir / name);
-        if (std::filesystem::exists(candidate) && std::filesystem::is_regular_file(candidate)) {
-            return candidate;
-        }
-    }
-
-    return std::nullopt;
-}
-
-bool ProjectLoader::isSupportedConfigFile(const std::filesystem::path& path) const {
-    const auto extension = path.extension().string();
-    return extension == ".toml" || extension == ".yaml" || extension == ".yml";
 }
 
 std::string ProjectLoader::readFileText(const std::filesystem::path& path) const {

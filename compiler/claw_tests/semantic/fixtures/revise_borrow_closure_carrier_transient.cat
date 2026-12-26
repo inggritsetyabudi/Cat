@@ -1,0 +1,81 @@
+// Closure transient carrier (integrasi29): a borrow-capture
+// closure over a Span/Str/ref/Maybe[Span] carrier that does
+// not escape ends its guard at the call/last use, so the
+// owner may mutate afterwards. Immediate, argument, named,
+// method-argument, mixed borrow, branch-call, shadowed
+// parameter, and carrier-result shapes are exact native.
+fn apply(f: fn() -> Int32) -> Int32 { return f() }
+shape Runner { n: Int32 }
+implements Runner {
+    fn apply(self: ref, f: fn() -> Int32) -> Int32 { return f() + self.n }
+}
+fn main() -> Int32 {
+    var a = vec[1, 2]
+    val s = a.span()
+    println((|| s[0])())
+    a.push(4)
+    println(a.len())
+    var b = vec[10, 20]
+    val sb = b.span()
+    println(apply(|| sb[1]))
+    b.push(30)
+    println(b.len())
+    var text = "alpha".to_string()
+    val t = text.as_str()
+    val f = || t.len()
+    println(f())
+    text = "beta-longer".to_string()
+    println(text.len())
+    var x: Int32 = 2
+    val r: ref Int32 = ref x
+    val g = || r + 40
+    println(g())
+    x = 10
+    println(x)
+    var c = vec[3, 4]
+    val sc = c.span()
+    val maybe: Maybe[Span[Int32]] = Some(sc)
+    val h = || -> {
+        pick maybe {
+            Some(view) { return view[0] }
+            None { return 0 }
+        }
+    }
+    println(h())
+    c.push(5)
+    println(c.len())
+    var d = vec[7]
+    val sd = d.span()
+    var owned = "owned".to_string()
+    val mixed = || sd[0] + owned.len() as Int32
+    println(mixed())
+    d.push(8)
+    owned = "changed-longer".to_string()
+    println(d.len())
+    println(owned.len())
+    var e = vec[9]
+    val se = e.span()
+    val runner = Runner { n: 33 }
+    println(runner.apply(|| se[0]))
+    e.push(10)
+    println(e.len())
+    var branch = vec[11]
+    val sbr = branch.span()
+    val bf = || sbr[0]
+    if branch.len() == 1 { println(bf()) }
+    branch.push(12)
+    println(branch.len())
+    var shadow = vec[41, 2]
+    val ssh = shadow.span()
+    val sf = |s: Int32| s + ssh[0]
+    println(sf(1))
+    shadow.push(3)
+    println(shadow.len())
+    var result_text = "alpha".to_string()
+    val rt = result_text.as_str()
+    val u = (|| rt)()
+    println(u)
+    result_text = "beta-longer".to_string()
+    println(result_text.len())
+    return 0
+}

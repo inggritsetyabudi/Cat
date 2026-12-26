@@ -104,29 +104,20 @@ bool default_supported(
         return true;
     }
     switch (resolved->kind) {
+    case DirectTypeKind::Vec:
     case DirectTypeKind::Set:
     case DirectTypeKind::Map:
     case DirectTypeKind::Queue:
         // Empty container: no element/key/value is constructed,
-        // so no element Default is required -- Set[Token]
-        // defaults empty even when Token has no Default of its
-        // own. (Vec keeps its established element-mirroring
-        // contract below; the empty Set/Map/Queue is the
-        // frozen default.) The type already resolved above, so
-        // the header layout and drop are defined.
+        // so no element Default is required -- Vec[fn(A) -> R],
+        // Vec[Arena[T]], and Set[Token] all default empty even
+        // when the element has no Default of its own, exactly
+        // as the frontend contract admits them (check accepts
+        // `Vec[fn() -> Int32].default()`; the carrier-capture
+        // release fixtures rebind through it). The type already
+        // resolved above, so the header layout and drop are
+        // defined, and the builder stores the zero header.
         return true;
-    case DirectTypeKind::Vec:
-        // Empty Vec: the frontend admits the contract exactly when
-        // the element does, so mirror that even though no element
-        // is constructed. An element already being checked is a
-        // recursive derived shape (`Node { kids: Vec[Node] }`):
-        // the empty Vec is the base case, so it holds coinductively
-        // and construction terminates.
-        if (active.contains(
-                strip_direct_ref(normalize_direct_type(resolved->element_type)))) {
-            return true;
-        }
-        return default_supported(program, resolved->element_type, active);
     case DirectTypeKind::Array:
         // Elementwise Array: every element is constructed, so the
         // element must be supported outright.

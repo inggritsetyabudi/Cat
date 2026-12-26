@@ -1,8 +1,8 @@
 // Borrow-capture closure result roots at the captured owner,
 // not the closure environment: rebinding the closure slot
 // under the live result is legal, and the owner may change
-// once the result is done. Check-only: a borrow-capture
-// closure returning Str is staged in the native backend.
+// once the result is done. Native exact debug and
+// release (integrasi29 closure signature/capture parity).
 fn main() -> Int32 {
     var owner = "borrowed".to_string()
     var h = || owner.as_str()

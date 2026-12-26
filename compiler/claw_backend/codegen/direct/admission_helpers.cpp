@@ -79,18 +79,20 @@ DirectTypeInfo require_admitted_type(
         return false;
     };
     if (type_text_str.find("fn(") != std::string::npos) {
-        detail += " (closure lowering admits a `fn(A) -> R` value with "
-                  "plain and owned/aggregate borrow captures that "
-                  "stay local, owned/aggregate `move` captures, "
-                  "and scalar/Str parameters and a scalar/Str/Unit "
-                  "return in this slice, stored in a field, "
-                  "collection element, or payload when the closure "
-                  "is owned; owned/aggregate/borrowed/nested fn "
-                  "signatures are staged, and a borrow-capture "
-                  "closure must stay local or capture by `move`)"
-                  ". Hint: keep the closure signature scalar/Str, "
-                  "keep a borrow closure local or capture by "
-                  "`move`, or use a named `fn` today";
+        detail += " (closure lowering admits a `fn(A) -> R` value "
+                  "whose signature types resolve natively -- "
+                  "scalar, Str, Unit, owned, aggregate, borrowed, "
+                  "and nested fn parameters and returns -- with "
+                  "borrow captures that stay local and `move` "
+                  "captures, stored in a field, collection "
+                  "element, or payload when the closure is owned; "
+                  "a signature type that does not resolve "
+                  "(Float128, raw handles) is staged, and a "
+                  "borrow-capture closure must stay local or "
+                  "capture by `move`)"
+                  ". Hint: keep the closure signature on natively "
+                  "resolved types, keep a borrow closure local or "
+                  "capture by `move`, or use a named `fn` today";
     } else if (mentions("Float128")) {
         detail += " (Float128 is planned for v0.4 and cannot be compiled to native code yet)"
                   ". Hint: use Float64 for floating-point values today";
@@ -149,9 +151,10 @@ DirectTypeInfo require_admitted_type(
                 detail += ". Hint: field '" + base + "." + field.name + ": " +
                           field.type +
                           "' has a closure signature that is staged: a "
-                          "field admits scalar/Str parameters and a "
-                          "scalar/Str/Unit return today; keep the "
-                          "signature scalar, or use a named `fn` today";
+                          "signature type does not resolve natively "
+                          "today (Float128 and raw handles are "
+                          "staged); keep the signature on natively "
+                          "resolved types, or use a named `fn` today";
                 break;
             }
             const auto field_info =

@@ -10,8 +10,6 @@ using namespace mir_detail;
 
 namespace mir_detail {
 
-namespace {
-
 // Lowers a borrowed projection place (`local.db.port`,
 // `values[0]`) to explicit place-address instructions. The
 // ordinary field/index lowering loads a copy, so a borrow of
@@ -93,7 +91,18 @@ std::optional<MirValue> lowerBorrowPlace(
         if (!object.has_value() || object->terminates) {
             return object;
         }
-        const MirValue indexValue = lowerExpr(sema, index->index.get(), context, blockIndex);
+        MirValue indexValue;
+        const auto savedIndex =
+            context.savedPlaceIndexes.find(index->index.get());
+        if (savedIndex != context.savedPlaceIndexes.end()) {
+            indexValue = savedIndex->second;
+        } else {
+            indexValue = lowerExpr(sema, index->index.get(), context, blockIndex);
+            if (context.savingPlaceIndexes && !indexValue.terminates) {
+                context.savedPlaceIndexes.emplace(
+                    index->index.get(), indexValue);
+            }
+        }
         if (indexValue.terminates) {
             return indexValue;
         }
@@ -121,8 +130,6 @@ std::optional<MirValue> lowerBorrowPlace(
     }
     return std::nullopt;
 }
-
-} // namespace
 
 MirValue lowerExpr(
     const SemanticAnalyzer& sema,

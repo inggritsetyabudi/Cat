@@ -7,8 +7,8 @@ Recommended runner (from the repository root):
 - Override the compiler path if needed with `CLAW_EXE=/path/to/claw bash compiler/claw_tests/codegen/native/run_native_tests.sh`
 
 Artifacts:
-- Built executables and generated LLVM IR are left in `artifacts/` so both `.exe` and `.ll` outputs can be inspected after the runner finishes.
-- A regression build runs from a temporary working directory; the default backend is self-contained (no bundled runtime file). Sanitizer relinks link program `.ll` against `runtime-ir.ll` from the `claw-runtime-ir` helper beside `claw` (`CLAW_RUNTIME_IR` overrides).
+- Built executables are left in `artifacts/`; builds write no sibling `.ll` (IR inspection is explicit `claw llvm [--release]`, and the runner generates the `.ll` files it greps/relinks that way).
+- A regression build runs from a temporary working directory; the default backend is self-contained (no bundled runtime file). Sanitizer relinks use the combined whole-program module from the `claw-runtime-ir` helper beside `claw` (`--whole-program-sanitizer`: merged program+runtime, `sanitize_address`-marked, relinked at `-O0` with each site's own `-fsanitize` set; a bare `-fsanitize` over separate program/runtime IR instruments no memory access). The one separate-module relink left is the non-sanitizer ABI harness against `runtime-ir.ll` (`CLAW_RUNTIME_IR` overrides the runtime text/helper).
 
 Native-only fixtures live in `fixtures/`; cross-suite frontend fixtures are listed with their paths below.
 
@@ -41,8 +41,8 @@ then verifies:
 - both `build` and `build-native` with no explicit output target;
 - a no-space control case.
 
-Every case requires exact `native-path-ok\n` output, exit status `7`, and a
-generated `.ll` beside the executable. Permanent results remain under
+Every case requires exact `native-path-ok\n` output, exit status `7`, the
+`.cat.o` beside the executable, and no sibling `.ll` (builds write none). Permanent results remain under
 `artifacts/native path regression/`; stale `.exe` and `.ll` files for each
 target are removed before rebuilding.
 

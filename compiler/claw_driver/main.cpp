@@ -137,8 +137,23 @@ int main(int argc, char** argv) {
         for (int i = 2; i < argc; ++i) {
             const std::string_view arg(argv[i]);
             if (arg == "--help" || arg == "-h") {
-                printCommandHelp(topic);
-                return 0;
+                if (argc == 3) {
+                    printCommandHelp(topic);
+                    return 0;
+                }
+                // Help takes no other argument, exactly like
+                // --version: `claw build -h x.cat` must not print
+                // help and silently ignore the file.
+                const std::string_view extra =
+                    i == 2 ? std::string_view(argv[3])
+                           : std::string_view(argv[2]);
+                std::cerr << cliErrorPrefix() << "unexpected argument '"
+                          << extra << "' with 'claw " << first << " "
+                          << arg << "'\n"
+                          << cliHelpPrefix() << "use 'claw " << first
+                          << " --help' on its own\n";
+                printCommandHelp(topic, true);
+                return 1;
             }
         }
     }
@@ -243,31 +258,16 @@ int main(int argc, char** argv) {
         return 1;
     }
 #endif
-    std::string filepath = positional.empty() ? "." : positional[0];
-    if (isRun) {
-        namespace fs = std::filesystem;
-        std::error_code ec;
-        fs::path target = filepath;
-        if (fs::is_directory(target, ec)) {
-            if (fs::exists(target / "claw.toml")) {
-                filepath = fs::absolute(target).lexically_normal().string();
-            } else {
-                std::vector<fs::path> sources;
-                for (const auto& e : fs::recursive_directory_iterator(target, ec)) {
-                    if (e.is_regular_file() && e.path().extension() == ".cat") sources.push_back(e.path());
-                }
-                if (sources.size() == 1) {
-                    filepath = sources.front().string();
-                } else {
-                    std::cerr << cliErrorPrefix() << "claw run: no claw.toml in " << target.string()
-                              << ", and " << sources.size() << " .cat files found, so the entry point is unknown.\n"
-                              << cliHelpPrefix() << "run `claw init " << target.string()
-                              << "` to create a project (claw.toml + main.cat), or run a single file: `claw run file.cat`.\n";
-                    return 1;
-                }
-            }
-        }
-    }
+    // One input rule for run and every other project verb,
+    // enforced by ProjectLoader::load: a project folder
+    // (claw.toml, entry root main.cat), its claw.toml or root
+    // main.cat, a module file inside a project, or a
+    // standalone single .cat file. `claw run` with no input
+    // means the current folder, which must therefore be a
+    // project root; a folder without claw.toml is rejected
+    // with the same init/single-file tutor check and build
+    // give, never searched recursively for a lone .cat file.
+    const std::string filepath = positional.empty() ? "." : positional[0];
     const std::string outputArg = positional.size() == 2 ? positional[1] : std::string{};
 
     const auto buildStarted = std::chrono::steady_clock::now();
@@ -426,7 +426,17 @@ int main(int argc, char** argv) {
     try {
         if (command == "doc") {
             if (!std::filesystem::is_regular_file(openedPath) || openedPath.extension() != ".cat") {
-                std::cerr << cliErrorPrefix() << "claw doc expects a regular .cat source file.\n";
+                std::cerr << cliErrorPrefix()
+                          << "claw doc expects one regular .cat source file; '"
+                          << openedPath.string() << "' is "
+                          << (std::filesystem::is_directory(openedPath)
+                                  ? "a folder"
+                                  : "not a .cat file")
+                          << ".\n"
+                          << cliHelpPrefix()
+                          << "pass one .cat file (a module file inside a "
+                             "project works); workspace-wide documentation "
+                             "is not generated yet\n";
                 return 1;
             }
 
@@ -450,6 +460,39 @@ int main(int argc, char** argv) {
             buildProgress.setPackage(projectName, project.config.has_value() && !project.config->version.empty() ? project.config->version : "0.1.0");
             buildProgress.setTotal(2 * project.units.size() + 4);
             buildProgress.setContext(buildUnitContext(project, project.units[project.entryIndex], projectName));
+        }
+        // A module file inside a project loads in project
+        // context so check and the inspection verbs can work
+        // on that module, but it is not a program entry: fn
+        // main lives only in root main.cat. The entry verbs
+        // (build/run, validate, llvm --release whole-program)
+        // reject it here with the project-root tutor instead
+        // of demanding a fn main in the module or writing
+        // output under the module's subfolder.
+        if (project.structuredPackage &&
+            !isRootMainEntryUnit(
+                project, project.units[project.entryIndex]) &&
+            (command == "build" || command == "validate" ||
+             (command == "llvm" && releaseFlagSeen))) {
+            const std::string verb =
+                isRun ? "run"
+                      : command == "llvm" ? "llvm --release" : command;
+            claw::frontend::Diagnostic diagnostic;
+            diagnostic.stage = "entry";
+            diagnostic.message =
+                "'" + project.units[project.entryIndex].path.string() +
+                "' is a module inside the project at '" +
+                project.packageRoot.string() +
+                "', and fn main lives only in root main.cat, so "
+                "this file has no program entry for `claw " +
+                verb + "`. Hint: pass the project root '" +
+                project.packageRoot.string() +
+                "' or its root main.cat instead; `claw check` on "
+                "this file still checks the module on its own.";
+            diagnostic.path =
+                project.units[project.entryIndex].path.string();
+            throw claw::frontend::DiagnosticError(
+                "Entry point validation failed.", {diagnostic});
         }
         buildProgress.advance();
         buildProgress.stage(claw::driver::NativeBuildStage::Checking);
@@ -498,7 +541,16 @@ int main(int argc, char** argv) {
             if (command == "build") buildProgress.advance();
         }
 
-        validateEntryPoint(project, *analyzers[project.entryIndex], command == "validate" || command == "build");
+        // `claw llvm --release` prints the exact whole-program
+        // module a release build links, so it requires the entry
+        // point exactly like build/validate and reports a library
+        // with the coded CAT0004 entry diagnostic, not an
+        // admission subset rejection. Plain `claw llvm` still
+        // inspects a library module without `fn main`.
+        validateEntryPoint(
+            project, *analyzers[project.entryIndex],
+            command == "validate" || command == "build" ||
+                (command == "llvm" && releaseFlagSeen));
 
         if (command == "hir") {
             // A structured package's HIR covers every module, like

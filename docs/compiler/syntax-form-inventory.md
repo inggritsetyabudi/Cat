@@ -37,9 +37,9 @@ Status vocabulary, exactly three values:
   evidence. Gap rows are not claims in either direction.
 
 This is a seed, not a completeness certificate. The G2 ledger
-(`docs/design/FEATURE-STATUS.md`, 490 atoms) remains the canonical
-(`docs/design/FEATURE-STATUS.md`, 477 atoms) remains the canonical
-per-slice label inventory; this file is the per-syntax-form view
+(`docs/design/FEATURE-STATUS.md`, 509 atoms: 101 accepted / 284
+decided / 124 proposed at the 2026-12-26 reconciliation) remains the
+canonical per-slice label inventory; this file is the per-syntax-form view
 the frontend-first direction asks for, and the two must not
 contradict each other. Where a row's evidence is only a frontend
 fixture, native execution is not implied.
@@ -65,12 +65,12 @@ declarations, with non-fatal warnings carried on the module).
 | `static name: Type = literal` (`StaticDecl`) | accepted+validated | Bool/Char/Str/Unit/integer widths/USize/Float32/Float64 literal only, plus `Pool[T, N]` with a no-drop payload initialized `Pool[T, N].new()` and accessed only through `take()`; other types and non-literal initializers honestly rejected |
 | `import work.module.name` / `work.module.{ a, Shape }` (`ImportDecl`) | accepted+validated | shared items only; uppercase shape/choice/contract imports; cycles/privacy/duplicates rejected |
 | `import src.math as alias`, `import super.{ sibling }` | accepted+validated | `revise_module_aliases/`, `revise_super_import/`; alias must be unique |
-| `foreign` declarations / PRD `foreign c` | scalar slice accepted | `foreign c` scalar signatures in code called inside `raw { }` behind safe wrappers lower natively against the default libc; `raw CStr`, variadic, and non-libc linking (claw.toml linking keys unpinned) rejected by name or unimplemented; `claw.toml` holds configuration only, and a signature-shaped entry there is a generic unknown-key config error tutoring `foreign c` |
-| generic functions `fn name[T](args) with T: Contract` | accepted+validated | PRD section 22 point 1: bounds checked at the definition, explicit/inferred type arguments, instantiation tracked in HIR/MIR/LIR; monomorphization slices 1-3 lower generic free functions and generic methods at concrete type arguments/receivers natively, owned/aggregate included (`revise_monomorph_scalar.cat`, `revise_monomorph_method_owned.cat`), and a closure mentioning a type parameter instantiates per concrete type argument (`revise_monomorph_closure.cat`); a `ref T` carrier capture and an owned closure signature at an owned type argument stay rejected by name at admission (`revise_monomorph_staged.cat`, `revise_monomorph_closure_owned_signature_rejected.cat`) |
-| generic `implements Box[T] with Contract with T: Bound` | accepted+validated | PRD section 22 point 2: orphan rule, overlap (incl. generic-vs-concrete) rejected, no specialization; native generic-method lowering staged by name (`generic_contracts/generic_implements.cat`) |
+| `foreign` declarations / PRD `foreign c` | accepted+validated | `foreign c` scalar signatures in code called inside `raw { }` behind safe wrappers lower natively against the default libc (Float32/Float64 signatures/calls accepted and lowered, probe 2026-12-26, but a libm callee such as `fabsf` fails the link: libm is not in the default link set); `raw CStr` and variadic rejected by name, non-libc linking (claw.toml linking keys unpinned) unimplemented; `claw.toml` holds configuration only, and a signature-shaped entry there is a generic unknown-key config error tutoring `foreign c` |
+| generic functions `fn name[T](args) with T: Contract` | accepted+validated | PRD section 22 point 1: bounds checked at the definition, explicit/inferred type arguments, instantiation tracked in HIR/MIR/LIR; monomorphization slices 1-3 lower generic free functions and generic methods at concrete type arguments/receivers natively, owned/aggregate included (`revise_monomorph_scalar.cat`, `revise_monomorph_method_owned.cat`), and a closure mentioning a type parameter instantiates per concrete type argument (`revise_monomorph_closure.cat`); a `ref T` carrier capture and an owned closure signature at an owned type argument lower natively since integrasi29 (`revise_monomorph_ref_carrier_native.cat`, `revise_monomorph_ref_capture_native.cat`, `revise_monomorph_closure_owned_signature_native.cat`) |
+| generic `implements Box[T] with Contract with T: Bound` | accepted+validated | PRD section 22 point 2: orphan rule, overlap (incl. generic-vs-concrete) rejected, no specialization; generic methods lower natively at concrete type arguments/receivers (monomorphization slice 2, `generic_contracts/generic_implements.cat`, `revise_monomorph_method_owned.cat`); the double-`with` spelling itself stays Setya's open surface question |
 | `@derive(Show, Default)` / `Type.default()` / `value.show()` | accepted+validated | PRD section 22 point 3: checked per field/payload, conditional on generic parameters; `Send`/`Sync` auto-derived, manual implementation rejected; builtin scalar/text/Unit Show, `@derive(Show)` construction-form Show (2026-12-23), and builtin/container/`@derive(Default)` shape/hand-written-dispatch Default lower natively (`revise_builtin_show_default.cat`, `revise_derive_show_native.cat`, `revise_derive_default_native.cat`, `revise_default_dispatch_native.cat`); derived choice Default rejected by design, container (`Vec`/`Array`/`Span` collection literal, `Range` `1..3`)/hand-written-field/`ArenaError` Show lowers natively (`revise_container_show_native.cat`), Set/Map/Queue Show staged by name, rejected in `claw check` (`CAT0109`, `scan`/`len()` tutor) in every Show position |
 | named call arguments | honestly rejected | calls are positional only (PRD); named form rejected by name with a shape-wrapper hint (`revise_bad_choice_named_payload_construct.cat`) |
-| function types `fn(A) -> R` / closures `\|x\| expr`, `\|x\| -> { ... }`, `move \|x\| ...` (`ClosureExpr`) | accepted+validated | PRD section 22 point 10 frontend slice: borrow capture by default, move capture consumes, escaping borrow closure rejected, fn-type parameter/binding/field calls checked; native closure lowering on the default backend for plain and owned/aggregate borrow captures that stay local (admission proves non-escape) and owned/aggregate `move` captures (move environment drops captures exactly once, mutated captures persist through the environment slot); an owned (non-capturing or `move`) closure stored in a field, Vec/Array element, or Arena/Pool/Anchor/Maybe/Result/choice payload and returned as a binding/parameter, with each environment dropped exactly once; escaping borrow closures and owned signatures rejected by name at admission (`compiler/claw_tests/semantic/fixtures/closure_fstring/`, `compiler/claw_tests/codegen/native/fixtures/revise_closure_owned_native.cat`, `revise_closure_borrow_owned_native.cat`, `revise_closure_collection_native.cat`) |
+| function types `fn(A) -> R` / closures `\|x\| expr`, `\|x\| -> { ... }`, `move \|x\| ...` (`ClosureExpr`) | accepted+validated | PRD section 22 point 10 frontend slice: borrow capture by default, move capture consumes, escaping borrow closure rejected, fn-type parameter/binding/field calls checked; native closure lowering on the default backend for plain and owned/aggregate borrow captures that stay local (admission proves non-escape) and owned/aggregate `move` captures (move environment drops captures exactly once, mutated captures persist through the environment slot); an owned (non-capturing or `move`) closure stored in a field, Vec/Array element, or Arena/Pool/Anchor/Maybe/Result/choice payload and returned as a binding/parameter, with each environment dropped exactly once; escaping borrow closures rejected by name; signatures admit every natively resolved type (owned/aggregate/borrowed/nested fn/Unit/Span/Str) and borrowed-storage/zero-size captures lower natively since integrasi29, nested mutated captures stay staged by name at admission and a `move`-capture closure in a tuple field rejects `CAT0111` under the general owned tuple-field rule (a non-capturing tuple closure lowers natively) (`compiler/claw_tests/semantic/fixtures/closure_fstring/`, `compiler/claw_tests/codegen/native/fixtures/revise_closure_owned_native.cat`, `revise_closure_borrow_owned_native.cat`, `revise_closure_collection_native.cat`) |
 | annotations (`@constructor`/`@test`/`@deprecated`/`@derive(Show, Default)`, `Annotation`) | accepted+validated | closed builtin list; unknown (`@sparkle`/`@inline`), a builtin annotation name missing `@`, stray arguments, duplicates, wrong target honestly rejected by name; `@constructor` generates `new` for a non-generic shape, `@test` is a dead-code root, `@deprecated` warns at call sites (`revise_annotation_builtins.cat`, `revise_bad_annotation_*.cat`) |
 | doc comments `///` | accepted+validated | top-level data, `claw doc` Markdown; member/import traversal not covered (`revise_doc_comments.cat`) |
 | line/block comments | accepted+validated | lexer fixtures incl. unterminated block comment rejection |
@@ -82,8 +82,8 @@ declarations, with non-fatal warnings carried on the module).
 | scalar names, ASCII case variants, `Int`/`UInt`/`Float` aliases | accepted+validated | closed list only; user/container names stay case-sensitive |
 | `Bool`, `Char`, integer widths, `USize`, `Float32`, `Float64` | accepted+validated | arithmetic/comparison bounds per operator rows |
 | `Float128` type name | honestly rejected | sema knows the name; native lowering staged to v0.4, rejected with a hint on every backend |
-| `Unit` as return type | accepted+validated | return position only |
-| stored `Unit` (binding/param/field/payload/tuple/generic/borrow) | honestly rejected | sema rejection with span; Unit-as-a-value is escalated to Setya |
+| `Unit` as return type | accepted+validated | explicit, `-> ()`, or omitted return |
+| stored `Unit` (binding/param/field/payload/tuple/generic/borrow, every container) | accepted+validated | Unit is a storable value (PRD section 22 point 12) with builtin `Hash`+`Equal` (Setya, 2026-12-24): `Set[Unit]`/`Map[Unit, V]`/`Queue[Unit]`/`Arena[Unit]`/`Pool[Unit, N]` native exact, one-byte dummy slot stride is internal representation only (`revise_unit_collections.cat`, `revise_smq_unit_hash_equal.cat`) |
 | `Str` / `String` | accepted+validated | borrowed literal vs owned; no implicit conversion either way |
 | `ref T`, `ref mut T` | accepted+validated | path-based borrow checking; no lifetime surface in diagnostics |
 | `ref[s] T` scoped borrow | accepted+validated | tested direct/nested scoped paths |
@@ -98,8 +98,8 @@ declarations, with non-fatal warnings carried on the module).
 | `Result[T, E]`, `Maybe[T]` | accepted+validated | must-use; `Ok`/`Fail`/`Some`/`None` are the only capitalized built-in variants |
 | `Anchor[T]` | accepted+validated | stable owned cell, bounded payloads; nested owned payload restrictions rejected by name |
 | `Arena[T]` / `Id[T]` / `ArenaError` | accepted+validated | final Arena surface, PRD section 21; Pool[T, N] identical API, inline native lowering on the default backend (static Pool with a no-drop payload admitted through `take()`; drop payloads rejected by name); no bump arena |
-| `Set[T]` / `Map[K, V]` types | accepted+validated | frontend-tracked; literals/methods/storage honestly rejected by name (hash/equality contract not yet ratified) |
-| `Queue[T]` type and methods | honestly rejected | staged; `check` rejects by name (outside the section 22 decision) |
+| `Set[T]` / `Map[K, V]` types | accepted+validated | `Hash`+`Equal` keys (builtin incl. `Unit`, `@derive(Hash, Equal)` shapes, manual impls; choice derive staged by name, manual choice keys writable through pick-ref), insertion-order storage, literals/methods/`scan` native exact debug+release (Setya, 2026-12-24; `revise_set_map_queue_native.cat`) |
+| `Queue[T]` type and methods | accepted+validated | `Queue[T].default()` + `push`/`try_push`/`pop`/`len`/`is_empty`/`scan` native exact; a Queue literal stays staged by name tutoring that form, `Queue.new()` is not Cat |
 | user generic type `Name[T]` | accepted+validated | shape/choice instantiations within tested bounds |
 | qualified type syntax `module.Name` | honestly rejected | import the type by name or alias; no qualified form |
 
@@ -127,10 +127,10 @@ declarations, with non-fatal warnings carried on the module).
 | `val x = try expr` (`TryStmt`, shorthand) | accepted+validated | enclosing fn must return `Result` with identical error type |
 | `val x = try expr else err { ... }` | accepted+validated | handler must terminate the path |
 | `var x = try ...`, `return try ...`, chained `try` | honestly rejected | `try` only as a `val` initializer, one `Result` layer |
-| `raw { ... }` (`RawStmt`) | honestly rejected | parses, but native lowering refuses raw regions by name; broad raw/FFI staged |
+| `raw { ... }` (`RawStmt`) | accepted+validated | the auditable boundary for `foreign c` scalar calls (native against the default libc behind safe wrappers); raw values/types outside it and `raw CStr` signatures rejected by name, broad raw/FFI (CStr decisions, non-libc linking keys, callbacks) still open/staged |
 | semicolon statement separators | honestly rejected | not part of the syntax; parse diagnostic |
 | dead code: unreachable statement/branch, never-read binding, unreachable private fn, unused parameters/pattern/scan/try bindings, unused imports | accepted+validated | `CAT0301` warning in check/debug, error in `--release`; `revise_dead_code.cat`, `revise_dead_code_unused_import/`, `revise_dead_code_unused_import_clean/` |
-| dead code: unused shapes/choices/statics/methods | not yet tracked (gap) | deliberately uncovered by `CAT0301` today; no diagnostic evidence — frontend-first work item, needs a Setya-visible decision before widening |
+| dead code: unused shapes/choices/contracts/statics/methods/fields/variants | accepted+validated | `CAT0301` since 2026-12-22 (declaration reachability graph; never-read private field, never-used private variant with pick/`is` counting as use since integrasi28; `share`/`@derive(Show)`/view field and `share`/`@derive(Default)` variant guards; `revise_dead_code_decls.cat`, `revise_dead_code_decls_clean.cat`) |
 
 ## Expressions
 
@@ -145,10 +145,10 @@ declarations, with non-fatal warnings carried on the module).
 | identifiers (`IdentExpr`) | accepted+validated | casing rules per category; shadowing identity tracked |
 | tuple literal `(a, b)`, projection `.0` (`TupleExpr`) | accepted+validated | nested destructuring and tuple pick patterns tested |
 | one-element tuple `(a,)` | accepted+validated | PRD section 8; probe boundary case `tuple-one-element` |
-| unit literal `()` stored in a binding | honestly rejected | PRD section 8 names `()` = `Unit`; stored Unit is rejected in sema (see Unit row), decision escalated to Setya |
-| array literal `[a, b, c]` (`ArrayExpr`) | accepted+validated | Int32/UInt8/Id[T] elements; heterogeneous/empty/mismatched rejected |
-| `vec[a, b, c]`, `vec[]` with typed context (`ArrayExpr` isVec) | accepted+validated | plain scalar/Id[T] elements; `vec[]` without context rejected |
-| `set(...)`, `map{...}` literals | honestly rejected | reserved words; staged, rejected in `check` by name |
+| unit literal `()` stored in a binding | accepted+validated | PRD section 8 names `()` = `Unit`, a storable value (see Unit rows); `().hash()`/`equal(ref)` builtin |
+| array literal `[a, b, c]` (`ArrayExpr`) | accepted+validated | any natively resolved element incl. owned drop and zero-size; heterogeneous/empty-without-context/mismatched rejected |
+| `vec[a, b, c]`, `vec[]` with typed context (`ArrayExpr` isVec) | accepted+validated | any natively resolved element incl. owned/zero-size; `vec[]` without context rejected |
+| `set(...)`, `map{...}` literals | accepted+validated | sequential-insert semantics (duplicates keep first key/position, Map keeps last value), native exact; empty forms need a typed context; Queue literal staged by name |
 | binary arithmetic `+ - * / %` (`BinaryExpr`) | accepted+validated | numeric scalars; `%` integer-only; Char arithmetic honestly rejected (escalated to Setya) |
 | comparisons `== != < <= > >=` | accepted+validated | numeric/Char all; Bool/Str equality only; chained comparisons rejected |
 | `and` / `or` / `not` | accepted+validated | short-circuit with ownership boundaries |
@@ -159,8 +159,8 @@ declarations, with non-fatal warnings carried on the module).
 | `value is variant` (`KwIs`) | accepted+validated | tests a choice variant (incl. Result/Maybe), yields Bool, binds nothing, does not consume; non-choice/unknown variant/binding form honestly rejected (`revise_is_operator.cat`, `revise_bad_is_*.cat`) |
 | postfix `!` | honestly rejected | rewrite/macro staged to v1.x; no silent parsing as something else |
 | direct call `f(args)` (`CallExpr`) | accepted+validated | positional; arity/type checked; `main` not callable |
-| method call `value.method(args)` (`MemberExpr` + call) | accepted+validated | static dispatch; contract and inherent methods; receiver method through the type/contract name (`Point.get()`, `Measurable.measure()`) honestly rejected, associated functions without `self` (`Point.new()`, `Type.default()`) accepted through the type path |
-| field access `value.field`, nested `value.inner.left` (`MemberExpr`) | accepted+validated | sema/HIR/MIR/LIR accept nested reads through borrows; direct-backend lowering of the borrowed-nested form is the Fase 0 divergence (close-in-direct), not a sema rejection |
+| method call `value.method(args)` (`MemberExpr` + call) | accepted+validated | static dispatch; contract and inherent methods; receiver method through the type/contract name (`Point.get()`) rejected by name `CAT0116` (a method needs a receiver value), associated functions without `self` (`Point.new()`, `Type.default()`) accepted through the type path |
+| field access `value.field`, nested `value.inner.left` (`MemberExpr`) | accepted+validated | sema/HIR/MIR/LIR accept nested reads through borrows and the direct backend lowers them (the Fase 0 divergence closed with the legacy path, Fase 3/4); owned copy-out through a borrow stays `CAT0101`, plain copy-out is legal |
 | index read `value[i]` (`IndexExpr`) | accepted+validated | bounds-checked; Array/Vec/Span/Str-range forms per their rows |
 | borrow `ref place`, `ref mut place`, `ref[s] place` (`BorrowExpr`) | accepted+validated | temporary borrows and Vec-element borrows (use Span) rejected |
 | shape literal `Name { field: value }` / `Name[s] { ... }` (`ShapeInitExpr`) | accepted+validated | defining module only, view shapes included; completeness/duplicates/types checked in sema |
@@ -182,14 +182,14 @@ declarations, with non-fatal warnings carried on the module).
 | `Str[a..b]`, `Str.get(range)` | accepted+validated | UTF-8 boundary rules; `get` never defects |
 | `String.as_str/clone/len/is_empty/capacity` | accepted+validated | owned storage, recursive cleanup within tested bounds |
 | `String.from(...)` | rejected by name (staged) | non-`Str` sources only (Setya 2026-12-23); `Str` tutored to `value.to_string()`, no non-`Str` source ratified yet (`Char`/`UInt8`/`Span[UInt8]`/`String` named staged), fixtures `revise_bad_string_from_*` |
-| `Vec.len/is_empty/capacity/span/push/try_push/pop` | accepted+validated | plain scalar/Id[T] elements; growth ratified 2026-12-19 |
+| `Vec.len/is_empty/capacity/span/push/try_push/pop` | accepted+validated | any natively resolved element incl. owned/zero-size; growth ratified 2026-12-19, OOM fault-injection proven |
 | `Vec.truncate/clear/reserve/shrink_to_fit/has_capacity` | honestly rejected | staged; hint points at push/try_push/pop. `Vec`/`Set`/`Map` have no constructor names (literals only, PRD section 2): an unknown associated name is the generic builtin-type diagnostic tutoring the literal; `Queue` is constructed as `Queue[T].default()` + `push` (decided 2026-12-24), its literal stays staged by name tutoring that form, and `Queue.new()` is not Cat |
-| `Span.len/is_empty`, `Array.span()` | accepted+validated | Array.span only Int32/UInt8/Id[T]; no implicit Array-to-Span coercion |
+| `Span.len/is_empty`, `Array.span()` | accepted+validated | whole-collection `span()` beside bounded `span(a, b)`/`try_span(a, b)` for any natively resolved element (the two spellings stay a recorded surface conflict for Setya); no implicit Array-to-Span coercion |
 | `Anchor.new/get` | accepted+validated | bounded payloads |
 | `Arena[T].new/alloc/try_alloc/get/get_mut/try_get/try_get_mut/reset/len` | accepted+validated | final Arena surface; `ArenaError` pick is exhaustive |
 | `Char.from(UInt32) -> Maybe[Char]` | accepted+validated | `None` for surrogates and above U+10FFFF |
 | operator methods `equal`/`compare` and custom operators | accepted+validated | return types enforced (Bool/Int32); complete overload library not claimed |
-| `Map`/`Set`/`Queue` literals, methods, `scan` | honestly rejected | semantics decided 2026-12-24 (`Hash`+`Equal`, deterministic insertion order, minimal surface, Queue mirrors Vec); staged by name in check until the integration gate accepts them |
+| `Map`/`Set`/`Queue` literals, methods, `scan` | accepted+validated | semantics decided 2026-12-24 (`Hash`+`Equal`, deterministic insertion order, minimal surface, Queue mirrors Vec) and native exact debug+release since the same day's integration gate; extras (`get_mut`, indexing, `in`, capacity/clear, container `Show`, Queue literal) rejected by name in `check` |
 
 ## Keywords (lexer vocabulary)
 
@@ -225,45 +225,52 @@ resolve them, invent a third design, or simplify them away.
   outright on 2026-12-24 (breaking): a signature-shaped entry is
   a generic unknown-key config error tutoring `foreign c` in
   code. The `claw.toml` linking keys remain unpinned.
-- **[conflict] generic `Array[T, N]` vs the implemented element
-  boundary.** PRD section 2 defines `Array[T, N]` generically
-  ("`Array[T, N]` (panjang tetap, N bagian dari tipe)") and the
-  v0.3 milestone row names `Array[T, N]`; SPEC.md and sema accept
-  only `Int32`/`UInt8`/`Id[T]` elements and reject other widths
-  by name. That rejection is an implementation staging boundary,
-  not a semantic decision that other widths are invalid Cat.
-  Widening it is Fase 1-style frontend work, not done here.
-- **Ratified but staged operators.** PRD section 6's normative
-  table includes postfix `!`, unary `~`, bitwise `<< >> & ^ |`,
-  and `is` (address comparison for `ref`), staged in groups C/D.
-  SPEC.md and the compiler reject them today. "Honestly rejected"
-  in this inventory means staged-and-named, not unratified; the
-  PRD table remains the authority for their eventual semantics.
-- **Ratified/staged text and closure forms.** PRD section 12
-  defers f-string interpolation explicitly ("F-string/interpolasi
-  dan string builder **ditunda**"); PRD section 20 decides closure
-  capture semantics ("capture default meminjam (`ref`), `move`
-  untuk mengambil kepemilikan") with no closure syntax implemented
-  yet; PRD section 15 makes builtin annotations (`@constructor`,
-  `@test`, `@deprecated`) part of v1, which is why annotations are
-  a gap row, not a rejection.
-- **Escalated, undecided.** Char arithmetic and Unit-as-a-value
-  are rejected today and recorded in cat.md/MEMORY.md as semantic
-  decisions for Setya (Char scalar-check design; stored Unit).
-  This inventory does not prejudge either.
+- **[closed] generic `Array[T, N]` element boundary.** The seeding
+  conflict (only `Int32`/`UInt8`/`Id[T]` elements accepted) is
+  closed: PRD section 22 point 5 made elements unrestricted and
+  `Array[T, N]` lowers natively for any natively resolved element,
+  owned drop and zero-size included; unresolved elements are
+  rejected by name at admission, which is a staging boundary, not a
+  semantic one.
+- **[closed, one remainder] operators.** Bitwise `& | ^ ~ << >>`
+  (above comparison, overshift panic in all modes) and `is` as a
+  choice-variant test are implemented natively (PRD section 22
+  point 9, superseding the old `ref` address-comparison meaning).
+  Postfix `!` alone stays staged/rewrite territory (v1.x), rejected
+  by name, never silently parsed as something else.
+- **[closed] text and closure forms.** F-strings (no format
+  mini-language, `Show` required), closures (`|x|` borrow capture,
+  `move |x|` owned, stored owned closures in fields/collections/
+  payloads), and the closed `@` annotation list
+  (`@constructor`/`@test`/`@deprecated`/`@derive`) are implemented
+  and native within their stated bounds (rows above); the PRD
+  section 12 deferral and the seeding annotation gap are superseded
+  by PRD section 22 points 7/10/11.
+- **Escalated, undecided.** Char arithmetic stays rejected and
+  undecided (Char scalar-check design is Setya's); Unit-as-a-value
+  is closed the other way — stored `Unit` is legal everywhere with
+  builtin `Hash`+`Equal` (rows above). Still open and not prejudged
+  here: the adapted generic `of` surface, `foreign c` CStr
+  semantics and non-libc linking keys, scalar `Char` iteration,
+  `claw test`/`@test` runner, view-shape non-`share` field
+  visibility, re-export/qualified types, `get_mut(...) = value`,
+  whole-`span()` beside `span(a, b)`, `@inline`, double-`with`
+  spelling, and the count-only zero-size representation that
+  follows the dummy slot without changing semantics.
 
-## Known gaps at seeding
+## Known gaps (reconciled 2026-12-26)
 
-- Dead-code coverage beyond `CAT0301`'s conservative scope
-  (unused shapes/choices/statics/methods) is not yet tracked;
-  unused parameters, pattern/scan/try bindings, and unused
-  imports are covered (2026-12-22).
-- Annotations have PRD/G2 atoms but no AST node and no rejection
-  fixture found at seeding: not yet tracked.
-- This seed classifies forms, not every combination of forms.
-  Combination coverage (form x receiver position x element type)
-  is what the Fase 0 probe's generated boundary cases sample; a
-  form being accepted+validated here does not claim every
-  combination lowers on the default backend. The one combination
-  class proven divergent today is the borrowed-nested field read
-  (see `docs/compiler/STATUS.md`).
+- Dead-code `CAT0301` covers unused parameters, pattern/scan/try
+  bindings, imports, and (since 2026-12-22) unused private
+  shapes/choices/contracts/statics/methods, never-read private
+  fields, and never-used private variants; the recorded
+  not-covered scope is in SPEC (share/view fields, constant
+  conditions beyond Bool literals, `raw` interiors beyond name-use
+  counting, member-name precision).
+- Annotations are tracked (`Annotation` AST node, closed list,
+  named rejections); the seeding gap is closed.
+- This inventory classifies forms, not every combination of forms.
+  A form being accepted+validated here does not claim every
+  combination lowers on the default backend; combination residuals
+  live in STATUS and the syntax appendix, whose basis line records
+  the reconciliation commit.
