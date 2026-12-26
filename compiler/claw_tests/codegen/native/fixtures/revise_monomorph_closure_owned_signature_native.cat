@@ -1,0 +1,15 @@
+// A closure signature mentioning a type parameter
+// instantiates at owned type arguments too (integrasi29):
+// `fn(T) -> T` at String is the owned closure signature
+// `fn(String) -> String`, lowering through the indirect
+// ABI exactly like the hand-written form, exact debug and
+// release.
+fn maker[T]() -> fn(T) -> T {
+    return |x| x
+}
+
+fn main() -> Int32 {
+    val f = maker[String]()
+    println(f("cat".to_string()))
+    return 0
+}

@@ -83,7 +83,7 @@ Hello, Cat!
 42
 ```
 
-Without an output argument, Claw writes `build/<name>` under the package root, with the target OS executable suffix: `.exe` on Windows, no extension on Linux/macOS. An explicit output path is used exactly as given, with no suffix appended. A successful `check` is a frontend result, not a guarantee that every accepted construct has native lowering.
+Without an output argument, a standalone file writes `build/<name>` beside the file (a `claw.toml` project writes `target/debug/<name>` under the project root), with the target OS executable suffix: `.exe` on Windows, no extension on Linux/macOS. An explicit output path is used exactly as given, with no suffix appended. A successful `check` is a frontend result, not a guarantee that every accepted construct has native lowering.
 
 ## Language at a glance
 
@@ -116,7 +116,7 @@ my-app/
     util.cat
 ```
 
-Each file is one module; directories form namespaces. `share` makes declarations importable. Imports are explicit, for example `import src.math as math_ops`. A workspace must have exactly one `fn main` in root `main.cat`. That file is entry-only: it cannot be imported, and `main` cannot be called like an ordinary function.
+Each file is one module; directories form namespaces. `share` makes declarations importable. Imports are explicit, for example `import src.math as math_ops`. A workspace must have exactly one `fn main` in root `main.cat`. That file is entry-only: it cannot be imported, and `main` cannot be called like an ordinary function. Without `claw.toml` only a single `.cat` file loads — a folder without `claw.toml` (including a project subfolder) is rejected by every project command with an init/single-file/project-root tutor, and a standalone file's local imports are rejected the same way. A module file inside a project can be checked in project context, but `build`/`run`/`validate` take the project root. See the [input forms](docs/getting_started/CLI.md#input-forms) table.
 
 See [workspace and module rules](spec/SPEC.md#modules-and-workspaces) and the [CLI reference](docs/getting_started/CLI.md).
 
@@ -130,14 +130,14 @@ See [workspace and module rules](spec/SPEC.md#modules-and-workspaces) and the [C
 | `claw validate <input>` | The same checks, requiring a valid entry point; prints the workspace graph summary |
 | `claw llvm [--release] <input>` | Print LLVM IR on stdout (`--release`: exact whole-program release module); writes nothing, does not link |
 | `claw init` | Create a minimal `claw.toml` + root `main.cat` in a folder |
-| `claw run <input>` | Build, then run the produced binary |
+| `claw run [--release] [input] [output]` | Build, then run the produced binary (no input: current folder must be a project root) |
 | `claw clean [--cache \| --all] [path]` | Remove build artifacts: by default `target/debug/`, `target/release/`, and legacy `build/`; `--cache` only `target/build/cache/`; `--all` all of `target/` plus legacy `build/`; the path must be a project folder containing `claw.toml` (a file, the filesystem root, the home folder, or a folder without `claw.toml` is refused with nothing removed) |
-| `claw fmt <input>` | Format Cat source |
+| `claw fmt [path] [--check]` | Format `.cat` source (a `.cat` file, or a folder traversed recursively) |
 | `claw doc <source.cat>` | Emit Markdown for documented shared declarations |
 | `claw hir` / `claw mir` / `claw lir <input>` | Inspect HIR, ownership-aware MIR, backend-facing LIR |
 | `claw mir-check <input>` | Validate MIR invariants |
 
-Workspace output lives under `target/`: `target/build/` for cache and intermediates, `target/debug/` and `target/release/` for executables. A standalone file built without an output argument instead defaults to `build/<name>` under the package root (`.exe` suffix on Windows only); an explicit output path is used exactly as given. Native builds default to debug/unoptimized; `--release` is optimized and stricter. See the [CLI reference](docs/getting_started/CLI.md) for the full surface.
+Workspace output lives under `target/` in the project root: `target/build/` for cache and intermediates, `target/debug/` and `target/release/` for executables. A standalone file built without an output argument instead defaults to `build/<name>` beside the file (`.exe` suffix on Windows only); an explicit output path is used exactly as given. Native builds default to debug/unoptimized; `--release` is optimized and stricter. See the [CLI reference](docs/getting_started/CLI.md) for the full surface.
 
 ## Project status
 
@@ -145,7 +145,7 @@ Development is **Linux-first**: CI runs the Linux product LLVM backend and the e
 
 Implemented and merged slices include the only, zero-clang `llvm-direct-lld` backend path (no backend-selection flag), workspace checks, typed errors, tested ownership paths, `Vec` growth, the final `Arena[T]`/`Id[T]` design (heap arena, `alloc` returning `Id[T]`, `try_get`/`try_get_mut` returning `Result` with `ArenaError`, payloads dropped exactly once in reverse order), dead-code diagnostics (`CAT0301`: warning in debug, rejected in release), and the frontend syntax inventory. `Pool[T, N]` is the inline, no-heap parallel of `Arena[T]` with the identical API, lowered natively inside the owner value (pool-full as OOM); `static` Pool with a no-drop payload is admitted at a fixed address through `take()`, the one exclusive-access claim (a second `take()` panics); a drop payload such as `Pool[String, N]` stays rejected by name.
 
-Still incomplete, stated plainly: native lowering beyond the proven slices for generic functions with `with` constraints (scalar, owned/aggregate, generic-method, and closure-mentioning-a-type-parameter instantiations execute; a `ref T` carrier capture and an owned closure signature stay rejected by name at native admission), generic `implements`, and derived `Show`; `foreign c` scalar signatures (Int32/Int64/UInt32/UInt64/USize/Float32/Float64, Unit return) declared in code and called inside `raw { }` lower natively and link against the default libc (`claw.toml` holds configuration and, once pinned, linking options only — never signatures), while `raw CStr`, variadic, and non-libc library linking (the `claw.toml` linking keys are not pinned yet) stay rejected by name or unimplemented; bounded `span(a, b)`/`try_span(a, b)` and owned `Vec`/`Span` elements lower natively on the only backend, plus general dataflow borrow checking and broad aggregate lowering. None of these is claimed as done. The [implementation status](docs/compiler/STATUS.md) and the [frontend syntax inventory](docs/compiler/frontend-syntax-inventory.md) record the boundaries and point to evidence. **The frontend is not yet declared ready for perfect production lowering.**
+Still incomplete, stated plainly: native lowering beyond the proven slices for generic functions with `with` constraints (scalar, owned/aggregate, generic-method, and closure-mentioning-a-type-parameter instantiations execute, including a `ref T` carrier capture and an owned closure signature at an owned type argument since integrasi29; unresolvable Float128/view/raw type arguments stay staged by name), generic `implements`, and derived `Show`; `foreign c` scalar signatures (Int32/Int64/UInt32/UInt64/USize/Float32/Float64, Unit return) declared in code and called inside `raw { }` lower natively and link against the default libc (`claw.toml` holds configuration and, once pinned, linking options only — never signatures), while `raw CStr`, variadic, and non-libc library linking (the `claw.toml` linking keys are not pinned yet) stay rejected by name or unimplemented; bounded `span(a, b)`/`try_span(a, b)` and owned `Vec`/`Span` elements lower natively on the only backend, plus general dataflow borrow checking and broad aggregate lowering. None of these is claimed as done. The [implementation status](docs/compiler/STATUS.md) and the [frontend syntax inventory](docs/compiler/frontend-syntax-inventory.md) record the boundaries and point to evidence. **The frontend is not yet declared ready for perfect production lowering.**
 
 ## Repository layout
 

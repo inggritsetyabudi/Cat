@@ -203,6 +203,13 @@ int runFmtCommand(int argc, char** argv) {
             return 1;
         }
     } else if (fs::is_regular_file(target, ec)) {
+        // An explicitly named file is formatted as given,
+        // whatever its extension -- the same explicit-file
+        // rule the project verbs use (integrasi28: a source
+        // named foo.ll builds as given). Folder traversal
+        // above still collects .cat files only. Tightening
+        // explicit files to .cat-only is a surface decision
+        // for Setya, not a folder-rule alignment.
         files.push_back(target);
     } else {
         std::cerr << "claw fmt: path is not a regular file or folder: "

@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -46,6 +47,17 @@ struct FunctionLoweringContext {
     // assignment to one lowers as a store through that borrow.
     std::unordered_set<std::string> mutatedCaptureIdentities;
     bool isOutlinedClosure = false;
+    // Compound field-through-place assignment
+    // (`hs[i].n += bump(ref mut hs)`): the place index is
+    // evaluated once for the old-value load, but the element
+    // address must be recomputed after the right-hand side,
+    // which may grow the owner and move its buffer. While
+    // savingPlaceIndexes is set, lowerBorrowPlace records
+    // each index value here keyed by its AST node; the
+    // recomputation reuses it instead of re-evaluating the
+    // index expression.
+    std::unordered_map<const Expr*, MirValue> savedPlaceIndexes;
+    bool savingPlaceIndexes = false;
 
     std::string tempName() {
         return "%t" + std::to_string(nextTemp++);
@@ -300,6 +312,21 @@ MirValue lowerExpr(
     const Expr* expr,
     FunctionLoweringContext& context,
     size_t& blockIndex);
+
+// Lowers a borrowed projection place (`local.db.port`,
+// `values[0]`, `hs[0]`) to explicit place-address
+// instructions typed `viewType`; nullopt for non-places.
+// Field stores through an element (`hs[0].s = ...`,
+// `view[0].s = ...`) lower their object through this so
+// the store lands in the owner's element storage instead
+// of a loaded copy.
+std::optional<MirValue> lowerBorrowPlace(
+    const SemanticAnalyzer& sema,
+    const Expr* expr,
+    const std::string& viewType,
+    FunctionLoweringContext& context,
+    size_t& blockIndex,
+    bool mutableBorrow);
 
 // Closure creation: outline the body (mir_closure.cpp) and emit the
 // Closure.create / Closure.create_move builtin call carrying the

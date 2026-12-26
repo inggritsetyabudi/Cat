@@ -57,7 +57,7 @@ bash compiler/claw_tests/run_all_tests.sh
 ## Current Notes
 
 - MIR and LIR preserve explicit raw-region tagging across nested control-flow blocks, so unsafe boundaries remain visible before backend lowering.
-- dependency-backed external calls without a `foreign c` signature still lower as opaque external results, require explicit `raw`, and are only allowed as standalone statements; admission rejects them by name.
+- dependency-backed external calls without a `foreign c` signature are rejected by name at admission; the typed `foreign c` scalar slice inside `raw { }` is the only external-call surface that lowers.
 - `foreign c` calls carry typed signatures plus ABI and symbol metadata through MIR and LIR; the scalar slice lowers natively against the default libc, and non-libc linking stays staged by name (linking keys unpinned).
 - `foreign c` signatures are forced onto the proven scalar boundary types in the frontend, so internal string/view types and handles cannot masquerade as foreign values.
-- the frontend is strong enough to support the current first LLVM backend path, but the revised surface migration still needs more cleanup before we call that story settled.
+- the frontend supports the only backend (`llvm-direct-lld`); remaining cleanup is tracked in STATUS and the syntax appendix, not claimed settled here.

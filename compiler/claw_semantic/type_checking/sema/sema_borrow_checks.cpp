@@ -1156,6 +1156,18 @@ void SemanticAnalyzer::recordViewReturnSources(const Expr* value,
         currentViewReturnNode = node;
     }
     const auto sources = value ? resolveViewSources(value) : std::nullopt;
+    if (!sources.has_value() && value &&
+        lookupExprType(value) && lookupExprType(value)->isUnknown()) {
+        // The value already carries its root diagnostic (for
+        // example `return a + b` on `Str` operands, rejected
+        // at the operator with the owned-`String` tutor); a
+        // second generic provenance error would only bury it.
+        // The equation stays unknown, so callers keep the
+        // conservative summary for this already-rejected body.
+        currentViewReturnSources.unknown = true;
+        currentViewReturnSeen = true;
+        return;
+    }
     if (!sources.has_value()) {
         reportError(
             node,
@@ -1607,7 +1619,12 @@ bool isPlainCopyTypeInner(
             });
     }
     const std::string key = type.describeQualified();
-    if (!visiting.insert(key).second) {
+    // An expanding generic instantiation (`S[Vec[T]]` inside
+    // `S[T]`) mints a new key per level; layout validation
+    // names that cycle, and this walk stays bounded instead
+    // of recursing on it first.
+    if (visiting.size() >= 128 ||
+        !visiting.insert(key).second) {
         return false;
     }
     bool plain = false;

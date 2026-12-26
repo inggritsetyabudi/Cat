@@ -1,12 +1,12 @@
 # C@ Compiler Architecture
 
-**Last updated:** 2026-12-20. Implementation status lives in [`docs/compiler/STATUS.md`](compiler/STATUS.md); this document describes how the compiler is put together, not the complete language design or a production-readiness claim.
+**Last updated:** 2026-12-26. Implementation status lives in [`docs/compiler/STATUS.md`](compiler/STATUS.md); this document describes how the compiler is put together, not the complete language design or a production-readiness claim.
 
 ## Status and sources of truth
 
 C@ is an in-progress systems language and compiler. The approved language direction is documented in [`docs/design/prd/PRD.md`](./design/prd/PRD.md), with version sequencing and acceptance boundaries in [`docs/design/prd/PRD-CHANGES-v0.1-to-v1.0.md`](./design/prd/PRD-CHANGES-v0.1-to-v1.0.md) and post-v1 staging in [`docs/design/roadmap/ROADMAP-v1-plus.md`](./design/roadmap/ROADMAP-v1-plus.md). Those documents describe decisions and targets; implementation status is established here from compiler code, tests, and [`docs/changelog/`](./changelog/).
 
-The currently verified implementation includes a revised syntax subset, workspace entry validation, semantic analysis, path-oriented ownership checks, HIR/MIR/LIR lowering, LLVM IR emission, and native executable generation for tested cases. It does **not** implement every ratified or proposed language feature. In particular, the full collection/builtin surface, broad lifetime inference, Arena beyond its experimental heap profile (plain payloads only), and broader raw/FFI lowering remain bounded or incomplete. See [`docs/compiler/STATUS.md`](compiler/STATUS.md).
+The currently verified implementation includes a revised syntax subset, workspace entry validation, semantic analysis, path-oriented ownership checks, HIR/MIR/LIR lowering, LLVM IR emission, and native executable generation for tested cases. It does **not** implement every ratified or proposed language feature. In particular, the full collection/builtin surface, broad lifetime inference, and broader raw/FFI lowering remain bounded or incomplete (the final typed `Arena[T]`/`Pool[T, N]` surface is implemented natively; see STATUS). See [`docs/compiler/STATUS.md`](compiler/STATUS.md).
 
 ## System shape
 
@@ -38,7 +38,7 @@ flowchart TD
     I --> J
 ```
 
-The stages are implemented in [`compiler/`](../compiler). The command driver is [`compiler/claw_driver/main.cpp`](../compiler/claw_driver/main.cpp) with helpers in `compiler/claw_driver/driver_output.cpp`, `driver_paths.cpp`, `driver_entry.cpp`, and `driver_cli.cpp` (shared declarations in `driver_internal.h`); it owns command dispatch, project validation, diagnostics, and orchestration. The native link boundary is [`compiler/claw_driver/native_build.cpp`](../compiler/claw_driver/native_build.cpp).
+The stages are implemented in [`compiler/`](../compiler). The command driver is [`compiler/claw_driver/main.cpp`](../compiler/claw_driver/main.cpp) with helpers in `compiler/claw_driver/driver_output.cpp`, `driver_paths.cpp`, `driver_entry.cpp`, `driver_cli.cpp`, `driver_run.cpp`, `driver_fmt*.cpp`, and `driver_dead_code*.cpp` (shared declarations in `driver_internal.h`); it owns command dispatch, project validation, diagnostics, and orchestration. The native link boundary is [`compiler/claw_driver/native_build.cpp`](../compiler/claw_driver/native_build.cpp).
 
 ## Frontend and workspace ownership
 
@@ -53,7 +53,7 @@ The stages are implemented in [`compiler/`](../compiler). The command driver is 
 - `share` controls importable declarations; imports are path-based and may require aliases;
 - module cycles, invalid `super` paths, and private type/item leakage are rejected by the frontend tests.
 
-This is a file/module graph, not a separate `modules.cat` manifest model. The loader and config parser are separate from parsing a source file so `validate` can check the workspace entry graph without requiring native code generation.
+This is a file/module graph, not a separate `modules.cat` manifest model. The loader and config parser are separate from parsing a source file so `validate` can run exactly the `check` stages (MIR gate included) plus entry validation without native code generation.
 
 ### Lexer, parser, AST
 
@@ -69,7 +69,7 @@ Semantic analysis is instantiated per loaded unit, with imported bindings and ta
 
 Ownership analysis is implemented by [`compiler/claw_ownership/`](../compiler/claw_ownership). The checker tracks binding identity and ownership-sensitive uses, including moves, drops, returned values, `Result`/`try` consumption, path-based field overlap, mutable borrowing, and escape diagnostics for the supported subset. [`scope.h`](../compiler/claw_semantic/name_resolution/scope.h) and [`scope.cpp`](../compiler/claw_semantic/name_resolution/scope.cpp) carry scope/view-shape information used by scoped references.
 
-The user-facing model aims for explicit ownership with implicit lifetimes, no GC, and explicit unsafe boundaries. The implementation should be read as a bounded checker, not as proof that every ownership scenario is covered. Current validated paths include `ref`, `ref mut`, scoped references, local borrowed aggregates (`view shape[s]`), tested direct scoped types and nested forms such as `Box[Name[s]]`, `Anchor.new(value)`, and relevant negative tests. Generic shape literals in nested scoped forms require an expected concrete type; general lifetime inference is not implemented. Arena's experimental heap profile (plain payloads only, read-only `ref T` from `alloc`, lexical `reset`) is implemented and admitted by the only backend; the fixed-pool profile, self-referential payloads, and thread-safety remain staged design.
+The user-facing model aims for explicit ownership with implicit lifetimes, no GC, and explicit unsafe boundaries. The implementation should be read as a bounded checker, not as proof that every ownership scenario is covered. Current validated paths include `ref`, `ref mut`, scoped references, local borrowed aggregates (`view shape[s]`), tested direct scoped types and nested forms such as `Box[Name[s]]`, `Anchor.new(value)`, and relevant negative tests. Generic shape literals in nested scoped forms require an expected concrete type; general lifetime inference is not implemented. The final Arena surface is implemented and admitted by the only backend: typed `Arena[T]` with `alloc` returning `Id[T]`, owned payloads (including `Unit`/zero-size and owned closures) dropped in reverse order at `reset`/scope exit, self-referential payloads through `Id[T]`, and inline `Pool[T, N]` with the identical API plus static `take()`; threading runtime remains staged (Send/Sync facts are auto-derived).
 
 The code and test layout intentionally distinguish semantic analysis from ownership analysis. For example, the current `hir` path can emit after semantic analysis without running the ownership pass, while the checked frontend/MIR/native paths exercise ownership-sensitive behavior. Do not infer ownership coverage from a HIR dump alone.
 
@@ -85,7 +85,7 @@ The IR layers are explicit and inspectable:
 
 ## Runtime and ABI boundary
 
-There is no C runtime: it was retired on 2026-12-20 (Fase 3) together with the legacy clang backend path, and selecting there is no backend-selection flag (unknown options are generic errors) (the only backend is the default `llvm-direct-lld`). The product runtime is emitted by Claw itself as LLVM IR alongside the program module (byte/integer output, heap allocation/free for `Anchor`, buffer/slice representations, Arena support, and defect traps; only libc is called), so no runtime source is bundled or copied beside the compiler. The `compiler/claw_runtime/` tree holds staged future runtime areas only. Fase 4 slices 2-4 completed 2026-12-20: `llvm-direct`/`llvm-object` tokens retired (no deprecation pause; generic unknown build options since 2026-12-23), external-`clang` link tail and text emitter removed, `claw llvm` prints the direct builder's verified IR (same admission as build), the old IR-command alias retired (a generic unknown command since 2026-12-23), frontend-only variant rejects `claw llvm` honestly. The only backend is `llvm-direct-lld` (no external `clang`).
+There is no C runtime: it was retired on 2026-12-20 (Fase 3) together with the legacy clang backend path, and there is no backend-selection flag (unknown options are generic errors) (the only backend is the default `llvm-direct-lld`). The product runtime is emitted by Claw itself as LLVM IR (a separate runtime object in debug builds; merged into the one whole-program module, internalized outside the audited preserve list, in release builds) (byte/integer output, heap allocation/free for `Anchor`, buffer/slice representations, Arena support, and defect traps; only libc is called), so no runtime source is bundled or copied beside the compiler. The `compiler/claw_runtime/` tree holds staged future runtime areas only. Fase 4 slices 2-4 completed 2026-12-20: `llvm-direct`/`llvm-object` tokens retired (no deprecation pause; generic unknown build options since 2026-12-23), external-`clang` link tail and text emitter removed, `claw llvm` prints the direct builder's verified IR (same admission as build), the old IR-command alias retired (a generic unknown command since 2026-12-23), frontend-only variant rejects `claw llvm` honestly. The only backend is `llvm-direct-lld` (no external `clang`).
 
 The type system records layout and ABI metadata in [`compiler/claw_semantic/type_checking/types.h`](../compiler/claw_semantic/type_checking/types.h). Current pass categories are `Void`, `Scalar`, `Direct`, `Indirect`, and `Borrow` (with `Unknown` for unresolved cases). LIR carries pass kinds for parameters and return values. LLVM type lowering uses that metadata to choose direct values, indirect storage/pointers, or borrow-pointer forms; aggregate and choice layouts are represented explicitly rather than treated as an undocumented C ABI.
 
@@ -120,7 +120,7 @@ The following boundaries are intentional and should remain visible in architectu
 1. The approved PRD contains staged items and proposals that are not all implemented. Doc-test labels distinguish executable examples from proposals; they do not turn a proposal into compiler support.
 2. Native coverage is a supported subset: single-file programs, simple root-entry workspaces, tested `Maybe`/`Result` paths, runtime printing, direct arithmetic/calls, and validated scoped-type fixtures. Full imported-workspace native coverage, broad aggregate construction, the complete collection/builtin surface, and broad raw/FFI lowering are not claimed.
 3. General lifetime inference and every aggregate/escape pattern are not implemented; scoped support is validated only in documented cases.
-4. Only Arena's experimental heap profile (plain payloads) is implemented; the fixed-pool profile and self-referential payloads are staged, and Arena carries no API stability guarantee.
+4. The final `Arena[T]`/`Pool[T, N]` surface is implemented natively (owned/`Unit`/zero-size/`fn` payloads, `Id[T]` self-reference, static `take()`); no stable public ABI or API-stability guarantee is promised for it yet.
 5. The only backend (`llvm-direct-lld`, GNU/Linux x86_64, the only proven target) needs no external `clang` or linker; there is no backend-selection flag (an unknown option is a generic error). No stable public ABI is promised.
 6. Architecture descriptions must be checked against code, tests, and changelog entries as the compiler evolves.
 

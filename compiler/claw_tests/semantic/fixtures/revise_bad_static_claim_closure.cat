@@ -1,0 +1,20 @@
+// A closure whose body forwards a static Pool claim
+// stamps that root on its call result: a second live
+// claim through the closure is CAT0202 at check, exactly
+// as a second direct claim() is. Unknown closure return
+// provenance (a fn parameter) stamps nothing by guessing.
+static pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+
+fn claim() -> ref Pool[Int32, 4] {
+    var handle = pool.take()
+    return ref handle
+}
+
+fn main() -> Int32 {
+    val grab = || claim()
+    val first = grab()
+    val second = grab()
+    println(first.len())
+    println(second.len())
+    return 0
+}

@@ -1,0 +1,20 @@
+// Helper param-escape through recursion: the storing push
+// is in the recursive base case, so the borrow-capture
+// closure still escapes its owner and rejects CAT0202 at
+// check, exactly like a direct parameter store.
+fn stash(f: fn() -> USize, sink: ref mut Vec[fn() -> USize], n: Int32) -> Unit {
+    if n > 0 {
+        stash(f, sink, n - 1)
+    } else {
+        sink.push(f)
+    }
+}
+
+fn main() -> Int32 {
+    var text = "hello".to_string()
+    var sink: Vec[fn() -> USize] = vec[]
+    stash(|| text.len(), ref mut sink, 2)
+    println(sink[0]())
+    println(text)
+    return 0
+}

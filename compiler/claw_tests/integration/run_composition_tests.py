@@ -5,8 +5,11 @@ The only backend (llvm-direct-lld, no selection flag) emits an
 executable entry wrapper; program IR from `claw llvm` (builds write
 no sibling .ll) is also independently relinked at -O0 and -O2
 against runtime-ir.ll (the IR runtime text from
-the claw-runtime-ir helper beside claw), with and without target
-ASan/UBSan/LSan. The cleanup oracle renames @free calls in a copy of
+the claw-runtime-ir helper beside claw) as an optimizer check, plus
+one combined whole-program sanitizer relink per fixture (merged
+program+runtime module, `sanitize_address`-marked by the helper,
+relinked at -O0; a bare -fsanitize over the separate modules would
+instrument no memory access). The cleanup oracle renames @free calls in a copy of
 runtime-ir.ll to @claw.observe.free (observe_cleanup.c) so the exact
 free timeline stays observable without the retired C runtime.
 Instrumented compiler coverage is a separate full-suite CI job.
@@ -26,7 +29,8 @@ if not fallback.is_file():
     fallback = ROOT / "build-ucrt64-clang" / "claw.exe"
 CLAW = Path(os.environ.get("CLAW_EXE", str(fallback))).resolve()
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from claw_runtime_ir import RelinkFailure, runtime_ir, sanitizer_clang
+from claw_runtime_ir import (RelinkFailure, runtime_ir, sanitizer_clang,
+                              whole_program_sanitizer_ir)
 CASES = [
     ("composition_core", FIX / "composition_core.cat", "9\n11\n15\n12\n15\n8\nA\n2\n"),
     ("composition_workspace", FIX / "composition_workspace", "9\n5\n"),
@@ -133,17 +137,15 @@ def main() -> int:
         execute(exe, expected)
         runs += 1
         for optimization in ("O0", "O2"):
-            for instrumented in ([False, True] if sanitized else [False]):
-                variant = ART / f"{name}.{optimization}{'.san' if instrumented else ''}.exe"
-                variant.unlink(missing_ok=True)
-                p = run([clang, "-Wno-override-module", f"-{optimization}",
-                         *(SAN_FLAGS if instrumented else []), str(ll),
-                         str(runtime), "-o", str(variant)])
-                if p.returncode or not variant.is_file():
-                    fail(f"LLVM verification/relink failed for {variant.name}", p)
-                execute(variant, expected, sanitized=instrumented)
-                runs += 1
-                print(f"[composition/target/pass] {variant.name}: exact stdout", flush=True)
+            variant = ART / f"{name}.{optimization}.exe"
+            variant.unlink(missing_ok=True)
+            p = run([clang, "-Wno-override-module", f"-{optimization}",
+                     str(ll), str(runtime), "-o", str(variant)])
+            if p.returncode or not variant.is_file():
+                fail(f"LLVM verification/relink failed for {variant.name}", p)
+            execute(variant, expected)
+            runs += 1
+            print(f"[composition/target/pass] {variant.name}: exact stdout", flush=True)
             if name in ("try_cleanup_minimal", "try_cleanup_manual_else"):
                 # Observe the real frees as well as LSan: this oracle is mandatory
                 # even on targets without sanitizer runtimes. Guard cleanup must
@@ -158,7 +160,26 @@ def main() -> int:
                 execute(observed, "cleanup\nfailure\ncleanup\nafter\n")
                 runs += 1
                 print(f"[composition/cleanup/pass] {observed.name}: exact free timeline", flush=True)
-        print(f"[composition/pass] {name}: check/LLVM/native + O0/O2 targets", flush=True)
+        if sanitized:
+            # One combined whole-program sanitizer run per fixture
+            # (merged+marked module at -O0) replaces the old separate
+            # sanitizer O0/O2 relinks, which instrumented nothing.
+            try:
+                combined = whole_program_sanitizer_ir(
+                    CLAW, ll, ART / f"{name}.combined.ll")
+            except RelinkFailure as exc:
+                fail(str(exc))
+            variant = ART / f"{name}.san.exe"
+            variant.unlink(missing_ok=True)
+            p = run([clang, "-Wno-override-module", "-O0", *SAN_FLAGS,
+                     str(combined), "-o", str(variant)])
+            if p.returncode or not variant.is_file():
+                fail(f"combined sanitizer relink failed for {variant.name}", p)
+            execute(variant, expected, sanitized=True)
+            runs += 1
+            print(f"[composition/target/pass] {variant.name}: exact stdout", flush=True)
+        print(f"[composition/pass] {name}: check/LLVM/native + O0/O2 targets"
+              + (" + combined sanitizer" if sanitized else ""), flush=True)
     for companion in (HERE / "run_negative_composition_tests.py", HERE / "run_pattern_oracle.py"):
         if not companion.is_file():
             fail(f"required companion runner missing: {companion}")

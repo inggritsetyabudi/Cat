@@ -1,0 +1,7 @@
+[project]
+name = "bad_set_map_queue_show_workspace"
+version = "0.1.0"
+edition = "2025"
+entry = "main.cat"
+
+[dependencies]

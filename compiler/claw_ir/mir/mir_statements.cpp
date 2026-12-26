@@ -65,6 +65,8 @@ std::optional<size_t> lowerStmt(
     if (auto* assign = dynamic_cast<const AssignStmt*>(stmt)) {
         MirValue value;
         std::optional<MirValue> compoundMemberObject;
+        bool compoundPlaceObject = false;
+        std::unordered_map<const Expr*, MirValue> savedOuterPlaceIndexes;
         std::optional<MirValue> indexedObject;
         std::optional<MirValue> indexedIndex;
         if (assign->op == "=") {
@@ -95,7 +97,31 @@ std::optional<size_t> lowerStmt(
                 oldValue.placeKind =
                     mirPlaceKind(sema.lookupExprType(assign->target.get()));
             } else if (auto* member = dynamic_cast<const MemberExpr*>(assign->target.get())) {
-                compoundMemberObject = lowerExpr(sema, member->object.get(), context, currentBlockIndex);
+                // `hs[0].n += 1`: the object is an element
+                // place, lowered as its address so the field
+                // load and the store below name the owner's
+                // element storage, not a loaded copy.
+                if (dynamic_cast<const IndexExpr*>(member->object.get()) ||
+                    dynamic_cast<const MemberExpr*>(member->object.get())) {
+                    compoundPlaceObject = true;
+                    savedOuterPlaceIndexes = context.savedPlaceIndexes;
+                    context.savedPlaceIndexes.clear();
+                    context.savingPlaceIndexes = true;
+                    const std::string objectType =
+                        exprType(sema, member->object.get());
+                    const std::string viewType =
+                        objectType.rfind("ref mut ", 0) == 0 ||
+                                objectType.rfind("ref ", 0) == 0
+                            ? objectType
+                            : "ref mut " + objectType;
+                    compoundMemberObject = lowerBorrowPlace(
+                        sema, member->object.get(), viewType, context,
+                        currentBlockIndex, true);
+                    context.savingPlaceIndexes = false;
+                }
+                if (!compoundMemberObject.has_value()) {
+                    compoundMemberObject = lowerExpr(sema, member->object.get(), context, currentBlockIndex);
+                }
                 if (compoundMemberObject->terminates) {
                     return std::nullopt;
                 }
@@ -134,6 +160,33 @@ std::optional<size_t> lowerStmt(
                 result, opName, oldValue, right, type,
                 overflowCheckForBinary(opName, type)});
             value = MirValue{result, type, false};
+            if (compoundPlaceObject) {
+                // Recompute the element address after the
+                // right-hand side: it may have grown the
+                // owner (`hs[0].n += bump(ref mut hs)`) and
+                // moved the buffer under the address the
+                // old-value load used. The saved index values
+                // keep the place evaluation single; the object
+                // chain reloads its header at the fresh
+                // address instruction.
+                if (auto* member =
+                        dynamic_cast<const MemberExpr*>(assign->target.get())) {
+                    const std::string objectType =
+                        exprType(sema, member->object.get());
+                    const std::string viewType =
+                        objectType.rfind("ref mut ", 0) == 0 ||
+                                objectType.rfind("ref ", 0) == 0
+                            ? objectType
+                            : "ref mut " + objectType;
+                    if (auto fresh = lowerBorrowPlace(
+                            sema, member->object.get(), viewType,
+                            context, currentBlockIndex, true);
+                        fresh.has_value() && !fresh->terminates) {
+                        compoundMemberObject = fresh;
+                    }
+                }
+                context.savedPlaceIndexes = savedOuterPlaceIndexes;
+            }
         }
         appendDropInsts(context, currentBlockIndex, dropsBeforeStmt(ownership, stmt));
         if (auto* ident = dynamic_cast<const IdentExpr*>(assign->target.get())) {
@@ -197,8 +250,31 @@ std::optional<size_t> lowerStmt(
             return currentBlockIndex;
         }
         if (auto* member = dynamic_cast<const MemberExpr*>(assign->target.get())) {
-            const MirValue object = compoundMemberObject.has_value()
-                ? *compoundMemberObject
+            // `hs[0].s = ...` / `view[0].s = ...`: lower the
+            // element object as its place address (the same
+            // form a `ref mut hs[0]` borrow takes) so the
+            // field store drops the old field and writes the
+            // new one in the owner's element storage. A plain
+            // field object (`holder.s = ...`) keeps the
+            // ordinary object lowering; a nested field object
+            // is rejected in sema before lowering.
+            std::optional<MirValue> placeObject = compoundMemberObject;
+            if (!placeObject.has_value() &&
+                (dynamic_cast<const IndexExpr*>(member->object.get()) ||
+                 dynamic_cast<const MemberExpr*>(member->object.get()))) {
+                const std::string objectType =
+                    exprType(sema, member->object.get());
+                const std::string viewType =
+                    objectType.rfind("ref mut ", 0) == 0 ||
+                            objectType.rfind("ref ", 0) == 0
+                        ? objectType
+                        : "ref mut " + objectType;
+                placeObject = lowerBorrowPlace(
+                    sema, member->object.get(), viewType, context,
+                    currentBlockIndex, true);
+            }
+            const MirValue object = placeObject.has_value()
+                ? *placeObject
                 : lowerExpr(sema, member->object.get(), context, currentBlockIndex);
             MirStoreFieldInst storeField{object, member->member, value};
             if (const ResolvedType* objectType =

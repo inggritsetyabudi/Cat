@@ -11,10 +11,11 @@
 // contract) plus generic calls and f-strings inside the closure
 // resolve on the concrete copy through the exact
 // admission/builder path a hand-written concrete closure
-// takes. A closure capturing a `ref T` carrier stays staged
-// (revise_monomorph_staged.cat), as does an owned signature
-// instantiated at an owned type
-// (revise_monomorph_closure_owned_signature_rejected.cat).
+// takes. A closure capturing a `ref T` carrier and an owned
+// signature instantiated at an owned type lower natively
+// since integrasi29 (revise_monomorph_ref_carrier_native.cat,
+// revise_monomorph_ref_capture_native.cat,
+// revise_monomorph_closure_owned_signature_native.cat).
 shape Box[T] {
     value: T
 }

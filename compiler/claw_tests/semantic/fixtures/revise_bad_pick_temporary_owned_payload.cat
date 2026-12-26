@@ -1,0 +1,15 @@
+// Pick over a temporary choice with an owned payload is a
+// named staged boundary (CAT0201): move the choice into a
+// local variable first, then pick the local. The same
+// diagnostic fires in check, validate, and build.
+fn make() -> Maybe[String] {
+    return Some("temp-payload".to_string())
+}
+
+fn main() -> Int32 {
+    pick make() {
+        Some(text) { println(text.as_str()) }
+        None { println("none") }
+    }
+    return 0
+}

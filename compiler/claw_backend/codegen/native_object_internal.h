@@ -65,6 +65,17 @@ std::string emitWholeProgramSanitizerIr(
     std::unique_ptr<llvm::Module> program,
     std::unique_ptr<llvm::Module> runtime);
 
+// Test-only sanitizer evidence for a library module (no `main`,
+// `share` exports called by a C harness): link the runtime into
+// the program module and mark every defined function
+// `sanitize_address` exactly as above, but without internalize/
+// globaldce/O2, which would delete the exports the harness
+// calls. Same attribute contract and UBSan limit as above.
+// Not user surface.
+std::string emitSanitizerLibraryIr(
+    std::unique_ptr<llvm::Module> program,
+    std::unique_ptr<llvm::Module> runtime);
+
 // Inspection only (`claw llvm --release`): the exact whole-program
 // module a release build links -- same runtime merge, internalize
 // preserve list, globaldce + O2 pipeline, and verifier as

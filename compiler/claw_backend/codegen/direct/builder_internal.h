@@ -82,11 +82,34 @@ struct ModuleBuilder {
     struct ClosureEnvInfo {
         struct Capture {
             std::string type; // capture type, ref stripped
-            bool mutated = false;
+            // The outlined capture parameter's ABI: address
+            // parameters receive the environment slot itself
+            // (a mutated `move` capture, whose assignment must
+            // persist in the slot; a borrowed aggregate whose
+            // identity is the owner's storage), by-value
+            // parameters receive a load of the slot (a borrow
+            // capture of a carrier/`Str` view copies the viewed
+            // bits, exactly like a named `ref` parameter).
+            bool pass_address = false;
+            // False only for a static capture: the environment
+            // slot holds a copy of the static's bits (a static
+            // Pool claimed through take() inside the body), and
+            // dropping that copy would drop payloads the static
+            // still owns. The static itself is never dropped.
+            bool drop_owned = true;
             std::size_t offset_bytes = 0;
         };
         std::vector<Capture> captures;
         std::vector<std::string> fn_param_types;
+        // Uniform closure ABI mirrors the named-fn ABI of the
+        // outlined body: an indirect parameter (owned
+        // aggregate over the direct threshold, a borrowed
+        // container/shape place) travels by address, and an
+        // indirect return travels through a caller slot
+        // after the environment pointer. Without this, an
+        // owned signature (`fn(String) -> String`) thunk
+        // passed the buffer header by value to an outlined
+        // body declared with a slot and an address parameter.
         std::string fn_return_type;
         std::size_t env_size_bytes = 8;
         std::size_t env_align_bytes = 8;
@@ -99,7 +122,6 @@ struct ModuleBuilder {
     void prepare_closures();
     // Define thunk/drop bodies after user function bodies.
     void build_closure_functions();
-
     ModuleBuilder(const DirectProgram& program_, llvm::LLVMContext& context_)
         : program(program_), context(context_) {}
 

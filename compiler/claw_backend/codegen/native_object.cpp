@@ -321,22 +321,18 @@ void finishWholeProgramModule(
     emitObject(*program, *target.machine, output);
 }
 
-std::string emitWholeProgramSanitizerIr(
-    std::unique_ptr<llvm::Module> program,
-    std::unique_ptr<llvm::Module> runtime) {
-    const NativeTarget target = createNativeTarget(true);
-    prepareModule(*program, target);
-    prepareModule(*runtime, target);
-    applyWholeProgramTransform(*program, std::move(runtime), *target.machine);
-    // Mark every defined function for ASan instrumentation. The
-    // stack-guard handler is the one exclusion: it runs in
-    // async-signal context on an alternate stack (its own frame
-    // would poison shadow for the alt-stack global), touches only
-    // kernel siginfo/ucontext and its own globals, and chains
-    // foreign faults to the previously installed handler -- under
-    // a sanitizer relink that is ASan's handler, so foreign
-    // SIGSEGV reporting is preserved, not swallowed.
-    for (llvm::Function& function : *program) {
+namespace {
+
+// Mark every defined function for ASan instrumentation. The
+// stack-guard handler is the one exclusion: it runs in
+// async-signal context on an alternate stack (its own frame
+// would poison shadow for the alt-stack global), touches only
+// kernel siginfo/ucontext and its own globals, and chains
+// foreign faults to the previously installed handler -- under
+// a sanitizer relink that is ASan's handler, so foreign
+// SIGSEGV reporting is preserved, not swallowed.
+void markSanitizeAddress(llvm::Module& module) {
+    for (llvm::Function& function : module) {
         if (function.isDeclaration()) continue;
         if (function.getName() ==
             "claw.runtime.internal.stack_guard_handler") {
@@ -345,6 +341,44 @@ std::string emitWholeProgramSanitizerIr(
         function.removeFnAttr(llvm::Attribute::DisableSanitizerInstrumentation);
         function.addFnAttr(llvm::Attribute::SanitizeAddress);
     }
+}
+
+} // namespace
+
+std::string emitWholeProgramSanitizerIr(
+    std::unique_ptr<llvm::Module> program,
+    std::unique_ptr<llvm::Module> runtime) {
+    const NativeTarget target = createNativeTarget(true);
+    prepareModule(*program, target);
+    prepareModule(*runtime, target);
+    applyWholeProgramTransform(*program, std::move(runtime), *target.machine);
+    markSanitizeAddress(*program);
+    verify(*program);
+    return printModule(*program);
+}
+
+std::string emitSanitizerLibraryIr(
+    std::unique_ptr<llvm::Module> program,
+    std::unique_ptr<llvm::Module> runtime) {
+    const NativeTarget target = createNativeTarget(true);
+    prepareModule(*program, target);
+    prepareModule(*runtime, target);
+    // Library form of the same combined-module evidence: merge
+    // program+runtime into one module and mark it, but do NOT
+    // internalize/globaldce/optimize -- a library module has no
+    // `main`, and its `share` exports are the harness's entry
+    // points, so the whole-program transform would delete exactly
+    // what the harness calls. Export visibility is preserved
+    // verbatim; only the merge + attribute marking is shared.
+    llvm::Linker linker(*program);
+    if (linker.linkInModule(std::move(runtime))) {
+        throw std::runtime_error(
+            "Cat sanitizer library link of program and runtime LLVM "
+            "modules failed; no fallback to separate objects was "
+            "attempted.");
+    }
+    verify(*program);
+    markSanitizeAddress(*program);
     verify(*program);
     return printModule(*program);
 }

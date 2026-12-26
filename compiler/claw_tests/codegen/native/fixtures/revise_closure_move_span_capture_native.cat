@@ -1,0 +1,13 @@
+// Move capture of a Span whose owner outlives the
+// closure's last call lowers natively (integrasi29 union:
+// the frontend carrier stamp rejects a move-capture
+// closure escaping or outliving the view's owner).
+fn main() -> Int32 {
+    var a = vec[1]
+    val s = a.span()
+    val f = move || s[0]
+    println(f())
+    a.push(2)
+    println(a.len())
+    return 0
+}

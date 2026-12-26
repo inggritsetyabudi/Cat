@@ -34,8 +34,8 @@ mengubah keduanya.
 
 | Butir | Keputusan | Label atom ledger | Irisan diterima / sisa |
 | --- | --- | --- | --- |
-| 1 | Fungsi generik + `with` | `G2-PRD-22-GENERIC-FN`, `G2-MONOMORPH-SCALAR-NATIVE`, `G2-MONOMORPH-METHOD-OWNED-NATIVE` [diterima compiler] | Frontend penuh; monomorphization native irisan 1-2 (fn bebas dan metode generik, argumen tipe konkret termasuk owned/agregat/teks, bound builtin dan kontrak pengguna) eksekusi; closure yang menyebut parameter tipe staged bernama |
-| 2 | `implements` generik + orphan | `G2-PRD-22-GENERIC-IMPLEMENTS` [diterima compiler] | Frontend; lowering native metode generik staged bernama |
+| 1 | Fungsi generik + `with` | `G2-PRD-22-GENERIC-FN`, `G2-MONOMORPH-SCALAR-NATIVE`, `G2-MONOMORPH-METHOD-OWNED-NATIVE` [diterima compiler] | Frontend penuh; monomorphization native irisan 1-2 (fn bebas dan metode generik, argumen tipe konkret termasuk owned/agregat/teks, bound builtin dan kontrak pengguna) eksekusi; closure yang menyebut parameter tipe diinstansiasi per argumen konkret |
+| 2 | `implements` generik + orphan | `G2-PRD-22-GENERIC-IMPLEMENTS` [diterima compiler] | Frontend + lowering native metode generik pada argumen/receiver konkret (monomorphization irisan 2) |
 | 3 | `Show`/`Default`/`Send`/`Sync` | `G2-PRD-22-BUILTIN-CONTRACTS` [diterima compiler] | Frontend + lowering native Show bawaan skalar/teks/Unit, `@derive(Show)` bentuk konstruksi (23 Des 2026), dan Default bawaan/kontainer/`@derive(Default)` shape; derive choice Default ditolak by design, Show kontainer/field tulisan tangan/`ArenaError` native bentuk konstruksi, `Set`/`Map`/`Queue` Show staged bernama ditolak di `check` `CAT0109` tutor `scan`/`len()`, threading sesudah v1 |
 | 4 | `Span[T]` | `G2-PRD-22-SPAN` [diterima compiler] | Frontend + native backend default elemen ter-resolve native; konflik `span()` terbuka |
 | 5 | Elemen koleksi bebas + borrow dataflow | `G2-PRD-22-COLLECTION-ELEMENTS` [diterima compiler] | Frontend + native `Array`/`Vec`/`Span`/`Set`/`Map`/`Queue` (24 Des 2026); checker dataflow penuh staged; `Unit` sah di semua posisi Set/Map/Queue lewat `Hash`+`Equal` builtin (keputusan Setya 24 Des 2026, butir 11 selesai) |
@@ -44,7 +44,7 @@ mengubah keduanya.
 | 8 | Payload `choice` posisional | (tanpa atom §22 sendiri) | Irisan `G2-PRD-6-KEPUTUSAN-FE1` [diterima compiler] |
 | 9 | Bitwise + `is` | `G2-PRD-22-BITWISE-IS` [diputuskan] | Irisan `G2-PRD-6-KEPUTUSAN-FE1` [diterima compiler]; varian shift eksplisit belum diputuskan |
 | 10 | Closure | `G2-PRD-22-CLOSURE` [diputuskan] | Irisan `G2-CLOSURE-FRONTEND` dan `G2-CLOSURE-NATIVE` [diterima compiler] (tangkapan pinjam lokal, tangkapan move owned/agregat, simpan closure owned di field/koleksi/payload, return binding/parameter); signature owned/agregat staged bernama |
-| 11 | F-string tanpa format-spec | `G2-PRD-22-FSTRING` [diputuskan] | Irisan `G2-FSTRING-FRONTEND` + `G2-FSTRING-NATIVE` [diterima compiler]; interpolasi Show derive bentuk konstruksi native, Show tulisan tangan/kontainer staged bernama |
+| 11 | F-string tanpa format-spec | `G2-PRD-22-FSTRING` [diputuskan] | Irisan `G2-FSTRING-FRONTEND` + `G2-FSTRING-NATIVE` [diterima compiler]; interpolasi Show derive bentuk konstruksi + tulisan tangan/kontainer/`ArenaError`/`Anchor` native; Show `Set`/`Map`/`Queue` staged bernama ditolak `check` |
 | 12 | `Char`/`String`/`Unit` | `G2-PRD-22-CHAR-STRING-UNIT` [diputuskan] | Irisan `G2-SCALAR-FINAL` [diterima compiler]; elemen koleksi `Unit` + lowering `Unit` tersimpan native (21 Des 2026); aritmetika Char terbuka |
 | 13 | Overflow panic semua mode | `G2-PRD-22-OVERFLOW` [diterima compiler] | Backend default; `x.to[T]()` integer→integer `Maybe[T]` terimplementasi (21 Des 2026) |
 | 14 | `Pool[T, N]` + `static` `take()` | `G2-PRD-22-POOL` [diputuskan] | Irisan `G2-ARENA-FINAL`, `G2-POOL-FRONTEND`, `G2-POOL-NATIVE`, `G2-STATIC-TAKE` [diterima compiler] |
@@ -77,8 +77,10 @@ argumen tipe (dedupe, rekursi biasa memakai salinannya sendiri, panggilan
 generik bersarang diinstansiasi rekursif); template tak terpakai tidak
 meracuni build native. Metode generik, argumen tipe owned/agregat/teks,
 bound kontrak pengguna, tipe generik bersarang di tanda tangan, dan
-closure yang menyebut parameter tipe tetap staged dan ditolak bernama di
-admission backend default. Bukti: fixture
+closure yang menyebut parameter tipe diinstansiasi per argumen konkret
+dan lowering native (monomorphization irisan 2–3); yang tetap staged
+bernama di admission adalah tangkapan carrier `ref T` dan signature
+closure owned pada argumen owned. Bukti: fixture
 [`compiler/claw_tests/semantic/fixtures/generic_contracts/generic_fn_show.cat`](../../compiler/claw_tests/semantic/fixtures/generic_contracts/generic_fn_show.cat)
 dan negatifnya di direktori yang sama, runner
 `compiler/claw_tests/semantic/run_frontend_tests.sh`.
@@ -104,7 +106,7 @@ dan negatifnya di direktori yang sama, runner
 
 Status: `G2-PRD-22-GENERIC-IMPLEMENTS` **[diterima compiler]** untuk
 irisan frontend terbatas termasuk orphan rule dan penolakan overlap.
-Lowering native metode generik staged bernama; implementasi manual
+Lowering native metode generik pada argumen/receiver konkret jalan (monomorphization irisan 2); implementasi manual
 menyeberang modul bersama `share shape`/`share contract`-nya sejak
 22 Des 2026, dan impor tetap diperlakukan asing untuk orphan. Bukti:
 fixture
@@ -135,8 +137,10 @@ seperti interpolasi f-string) dan `Default` bawaan skalar/teks/`Unit`
 (nilai awal nol), kontainer (`Vec` kosong, `Array` per elemen, `Maybe`
 `None`), dan shape `@derive(Default)` per field — shape generik pada
 argumen tipe konkretnya — di backend default
-(`G2-DERIVE-DEFAULT-NATIVE`); lowering derive `Show` dan derive `choice`
-`Default` (varian default belum diputuskan) staged bernama di admission;
+(`G2-DERIVE-DEFAULT-NATIVE`); lowering derive `Show` bentuk konstruksi native;
+derive `choice` `Default` ditolak bernama di frontend pada deklarasi
+(keputusan Setya 23 Des 2026: tidak ada varian yang dipilihkan,
+tutor menulis `implements ... with Default` manual);
 metode kontrak tulisan tangan pada tipe konkret tetap lowering biasa. Daftar tipe bawaan yang `Show`/`Default` dan aturan
 `Send`/`Sync` untuk borrow/raw adalah pin implementasi, menunggu
 ratifikasi bila Setya ingin mengubahnya. Bukti: fixture
@@ -806,8 +810,10 @@ Inventaris permukaan yang melacaknya:
 9. **[conflict] Katalog tipe raw/foreign.** Nama katalog seperti `Addr`,
    `RawPtr`, `RawMut`, dan `OwnedCStr` muncul di inventaris/PRD bagian 15
    tanpa semantik normatif di PRD bagian 22; satu-satunya tipe raw yang
-   terbukti di signature `foreign c` hari ini adalah `raw CStr`, dan
-   produksi nilainya (`as_c_str`) belum ada. `Fn`/`Tuple`/`Self` sudah
+   disebut signature `foreign c` hari ini adalah `raw CStr`, dan ia
+   ditolak bernama di frontend pada deklarasi (keputusan
+   kepemilikan/nullability/interior-NUL/produksinya belum diambil;
+   `as_c_str` belum ada). `Fn`/`Tuple`/`Self` sudah
    disegel di balik bentuk tertulisnya (`fn(A) -> R`, `(A, B)`, konteks
    contract/`implements`) pada 21 Des 2026 dan bukan nama tipe yang bisa
    ditulis pemakai.

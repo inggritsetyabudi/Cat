@@ -1,0 +1,7 @@
+[project]
+name = "duplicate_module_identity"
+version = "0.1.0"
+edition = "2025"
+entry = "main.cat"
+
+[dependencies]

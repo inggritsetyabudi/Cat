@@ -1,0 +1,7 @@
+[project]
+name = "revise_borrow_return_merge_workspace"
+version = "0.1.0"
+edition = "2025"
+entry = "main.cat"
+
+[dependencies]

@@ -1,0 +1,7 @@
+[project]
+name = "revise_bad_namespace_private_call"
+version = "0.1.0"
+edition = "2025"
+entry = "main.cat"
+
+[dependencies]

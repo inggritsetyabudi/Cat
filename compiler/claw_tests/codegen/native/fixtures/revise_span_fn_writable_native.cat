@@ -1,0 +1,37 @@
+// Writable Span[fn] (integrasi29 audit P2-1), exact debug
+// and release: a Span[fn] derived from a ref mut Vec[fn]
+// keeps its proven-mutable proof (including a copy and a
+// ref mut Span[fn] parameter), so replacing an element is
+// legal; pushing the owner under the live span and
+// replacing through a shared/plain span stay CAT0202/CAT0112
+// in the bad fixtures.
+fn poke(view: ref mut Span[fn(Int32) -> Int32]) {
+    view[0] = |x: Int32| x + 100
+}
+
+fn main() -> Int32 {
+    var fs: Vec[fn(Int32) -> Int32] = vec[|x: Int32| x + 1]
+    if true {
+        val r: ref mut Vec[fn(Int32) -> Int32] = ref mut fs
+        var view = r.span()
+        view[0] = |x: Int32| x + 100
+        println(view[0](1))
+    }
+    println(fs.len())
+    println(fs[0](1))
+    val r2: ref mut Vec[fn(Int32) -> Int32] = ref mut fs
+    var view2 = r2.span()
+    var copy = view2
+    copy[0] = |x: Int32| x + 200
+    println(copy[0](1))
+    poke(ref mut copy)
+    println(copy[0](1))
+    var i: Int32 = 0
+    loop i < 100 {
+        copy[0] = move |x: Int32| x + i
+        i += 1
+    }
+    println(copy[0](1))
+    println(fs[0](1))
+    return 0
+}

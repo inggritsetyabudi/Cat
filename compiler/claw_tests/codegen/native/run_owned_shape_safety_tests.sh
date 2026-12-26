@@ -74,22 +74,24 @@ done
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) echo "[sanitizer/skip] Windows sanitizer runtime is explicitly skipped"; exit 0 ;;
 esac
-# Sanitizer relink links program IR from `claw llvm` against runtime-ir.ll (IR
-# runtime text from the claw-runtime-ir helper beside claw;
-# CLAW_RUNTIME_IR overrides with a pre-generated .ll or helper path),
-# never the retired C runtime. Missing helper is a hard failure.
+# Sanitizer relink uses the combined whole-program module: the
+# claw-runtime-ir helper merges program+runtime IR and marks every
+# defined function sanitize_address (--whole-program-sanitizer), and
+# clang relinks that one module at -O0. A bare -fsanitize over the
+# separate program/runtime IR instruments no memory access
+# (measured 25 Dec 2026), so a pre-generated CLAW_RUNTIME_IR=.ll is
+# not enough here; the helper binary beside claw (or a non-.ll
+# CLAW_RUNTIME_IR helper path) is required. Missing helper is a
+# hard failure.
 CLAW_EXE_DIR="$(cd -- "$(dirname -- "$CLAW_EXE")" && pwd)"
-if [[ -n "${CLAW_RUNTIME_IR:-}" && "$CLAW_RUNTIME_IR" == *.ll ]]; then
-  RUNTIME_IR="$CLAW_RUNTIME_IR"
-  [[ -f "$RUNTIME_IR" ]] || { echo "CLAW_RUNTIME_IR is not a file: $RUNTIME_IR" >&2; exit 1; }
+if [[ -n "${CLAW_RUNTIME_IR:-}" && "$CLAW_RUNTIME_IR" != *.ll ]]; then
+  runtime_ir_helper="$CLAW_RUNTIME_IR"
+elif [[ -x "$CLAW_EXE_DIR/claw-runtime-ir" ]]; then
+  runtime_ir_helper="$CLAW_EXE_DIR/claw-runtime-ir"
 else
-  runtime_ir_helper="${CLAW_RUNTIME_IR:-$CLAW_EXE_DIR/claw-runtime-ir}"
-  [[ -x "$runtime_ir_helper" ]] || runtime_ir_helper="$CLAW_EXE_DIR/claw-runtime-ir.exe"
-  [[ -x "$runtime_ir_helper" ]] || { echo "claw-runtime-ir helper missing beside claw: $CLAW_EXE_DIR (set CLAW_RUNTIME_IR)" >&2; exit 1; }
-  RUNTIME_IR="$RUN_DIR/runtime-ir.ll"
-  "$runtime_ir_helper" "$RUNTIME_IR" || { echo "claw-runtime-ir failed to write $RUNTIME_IR" >&2; exit 1; }
-  [[ -s "$RUNTIME_IR" ]] || { echo "claw-runtime-ir wrote an empty $RUNTIME_IR" >&2; exit 1; }
+  runtime_ir_helper="$CLAW_EXE_DIR/claw-runtime-ir.exe"
 fi
+[[ -x "$runtime_ir_helper" ]] || { echo "claw-runtime-ir helper required for combined sanitizer relink beside claw: $CLAW_EXE_DIR (set CLAW_RUNTIME_IR to the helper path)" >&2; exit 1; }
 # Relink clang must parse LLVM 23 IR: probe candidates with
 # current-dialect IR (nuw GEP) plus the sanitizer flags, not a C
 # hello-world. First clang on PATH may lack compiler-rt.
@@ -109,12 +111,12 @@ if [[ -z "$SANITIZER_CLANG" ]]; then
 fi
 for name in "${!EXPECTED[@]}"; do
   ll="$ARTIFACT_DIR/$name.ll"
-  for opt in 0 1; do
-    san="$RUN_DIR/$name.sanO$opt"
-    "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O"$opt" -g "$ll" "$RUNTIME_IR" -o "$san"
-    actual="$(ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 LSAN_OPTIONS=exitcode=23 "$san" | normalize)"
-    [[ "$actual" == "${EXPECTED[$name]}" ]] || { echo "sanitized stdout mismatch: $name O$opt" >&2; exit 1; }
-  done
+  combined="$RUN_DIR/$name.combined.ll"
+  "$runtime_ir_helper" --whole-program-sanitizer "$ll" "$combined" || { echo "claw-runtime-ir --whole-program-sanitizer failed: $name" >&2; exit 1; }
+  san="$RUN_DIR/$name.san"
+  "$SANITIZER_CLANG" -Wno-override-module -fsanitize=address,undefined,leak -fno-omit-frame-pointer -O0 -g "$combined" -o "$san"
+  actual="$(ASAN_OPTIONS=detect_leaks=1:halt_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 LSAN_OPTIONS=exitcode=23 "$san" | normalize)"
+  [[ "$actual" == "${EXPECTED[$name]}" ]] || { echo "sanitized stdout mismatch: $name combined" >&2; exit 1; }
 done
-echo "[asan/ubsan/lsan/O0/O1/pass] ${#EXPECTED[@]} positives"
+echo "[asan/lsan/combined-O0/pass] ${#EXPECTED[@]} positives (-fsanitize=undefined creates no IR checks)"
 echo "owned-shape safety tests passed: ${#projection_negatives[@]} projection negatives + 2 moved-use negatives + 1 borrow-conflict negative; ${#EXPECTED[@]} positives"

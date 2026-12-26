@@ -1,0 +1,10 @@
+// Borrowed Span fn signature lowers natively
+// (integrasi29 parity admission/ABI).
+fn apply(f: fn(Span[Int32]) -> Int32) -> Int32 {
+    var a = vec[41]
+    return f(a.span())
+}
+fn main() -> Int32 {
+    println(apply(|s: Span[Int32]| s[0]))
+    return 0
+}

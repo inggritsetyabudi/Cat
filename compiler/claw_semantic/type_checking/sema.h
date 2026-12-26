@@ -47,6 +47,21 @@ struct NamedBorrowScope {
     bool isFormalParameter = false;
 };
 
+// One nominal instantiation on a layout/drop expansion stack.
+// The nominal identity alone cannot decide a cycle: a finite
+// nested instantiation (`Wrap[Wrap[Int32]]` holding a
+// `Wrap[Int32]` field) revisits the nominal with strictly
+// smaller type arguments and terminates, while a recursive
+// definition (`Node[T] { next: Node[Vec[T]] }`) revisits it
+// with arguments that do not shrink and expands forever.
+// `paramSize` is the total node count of the type arguments,
+// the well-founded measure that separates the two.
+struct NominalExpansion {
+    std::string nominal;
+    std::string display;
+    std::size_t paramSize = 0;
+};
+
 // A branch tail or generic-call argument whose bare choice
 // cases sit in expected-type positions (the tail itself, a
 // nested if/pick tail, a collection element, a generic
@@ -329,7 +344,7 @@ private:
     // decision): Pool[Node, N] with a plain Node needs no drop,
     // Pool[String, N] does. Classification follows the API, not
     // the inline-storage implementation.
-    bool typeNeedsDrop(const ResolvedType& type, std::vector<std::string>& visiting) const;
+    bool typeNeedsDrop(const ResolvedType& type, std::vector<NominalExpansion>& visiting) const;
     bool validateArenaTypesInType(const ResolvedType& type, const AstNode* node);
     // Every spelled Array[T, N] re-checked against the full
     // analysis so shape/choice/Maybe/Result element strides (which
@@ -601,7 +616,7 @@ private:
     bool rejectBareNameCall(CallExpr* call, ResolvedType& type);
     void validateNamedLayouts(const ModuleDecl* module);
     void validateNameCasing(const ModuleDecl* module);
-    bool validateOwnedLayoutDependency(const std::string& rootName, const ResolvedType& type, const SourceSpan& span, std::vector<std::string>& stack);
+    bool validateOwnedLayoutDependency(const std::string& rootName, const ResolvedType& type, const SourceSpan& span, std::vector<NominalExpansion>& stack);
 
     void analyzeDecl(Decl* decl);
     void analyzeFnDecl(FnDecl* fn, const std::string& receiverTypeName = "");

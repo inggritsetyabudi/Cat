@@ -1,0 +1,273 @@
+// Deterministic symlink-swap (TOCTOU) probes for the
+// fd-relative filesystem primitives behind `claw clean` and
+// `claw init` (compiler/claw_driver/driver_fs.h).
+//
+// A real race cannot be scheduled deterministically from
+// outside the process, so each probe performs the swap the
+// race would perform, at exactly the point the old path-based
+// code was vulnerable: after the preflight check, before the
+// delete/write. The pinned parent fd plus O_NOFOLLOW/O_EXCL
+// must keep the operation inside the real directory, and the
+// outside target must stay byte-identical.
+//
+// POSIX only: on other platforms this prints a skip line and
+// succeeds, matching the honest label that clean/init there
+// keep the path-based implementation and are not live-proven.
+#include "claw_driver/driver_fs.h"
+
+#if defined(CLAW_DRIVER_FS_POSIX)
+
+#include <cerrno>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+#include <sys/stat.h>
+#include <unistd.h>
+
+namespace fs = std::filesystem;
+using namespace claw::driver::fs_detail;
+
+namespace {
+
+int failures = 0;
+
+void expect(bool condition, const std::string& what) {
+    if (!condition) {
+        std::cerr << "FAIL: " << what << "\n";
+        ++failures;
+    }
+}
+
+std::string readFile(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in),
+                       std::istreambuf_iterator<char>());
+}
+
+void writeFile(const fs::path& path, const std::string& content) {
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out << content;
+}
+
+Fd pinDir(const fs::path& path) {
+    int err = 0;
+    Fd fd = openDirPathComponents(fs::canonical(path), err);
+    expect(static_cast<bool>(fd),
+           "pin " + path.string() + ": " + std::strerror(err));
+    return fd;
+}
+
+} // namespace
+
+int main() {
+    char tmpl[] = "/tmp/claw-driver-fs-tests.XXXXXX";
+    const char* made = ::mkdtemp(tmpl);
+    if (made == nullptr) {
+        std::cerr << "mkdtemp failed\n";
+        return 1;
+    }
+    const fs::path root = fs::canonical(made);
+    const fs::path outside = root / "outside";
+    fs::create_directories(outside / "nested");
+    writeFile(outside / "keep.txt", "outside-keep\n");
+    writeFile(outside / "nested" / "keep2.txt", "outside-keep2\n");
+
+    // 1. removeTreeAt on a tree containing symlinks to outside:
+    //    links are unlinked, targets untouched, count exact
+    //    (tree + file + subdir + subfile + 2 links = 6).
+    {
+        const fs::path proj = root / "proj1";
+        fs::create_directories(proj / "target" / "debug" / "sub");
+        writeFile(proj / "target" / "debug" / "a", "a\n");
+        writeFile(proj / "target" / "debug" / "sub" / "b", "b\n");
+        fs::create_symlink(outside / "keep.txt",
+                           proj / "target" / "debug" / "file-link");
+        fs::create_directory_symlink(outside,
+                                     proj / "target" / "debug" / "dir-link");
+        Fd targetFd = pinDir(proj / "target");
+        size_t removed = 0;
+        int err = 0;
+        expect(removeTreeAt(targetFd.get(), "debug", removed, err),
+               std::string("removeTreeAt tree: ") + std::strerror(err));
+        expect(removed == 6,
+               "removeTreeAt count is exact, got " +
+                   std::to_string(removed));
+        expect(!fs::exists(proj / "target" / "debug"),
+               "artifact tree is gone");
+        expect(readFile(outside / "keep.txt") == "outside-keep\n",
+               "symlinked outside file untouched");
+        expect(readFile(outside / "nested" / "keep2.txt") ==
+                   "outside-keep2\n",
+               "symlinked outside tree untouched");
+    }
+
+    // 2. Intermediate swap after pinning (the clean race):
+    //    preflight pins target/, then target/ is renamed away
+    //    and a symlink to outside takes its path. Removal
+    //    through the pinned fd deletes the real tree and
+    //    cannot reach outside through the planted link.
+    {
+        const fs::path proj = root / "proj2";
+        fs::create_directories(proj / "target" / "debug");
+        writeFile(proj / "target" / "debug" / "a", "a\n");
+        Fd targetFd = pinDir(proj / "target");
+        fs::rename(proj / "target", proj / "target-real");
+        fs::create_directory_symlink(outside, proj / "target");
+        size_t removed = 0;
+        int err = 0;
+        expect(removeTreeAt(targetFd.get(), "debug", removed, err),
+               std::string("removeTreeAt pinned intermediate: ") +
+                   std::strerror(err));
+        expect(removed == 2, "pinned removal count exact");
+        expect(!fs::exists(proj / "target-real" / "debug"),
+               "real artifact removed through pinned fd");
+        expect(fs::is_symlink(proj / "target"),
+               "planted symlink itself left in place");
+        expect(readFile(outside / "keep.txt") == "outside-keep\n",
+               "outside untouched by intermediate swap");
+    }
+
+    // 3. Artifact swapped for a symlink after preflight stat:
+    //    only the link is unlinked.
+    {
+        const fs::path proj = root / "proj3";
+        fs::create_directories(proj / "target" / "debug");
+        writeFile(proj / "target" / "debug" / "a", "a\n");
+        Fd targetFd = pinDir(proj / "target");
+        struct stat st {};
+        int err = 0;
+        expect(statAtNoFollow(targetFd.get(), "debug", st, err) &&
+                   S_ISDIR(st.st_mode),
+               "preflight sees a real artifact directory");
+        fs::remove_all(proj / "target" / "debug");
+        fs::create_directory_symlink(outside, proj / "target" / "debug");
+        size_t removed = 0;
+        expect(removeTreeAt(targetFd.get(), "debug", removed, err),
+               std::string("removeTreeAt swapped artifact: ") +
+                   std::strerror(err));
+        expect(removed == 1, "swapped artifact loses only the link");
+        expect(readFile(outside / "keep.txt") == "outside-keep\n",
+               "outside untouched by artifact swap");
+    }
+
+    // 4. openDirAt / component walk refuse symlinks outright.
+    {
+        const fs::path proj = root / "proj4";
+        fs::create_directories(proj);
+        fs::create_directory_symlink(outside, proj / "target");
+        Fd projFd = pinDir(proj);
+        int err = 0;
+        Fd viaLink = openDirAt(projFd.get(), "target", err);
+        expect(!viaLink && (err == ELOOP || err == ENOTDIR),
+               "openDirAt refuses a symlink component");
+        Fd walked = openDirPathComponents(proj / "target", err);
+        expect(!walked && (err == ELOOP || err == ENOTDIR),
+               "component walk refuses a symlink component");
+        Fd relative = openDirPathComponents("relative/path", err);
+        expect(!relative && err == EINVAL,
+               "component walk refuses a relative path");
+    }
+
+    // 5. Exclusive creation never writes through a planted
+    //    symlink or truncates an existing file (the init race).
+    {
+        const fs::path proj = root / "proj5";
+        fs::create_directories(proj);
+        fs::create_symlink(outside / "keep.txt", proj / "main.cat");
+        writeFile(proj / "claw.toml", "already here\n");
+        Fd projFd = pinDir(proj);
+        int err = 0;
+        Fd planted = createFileExclusiveAt(projFd.get(), "main.cat", err);
+        expect(!planted && (err == EEXIST || err == ELOOP),
+               "exclusive create refuses a planted symlink");
+        expect(readFile(outside / "keep.txt") == "outside-keep\n",
+               "planted symlink target not written through");
+        Fd existing = createFileExclusiveAt(projFd.get(), "claw.toml", err);
+        expect(!existing && err == EEXIST,
+               "exclusive create refuses an existing file");
+        expect(readFile(proj / "claw.toml") == "already here\n",
+               "existing file not truncated");
+        Fd fresh = createFileExclusiveAt(projFd.get(), "fresh.cat", err);
+        expect(static_cast<bool>(fresh), "exclusive create makes a new file");
+        expect(writeAll(fresh.get(), "fn main() {}\n", err),
+               "writeAll writes the new file");
+        fresh.reset();
+        expect(readFile(proj / "fresh.cat") == "fn main() {}\n",
+               "new file content exact");
+    }
+
+    // 6. Creation through a pinned directory after its path is
+    //    swapped for a symlink (init into a renamed folder):
+    //    the file lands in the real directory, not outside.
+    {
+        const fs::path proj = root / "proj6";
+        fs::create_directories(proj);
+        Fd projFd = pinDir(proj);
+        fs::rename(proj, root / "proj6-real");
+        fs::create_directory_symlink(outside, proj);
+        int err = 0;
+        Fd created = createFileExclusiveAt(projFd.get(), "main.cat", err);
+        expect(static_cast<bool>(created),
+               "create through pinned fd after path swap");
+        expect(writeAll(created.get(), "real\n", err), "write pinned file");
+        created.reset();
+        expect(readFile(root / "proj6-real" / "main.cat") == "real\n",
+               "file landed in the real directory");
+        expect(!fs::exists(outside / "main.cat"),
+               "nothing created outside through the planted link");
+    }
+
+    // 7. Missing entry is success with count 0; a plain file
+    //    counts 1; mkdirAt + openDirAt chain creates folders.
+    {
+        const fs::path proj = root / "proj7";
+        fs::create_directories(proj);
+        writeFile(proj / "build", "not a folder\n");
+        Fd projFd = pinDir(proj);
+        size_t removed = 99;
+        int err = 0;
+        expect(removeTreeAt(projFd.get(), "absent", removed, err) &&
+                   removed == 0,
+               "missing entry removes nothing, successfully");
+        // Clean preflighted an artifact folder: a regular file
+        // swapped in at that name is refused, not deleted.
+        expect(!removeTreeAt(projFd.get(), "build", removed, err,
+                             /*requireDirectory=*/true) &&
+                   err == ENOTDIR && removed == 0 &&
+                   fs::exists(proj / "build"),
+               "requireDirectory refuses a swapped-in regular file");
+        expect(removeTreeAt(projFd.get(), "build", removed, err) &&
+                   removed == 1,
+               "plain file entry counts one");
+        expect(mkdirAt(projFd.get(), "newproj", err), "mkdirAt creates");
+        Fd child = openDirAt(projFd.get(), "newproj", err);
+        expect(static_cast<bool>(child), "openDirAt opens the new folder");
+        expect(!mkdirAt(projFd.get(), "newproj", err) && err == EEXIST,
+               "mkdirAt reports EEXIST for a race-created folder");
+    }
+
+    std::error_code ec;
+    fs::remove_all(root, ec);
+    if (failures != 0) {
+        std::cerr << "driver-fs tests: " << failures << " failure(s)\n";
+        return 1;
+    }
+    std::cout << "driver-fs tests: all symlink-swap probes passed\n";
+    return 0;
+}
+
+#else
+
+#include <iostream>
+
+int main() {
+    std::cout << "driver-fs tests: skipped (non-POSIX; clean/init keep "
+                 "the path-based implementation there)\n";
+    return 0;
+}
+
+#endif

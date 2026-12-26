@@ -1,0 +1,9 @@
+// Dangerous pair (integrasi29): must stay rejected by name.
+fn main() -> Int32 {
+    var a = vec[1]
+    val s = a.span()
+    val f = || s[0]
+    if a.len() == 1 { a.push(2) }
+    println(f())
+    return 0
+}

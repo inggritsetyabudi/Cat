@@ -1,0 +1,7 @@
+[project]
+name = "revise_bad_private_type_export"
+version = "0.1.0"
+edition = "2025"
+entry = "main.cat"
+
+[dependencies]

@@ -181,6 +181,22 @@ SourceSpan Parser::spanFromToken(const Token& token) const {
         enriched += " Hint: " + hint;
     };
     const Token& current = peek();
+    if (current.kind == TokenKind::Error &&
+        current.text == "\xEF\xBB\xBF" && current.line == 1 &&
+        current.column == 1) {
+        failAt(current,
+               "Unexpected byte-order mark (BOM) at the start of "
+               "the file. Hint: save the file as UTF-8 without a "
+               "BOM; Cat source starts with code or a comment.");
+    }
+    if (current.kind == TokenKind::Error && !current.text.empty() &&
+        static_cast<unsigned char>(current.text[0]) >= 0x80) {
+        appendHint("identifiers and keywords are ASCII letters, "
+                   "digits, and `_`; non-ASCII text belongs in "
+                   "strings and comments, so rename this "
+                   "identifier with ASCII letters.");
+        failAt(current, enriched);
+    }
     if (current.text == ";") {
         appendHint("Cat has no semicolons; a statement ends "
                    "where the next one begins, so remove the `;`.");

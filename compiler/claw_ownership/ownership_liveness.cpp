@@ -5,6 +5,7 @@
 #include "claw_frontend/ast/range_literal.h"
 
 #include <algorithm>
+#include <functional>
 
 // Last-use borrow release: the borrow specification is dataflow
 // (PRD section 22 point 5, Span; the same rule for every borrow
@@ -66,14 +67,15 @@
 //
 // The analysis stays conservative, statement-granular, and
 // name-based for uses:
-//   - a carrier borrow-captured (or otherwise mentioned)
-//     inside a closure body never releases early (the
-//     closure may run after any later statement, and the
-//     carrier's own token is its only guard); a move
-//     capture transfers the guard to a clone token tagged
-//     with the adopting closure binding, so the carrier's
-//     original token releases like any dead carrier while
-//     the clone guards the owner for the closure's life;
+//   - a carrier borrow-captured inside a closure body
+//     releases at its direct last use only when every one
+//     of its tokens has a capture-clone guard still active
+//     on the ultimate owner (or that clone has provably
+//     ended at a transient call / carrier rebind); without
+//     such a clone the carrier's own token is the only
+//     guard and stays lexical. A move capture transfers
+//     the guard to a clone token tagged with the adopting
+//     closure binding the same way;
 //   - a carrier defined outside the current loop/scan body
 //     releases inside it only through the flow proof, which
 //     evaluates the body again for the next iteration, and
@@ -129,26 +131,40 @@ struct LastUseWalker {
     bool callArgUseAllowed = false;
     bool inLoopCondition = false;
     // Captures of the closure bodies currently being walked,
-    // innermost last: (name, isMove). A borrow capture keeps
-    // the captured carrier's own token as the only guard on
-    // its owner, so the carrier never releases early. A move
-    // capture transfers that guard to a clone token tagged
-    // with the adopting closure binding (or lexical when no
-    // binding adopts it), so the carrier's original token is
-    // an ordinary dead carrier once its last use passes and
-    // the clone alone guards the owner while the closure is
-    // live. Only borrow/unknown mentions therefore enter
-    // closureMentionedNames / escapingUseNames.
+    // innermost last: (name, isMove). Sema's capture list is
+    // authoritative: an identifier inside a closure body that
+    // is not a capture (a parameter shadowing an outer
+    // carrier, a body local, a plain function name) is not a
+    // use of the outer binding and records nothing. A borrow
+    // capture clones the carrier's guard onto the ultimate
+    // owner (ownership_expressions.cpp), so the carrier's
+    // own token may release at its direct last use while
+    // the clone guards the owner for the closure's life; a
+    // move capture transfers the guard to its clone the
+    // same way.
     std::vector<std::pair<std::string, bool>> closureCaptures;
+    // Parameter names of the closure bodies being walked,
+    // innermost last: a parameter shadows any outer capture
+    // of the same name for the whole body.
+    std::vector<std::string> closureShadowNames;
 
-    bool moveCapturedHere(const std::string& name) const {
+    std::optional<bool> capturedHere(const std::string& name) const {
         for (auto it = closureCaptures.rbegin();
              it != closureCaptures.rend(); ++it) {
             if (it->first == name) {
                 return it->second;
             }
         }
-        return false;
+        return std::nullopt;
+    }
+    bool shadowedHere(const std::string& name) const {
+        return std::find(closureShadowNames.begin(),
+                         closureShadowNames.end(), name) !=
+               closureShadowNames.end();
+    }
+    bool moveCapturedHere(const std::string& name) const {
+        const auto captured = capturedHere(name);
+        return captured.has_value() && *captured;
     }
     size_t nextSequence = 0;
     // Enclosing conditional/repeating bodies, outermost first.
@@ -191,6 +207,15 @@ struct LastUseWalker {
     }
 
     void noteUse(const IdentExpr* ident) {
+        if (inClosure &&
+            (shadowedHere(ident->name) ||
+             !capturedHere(ident->name).has_value())) {
+            // Not a use of an outer binding: a shadowing
+            // parameter/local or a plain name. Recording it
+            // would pin the same-named outer carrier for the
+            // whole scope (the shadow false-reject).
+            return;
+        }
         const bool moveCapture = inClosure && moveCapturedHere(ident->name);
         if (inClosure && !moveCapture) {
             closureMentionedNames.insert(ident->name);
@@ -212,10 +237,13 @@ struct LastUseWalker {
     }
 
     void noteKill(const std::string& name, const std::string& bindingKey) {
-        if (inClosure) {
-            // A closure that rebinds the carrier captures it;
-            // it may run after any later statement.
-            closureMentionedNames.insert(name);
+        if (inClosure && !shadowedHere(name)) {
+            const auto captured = capturedHere(name);
+            if (captured.has_value() && !*captured) {
+                // A closure that rebinds the carrier captures
+                // it; it may run after any later statement.
+                closureMentionedNames.insert(name);
+            }
         }
         eventsByName[name].push_back(CarrierLivenessEvent{
             nextSequence++, CarrierEventKind::Kill, bindingKey, context});
@@ -229,6 +257,63 @@ struct LastUseWalker {
             return;
         }
         exits.push_back(CarrierExitEvent{nextSequence++, kind, context});
+    }
+
+    // Deep closure containment through shape fields and
+    // choice payloads, mirroring
+    // OwnershipChecker::typeContainsFnDeep: a container
+    // binding (`Holder`, `Maybe[fn]`) is a carrier whose
+    // rebind/define kills its previous capture guard.
+    bool containsFnDeep(const ResolvedType& type) const {
+        std::unordered_set<std::string> visiting;
+        const std::function<bool(const ResolvedType&, int)> contains =
+            [&](const ResolvedType& candidate, int depth) -> bool {
+            if (candidate.name == "Fn") {
+                return true;
+            }
+            for (const ResolvedType& param : candidate.params) {
+                if (contains(param, depth)) {
+                    return true;
+                }
+            }
+            if (depth >= 128 || !semantic ||
+                !visiting.insert(candidate.describeQualified()).second) {
+                return false;
+            }
+            ResolvedType base = candidate;
+            base.viewKind.clear();
+            base.viewScope.clear();
+            if (const ShapeInfo* shape =
+                    semantic->lookupShapeForType(base)) {
+                const auto bindings =
+                    buildTypeBindings(shape->typeParams, base.params);
+                for (const auto& [fieldName, fieldType] : shape->fields) {
+                    (void)fieldName;
+                    if (contains(substituteType(fieldType, bindings),
+                                 depth + 1)) {
+                        return true;
+                    }
+                }
+            }
+            if (const ChoiceInfo* choice =
+                    semantic->lookupChoiceForType(base)) {
+                const auto bindings =
+                    buildTypeBindings(choice->typeParams, base.params);
+                for (const auto& [tag, variant] : choice->variants) {
+                    (void)tag;
+                    for (const ResolvedType& payload :
+                         variant.payloadTypes) {
+                        if (contains(
+                                substituteType(payload, bindings),
+                                depth + 1)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            return false;
+        };
+        return contains(type, 0);
     }
 
     // A plain `=` rebind of a borrow carrier kills its previous
@@ -247,7 +332,7 @@ struct LastUseWalker {
         const ResolvedType* targetType = semantic->lookupExprType(assign->target.get());
         if (!targetType ||
             (!ownership_detail::isBorrowCarrierType(*targetType) &&
-             targetType->name != "Fn")) {
+             !containsFnDeep(*targetType))) {
             return false;
         }
         const ResolvedType* valueType =
@@ -269,7 +354,7 @@ struct LastUseWalker {
                     const ResolvedType* type) {
         if (bindingKey.empty() || !type ||
             (!ownership_detail::isBorrowCarrierType(*type) &&
-             type->name != "Fn")) {
+             !containsFnDeep(*type))) {
             return;
         }
         noteKill(name, bindingKey);
@@ -319,6 +404,87 @@ struct LastUseWalker {
         inContext(branch, info, [&] { adoptedBlock(branch); });
     }
 
+    // A place that directly holds a closure value:
+    // `holder.f`, `pair.inner.f`, `fs[0]`. Calling it or
+    // copying it into an adopting binding does not let the
+    // container escape; a method call (`runner.apply(...)`)
+    // is not such a place, so its receiver stays an
+    // ordinary (escaping) use.
+    bool isDirectClosurePlace(const Expr* node) const {
+        if (!semantic || !node) {
+            return false;
+        }
+        const ResolvedType* type = semantic->lookupExprType(node);
+        if (!type || type->name != "Fn") {
+            return false;
+        }
+        if (dynamic_cast<const IndexExpr*>(node)) {
+            return true;
+        }
+        if (const auto* member =
+                dynamic_cast<const MemberExpr*>(node)) {
+            const ResolvedType* objectType =
+                semantic->lookupExprType(member->object.get());
+            if (!objectType) {
+                return false;
+            }
+            ResolvedType base = *objectType;
+            base.viewKind.clear();
+            base.viewScope.clear();
+            const ShapeInfo* shape =
+                semantic->lookupShapeForType(base);
+            return shape != nullptr &&
+                   shape->fields.count(member->member) != 0;
+        }
+        return false;
+    }
+
+    // Walk a direct closure place with its root binding as
+    // a non-escaping use; index expressions are ordinary
+    // uses.
+    void exprRootAllowed(const Expr* node) {
+        if (dynamic_cast<const IdentExpr*>(node)) {
+            const bool saved = identUseAllowed;
+            identUseAllowed = true;
+            expr(node);
+            identUseAllowed = saved;
+        } else if (const auto* member =
+                       dynamic_cast<const MemberExpr*>(node)) {
+            exprRootAllowed(member->object.get());
+        } else if (const auto* index =
+                       dynamic_cast<const IndexExpr*>(node)) {
+            exprRootAllowed(index->object.get());
+            expr(index->index.get());
+        } else {
+            expr(node);
+        }
+    }
+
+    // Walk a pick/try scrutinee or scan iterable: the payload
+    // or item binding adopts a clone of the container's
+    // capture guard (pick/try payload adoption, scan item
+    // adoption in ownership_statements.cpp), so reading the
+    // container here does not let it escape -- exactly like
+    // copying it into an adopting binding. Without this, a
+    // `Maybe[fn]` scrutinee and a `Vec[fn]` iterable stayed
+    // escaping uses and their guard never released after the
+    // pick/scan, even though the payload/item clone guarded
+    // every later call. A call scrutinee is ordinary: its
+    // arguments may be stored by the callee.
+    void scrutineeValue(const Expr* node) {
+        if (dynamic_cast<const IdentExpr*>(node)) {
+            const bool saved = identUseAllowed;
+            identUseAllowed = true;
+            expr(node);
+            identUseAllowed = saved;
+        } else if (dynamic_cast<const MemberExpr*>(node) ||
+                   dynamic_cast<const IndexExpr*>(node)) {
+            exprRootAllowed(node);
+        } else {
+            expr(node);
+        }
+    }
+
     void adoptedValue(const Expr* node) {
         if (!node) {
             return;
@@ -328,6 +494,12 @@ struct LastUseWalker {
             identUseAllowed = true;
             expr(node);
             identUseAllowed = saved;
+        } else if (isDirectClosurePlace(node)) {
+            // `val g = holder.f` / `val g = fs[0]`: the new
+            // binding adopts the capture tokens
+            // (duplicateClosureCaptureTokens clones them
+            // onto it), so the container does not escape.
+            exprRootAllowed(node);
         } else if (dynamic_cast<const CallExpr*>(node)) {
             const bool saved = callArgUseAllowed;
             callArgUseAllowed = true;
@@ -349,7 +521,7 @@ struct LastUseWalker {
                      });
         } else if (const auto* pick =
                        dynamic_cast<const PickExpr*>(node)) {
-            expr(pick->value.get());
+            scrutineeValue(pick->value.get());
             std::vector<const void*> branchIds;
             for (const PickBranch& branch : pick->branches) {
                 branchIds.push_back(branch.body.get());
@@ -421,6 +593,10 @@ struct LastUseWalker {
                 identUseAllowed = true;
                 expr(call->callee.get());
                 identUseAllowed = saved;
+            } else if (isDirectClosurePlace(call->callee.get())) {
+                // `holder.f()` / `fs[0]()`: calling the stored
+                // closure cannot keep the container.
+                exprRootAllowed(call->callee.get());
             } else {
                 expr(call->callee.get());
             }
@@ -431,6 +607,13 @@ struct LastUseWalker {
                 if (const auto* borrow =
                         dynamic_cast<const BorrowExpr*>(arg.get())) {
                     hasRefMutArg = hasRefMutArg || borrow->isMutable;
+                }
+                if (semantic) {
+                    if (const ResolvedType* argType =
+                            semantic->lookupExprType(arg.get());
+                        argType && argType->viewKind == "ref mut") {
+                        hasRefMutArg = true;
+                    }
                 }
             }
             const bool argCannotEscape =
@@ -458,17 +641,20 @@ struct LastUseWalker {
         } else if (const auto* borrow = dynamic_cast<const BorrowExpr*>(node)) {
             expr(borrow->target.get());
         } else if (const auto* closure = dynamic_cast<const ClosureExpr*>(node)) {
-            // Sema's capture list is authoritative; the body walk
-            // also marks every mentioned name, captured or not.
-            // A move capture transfers the carrier guard to the
-            // clone token (see closureCaptures), so only a
-            // borrow capture marks the carrier closure-mentioned.
+            // Sema's capture list is authoritative; only a
+            // borrow capture marks the carrier
+            // closure-mentioned, and a parameter of the same
+            // name shadows the outer carrier in the body.
             const size_t captureDepth = closureCaptures.size();
+            const size_t shadowDepth = closureShadowNames.size();
             for (const ClosureCapture& capture : closure->captures) {
                 if (!closure->isMove) {
                     closureMentionedNames.insert(capture.name);
                 }
                 closureCaptures.push_back({capture.name, closure->isMove});
+            }
+            for (const ClosureParam& param : closure->params) {
+                closureShadowNames.push_back(param.name);
             }
             const bool outer = inClosure;
             inClosure = true;
@@ -480,6 +666,7 @@ struct LastUseWalker {
             });
             inClosure = outer;
             closureCaptures.resize(captureDepth);
+            closureShadowNames.resize(shadowDepth);
         } else if (const auto* fstring = dynamic_cast<const FStringExpr*>(node)) {
             for (const FStringPart& part : fstring->parts) expr(part.expr.get());
         } else if (const auto* shape = dynamic_cast<const ShapeInitExpr*>(node)) {
@@ -494,7 +681,7 @@ struct LastUseWalker {
                          altBranch(ifExpr, ifExpr->elseBlock.get());
                      });
         } else if (const auto* pick = dynamic_cast<const PickExpr*>(node)) {
-            expr(pick->value.get());
+            scrutineeValue(pick->value.get());
             std::vector<const void*> branchIds;
             for (const PickBranch& branch : pick->branches) {
                 branchIds.push_back(branch.body.get());
@@ -559,7 +746,7 @@ struct LastUseWalker {
                 }
             }
         } else if (const auto* tryStmt = dynamic_cast<const TryStmt*>(node)) {
-            expr(tryStmt->expr.get());
+            scrutineeValue(tryStmt->expr.get());
             if (tryStmt->failBlock) {
                 CarrierContextInfo info;
                 info.kind = CarrierContextKind::TryFail;
@@ -600,7 +787,7 @@ struct LastUseWalker {
             info.fallthroughExits = !literal.has_value();
             inContext(loop->body.get(), info, [&] { block(loop->body.get()); });
         } else if (const auto* scan = dynamic_cast<const ScanStmt*>(node)) {
-            expr(scan->iterable.get());
+            scrutineeValue(scan->iterable.get());
             CarrierContextInfo info;
             info.kind = CarrierContextKind::Repeat;
             const ResolvedType* iterableType =
@@ -629,7 +816,7 @@ struct LastUseWalker {
         } else if (const auto* scoped = dynamic_cast<const ScopeStmt*>(node)) {
             block(scoped->body.get());
         } else if (const auto* pick = dynamic_cast<const PickStmt*>(node)) {
-            expr(pick->value.get());
+            scrutineeValue(pick->value.get());
             std::vector<const void*> branchIds;
             for (const PickBranch& branch : pick->branches) {
                 branchIds.push_back(branch.body.get());
@@ -697,19 +884,14 @@ void OwnershipChecker::releaseDeadLexicalBorrows(const Stmt* stmt) {
     };
     std::vector<DeadCarrier> dead;
     for (const auto& [name, state] : varStates) {
+        // A borrow carrier, a closure binding, or a container
+        // holding a closure (`Holder`, `Vec[fn]`, `Maybe[fn]`)
+        // is a carrier: its tagged capture tokens end at its
+        // last use exactly like a `ref` carrier's token.
+        const bool fnDeep = typeContainsFnDeep(state.type);
         if (state.isClosureCapture || state.backendBindingKey.empty() ||
             (!ownership_detail::isBorrowCarrierType(state.type) &&
-             state.type.name != "Fn")) {
-            continue;
-        }
-        if (closureMentionedNames.count(name)) {
-            continue;
-        }
-        // A closure binding with an escaping use may be called
-        // after any later statement through the place it escaped
-        // to; its capture borrows stay lexical. (Ordinary
-        // carriers already guard their aliases by token.)
-        if (state.type.name == "Fn" && escapingUseNames.count(name)) {
+             !fnDeep)) {
             continue;
         }
         // A carrier defined outside this repeating body: the
@@ -749,6 +931,46 @@ void OwnershipChecker::releaseDeadLexicalBorrows(const Stmt* stmt) {
         }
         if (borrowIds.empty() && !state.lexicalBorrow.has_value()) {
             continue;
+        }
+        // A closure-mentioned or escaping carrier may still
+        // release its own tokens when every token is guarded
+        // by a clone that stays active on the ultimate owner
+        // (a borrow-capture clone, a copy/store adoption
+        // clone) or whose clone has provably ended (a
+        // transient call, a carrier rebind). Without such a
+        // clone the carrier's token is the only guard on an
+        // owner a stored/returned/captured closure may read
+        // after any later statement, so it stays lexical.
+        if (closureMentionedNames.count(name) ||
+            (fnDeep && escapingUseNames.count(name))) {
+            bool guarded = !borrowIds.empty();
+            for (const size_t borrowId : borrowIds) {
+                if (endedCaptureSourceIds.count(borrowId)) {
+                    continue;
+                }
+                bool descendantActive = false;
+                for (const auto& [ownerName, ownerState] : varStates) {
+                    (void)ownerName;
+                    for (const BorrowToken& active :
+                         ownerState.activeBorrows) {
+                        if (active.borrowId != borrowId &&
+                            std::find(
+                                active.reborrowAncestorIds.begin(),
+                                active.reborrowAncestorIds.end(),
+                                borrowId) !=
+                                active.reborrowAncestorIds.end()) {
+                            descendantActive = true;
+                        }
+                    }
+                }
+                if (!descendantActive) {
+                    guarded = false;
+                    break;
+                }
+            }
+            if (!guarded) {
+                continue;
+            }
         }
         bool sharedWithOther = false;
         for (const size_t borrowId : borrowIds) {

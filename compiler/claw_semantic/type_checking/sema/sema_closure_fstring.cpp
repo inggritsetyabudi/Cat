@@ -530,6 +530,19 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
         if (!symbol || symbol->kind != SymbolKind::Variable) {
             continue;
         }
+        if (symbol->isStatic) {
+            // A static is not captured: the outlined body
+            // names the module static directly, exactly like
+            // a named `fn` body does. Capturing it copied the
+            // Pool bits into the closure environment, so
+            // `pool.take()` inside the body claimed a copy
+            // instead of the static (check passed, native
+            // admission then rejected the mutated capture
+            // with a hint a static cannot follow). A local
+            // shadowing the static's name resolves to the
+            // local symbol and captures normally.
+            continue;
+        }
         ClosureCapture capture;
         capture.name = name;
         capture.type = symbol->type.describeQualified();

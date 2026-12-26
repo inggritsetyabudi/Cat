@@ -1,0 +1,7 @@
+[project]
+name = "revise_bad_import_missing_item"
+version = "0.1.0"
+edition = "2025"
+entry = "main.cat"
+
+[dependencies]

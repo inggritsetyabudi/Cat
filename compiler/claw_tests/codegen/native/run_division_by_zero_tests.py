@@ -100,6 +100,7 @@ def build(claw, stem, text):
 
 
 RUNTIME_IR = None  # set in main(): runtime-ir.ll beside claw
+CLAW = None  # set in main(): compiler path, for the sanitizer helper
 
 
 def link(clang, ir, harness, stem, flags):
@@ -108,6 +109,29 @@ def link(clang, ir, harness, stem, flags):
                   RUNTIME_IR, "-o", output])
     if result.returncode:
         fail("clang link failed: " + stem, result)
+    return output
+
+
+def link_sanitized(clang, ir, harness, stem, flags):
+    # Library module (share exports, no main): the combined
+    # sanitizer module merges program+runtime and marks every
+    # defined function sanitize_address while preserving exports;
+    # a bare -fsanitize over the separate IR would instrument no
+    # Cat memory access. -O0 so no second pipeline eliminates
+    # accesses before the ASan pass; the C harness is instrumented
+    # by the clang frontend as before.
+    sys.path.insert(0, str(HERE.parent.parent))
+    from claw_runtime_ir import RelinkFailure, sanitizer_library_ir
+    try:
+        combined = sanitizer_library_ir(
+            CLAW, ir, ARTIFACTS / (stem + ".combined.ll"))
+    except RelinkFailure as exc:
+        fail(str(exc))
+    output = ARTIFACTS / (stem + ".exe")
+    result = run([clang, "-Wno-override-module", *flags, combined,
+                  harness, "-o", output])
+    if result.returncode:
+        fail("clang sanitizer link failed: " + stem, result)
     return output
 
 
@@ -231,8 +255,12 @@ def sanitizer_flags(clang):
         print("[sanitizer/skip] no clang parses LLVM 23 IR with "
               "ASan/UBSan/LSan runtimes")
         return None
+    # -O0: the combined module is already marked; an optimizing
+    # second pipeline could eliminate accesses before ASan sees
+    # them. -fsanitize=undefined creates no checks over IR in
+    # LLVM 23 (kept for runtime/interceptor parity).
     return ["-fsanitize=address,undefined,leak",
-            "-fno-omit-frame-pointer", "-O1"]
+            "-fno-omit-frame-pointer", "-O0", "-g"]
 
 
 def test_integer_matrix(claw, clang, sanflags):
@@ -248,8 +276,10 @@ def test_integer_matrix(claw, clang, sanflags):
             executable = link(clang, ir, harness, stem + opt.replace("-", "_"), [opt])
             execute_cases(executable, cases, typ + " " + opt)
         if sanflags:
-            executable = link(clang, ir, harness, stem + "_sanitized", sanflags)
-            execute_cases(executable, cases, typ + " ASan/UBSan/LSan")
+            executable = link_sanitized(clang, ir, harness,
+                                        stem + "_sanitized", sanflags)
+            execute_cases(executable, cases,
+                          typ + " combined ASan/LSan")
         function_count += len(cases)
     return function_count
 
@@ -347,11 +377,14 @@ int main(int argc, char **argv) {{
     printf("%d\\n", ok ? 1 : 0); return ok ? 0 : 1;
 }}
 ''', encoding="utf-8")
-        flags = [(opt.replace("-", "_"), [opt]) for opt in ("-O0", "-O2", "-O3")]
+        flags = [(opt.replace("-", "_"), [opt], False)
+                 for opt in ("-O0", "-O2", "-O3")]
         if sanflags:
-            flags.append(("_sanitized", sanflags))
-        for label, options in flags:
-            executable = link(clang, ir, harness, stem + label, options)
+            flags.append(("_sanitized", sanflags, True))
+        for label, options, sanitized in flags:
+            executable = (link_sanitized(clang, ir, harness, stem + label,
+                                         options) if sanitized else
+                          link(clang, ir, harness, stem + label, options))
             for mode in (0, 1):
                 success([executable, mode], typ + " IEEE754/finite " + label)
 
@@ -382,7 +415,8 @@ def test_expression_paths(claw, clang, sanflags):
     for opt in ("-O0", "-O3"):
         variants.append((opt, link(clang, ir, harness, stem + opt.replace("-", "_"), [opt])))
     if sanflags:
-        variants.append(("sanitizer", link(clang, ir, harness, stem + "_sanitized", sanflags)))
+        variants.append(("sanitizer", link_sanitized(
+            clang, ir, harness, stem + "_sanitized", sanflags)))
     for label, executable in variants:
         for index, action in rows:
             success([executable, index, 1], "expression " + index + " " + label)
@@ -407,6 +441,8 @@ def main():
     os.environ.setdefault("ASAN_OPTIONS", "detect_leaks=1:halt_on_error=1")
     os.environ.setdefault("UBSAN_OPTIONS", "halt_on_error=1:print_stacktrace=1")
     claw = compiler()
+    global CLAW
+    CLAW = claw
     ARTIFACTS.mkdir(parents=True, exist_ok=True)
     # Relink clang must parse LLVM 23 IR; runtime is runtime-ir.ll
     # from the claw-runtime-ir helper beside claw, never the retired
@@ -433,7 +469,7 @@ def main():
           f"{functions} dynamic functions, {expressions} expression cases, "
           f"{COUNTS['success']} successful runs, {COUNTS['zero_traps']} exact zero traps, "
           f"{COUNTS['rejections']} preserved syntax-boundary rejections; "
-          "all dynamic cases executed at O0/O2/O3" + (" and ASan/UBSan/LSan" if sanflags else "") +
+          "all dynamic cases executed at O0/O2/O3" + (" and combined-module ASan/LSan" if sanflags else "") +
           f"; artifacts: {ARTIFACTS}")
 
 

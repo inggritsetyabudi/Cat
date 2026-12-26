@@ -1,8 +1,8 @@
 // Generic shape literal inside a closure whose expected type
-// is `fn() -> Box[T]`: the literal checks at the definition.
-// Native lowering of an owned/aggregate closure signature is
-// staged by name at admission (the monomorph closure slice
-// boundary), so this fixture is check-only.
+// is `fn() -> Box[T]`: the literal checks at the definition
+// and lowers natively at owned and scalar instantiations
+// (integrasi29 aggregate closure signature ABI), exact
+// debug and release.
 shape Box[T] {
     value: T
 }

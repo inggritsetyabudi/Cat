@@ -204,6 +204,10 @@ def run_dead_code_error_order_tests(root: Path) -> None:
     # both files are named, main's error first.
     project = root / "dead-import"
     (project / "src").mkdir(parents=True)
+    (project / "claw.toml").write_text(
+        '[project]\nname = "dead-import"\nversion = "0.1.0"\n'
+        'edition = "2025"\nentry = "main.cat"\n\n'
+        "[dependencies]\n", encoding="utf-8")
     (project / "src" / "lib.cat").write_text(
         "fn unused_in_lib() -> Int32 { return 9 }\n"
         "share fn add(left: Int32, right: Int32) -> Int32 {\n"
@@ -428,6 +432,10 @@ def run_semantic_warning_release_tests(root: Path) -> None:
     # each pointing at its own file.
     project = root / "warn-import"
     (project / "src").mkdir(parents=True)
+    (project / "claw.toml").write_text(
+        '[project]\nname = "warn-import"\nversion = "0.1.0"\n'
+        'edition = "2025"\nentry = "main.cat"\n\n'
+        "[dependencies]\n", encoding="utf-8")
     (project / "src" / "lib.cat").write_text(
         "@deprecated\n"
         "share fn old_add(left: Int32, right: Int32) -> Int32 {\n"
@@ -816,6 +824,14 @@ def run_help_surface_tests(root: Path) -> None:
     if extra.returncode != 1 or extra.stdout \
             or "unexpected argument 'hello.cat' after '--help'" not in extra.stderr:
         fail("--help with an extra argument must be a usage error", extra)
+    for argv in (("build", "-h", "hello.cat"), ("build", "hello.cat", "-h"),
+                 ("check", "--help", "hello.cat")):
+        result = run(*argv)
+        if result.returncode != 1 or result.stdout \
+                or "unexpected argument 'hello.cat' with 'claw " not in result.stderr \
+                or "on its own" not in result.stderr:
+            fail(f"claw {' '.join(argv)} must be a usage error, not help "
+                 "ignoring the extra argument", result)
     unknown_help = run("help", "chek")
     if unknown_help.returncode != 1 or unknown_help.stdout \
             or "did you mean 'claw check'?" not in unknown_help.stderr:

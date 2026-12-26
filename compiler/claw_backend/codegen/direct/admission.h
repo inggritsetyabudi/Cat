@@ -191,6 +191,16 @@ bool is_direct_ref_mut_scalar_type(
 // pass by value. Admission and builder share this one definition.
 bool direct_param_is_address(
     const DirectProgram& program, const frontend::LirParam& param);
+// The pass kind a type spelling carries at a function boundary,
+// derived from the type alone: the frontend layout classification
+// (types_layout.cpp classifyAggregatePass) mirrored over the
+// resolved direct type. The uniform closure ABI is derived from
+// the `fn(A) -> R` spelling through this one definition, so a
+// closure call site, its thunk, and the outlined body agree with
+// the named-function ABI for every admitted signature type.
+// Unknown when the type does not resolve natively.
+frontend::AbiPassKind direct_type_pass_kind(
+    const DirectProgram& program, std::string_view type_text);
 // A returned `ref Array[T, N]` carries the owner's address, like
 // a `ref Array` parameter: Array is inline storage, so an
 // aggregate copy would detach the view from the owner (and share

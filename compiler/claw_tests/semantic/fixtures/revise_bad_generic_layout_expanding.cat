@@ -1,0 +1,11 @@
+// An expanding generic recursion has no finite layout:
+// Node[Int32] would contain Node[Vec[Int32]], which
+// contains Node[Vec[Vec[Int32]]], and so on. Named
+// CAT0111 at the definition, never a compiler hang.
+shape Node[T] { next: Node[Vec[T]] }
+
+fn main() -> Int32 {
+    var nodes: Vec[Node[Int32]] = vec[]
+    println(nodes.len())
+    return 0
+}

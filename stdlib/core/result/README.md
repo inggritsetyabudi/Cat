@@ -1,3 +1,3 @@
 # stdlib/core/result
 
-Staged: stdlib akan ditulis dengan Cat itu sendiri mendekati versi major (Setya, 18 Des 2026). Belum ada implementasi; jangan mengarang API di sini.
+Staged: stdlib ditulis dengan Cat itu sendiri sebagai prasyarat 0.4 self-hosting (Setya, 23 Des 2026; menggantikan staging 18 Des). Belum ada implementasi; jangan mengarang API di sini.

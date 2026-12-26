@@ -181,14 +181,16 @@ def main() -> None:
                 assert not target.exists() and not target.with_suffix(".ll").exists(), name
     print(f"[float/pass] {len(cases)} independent rejection cases through check and build")
 
-    # Sanitizer relink: program IR from `claw llvm` + runtime-ir.ll
-    # from the claw-runtime-ir helper beside claw), clang probed for
-    # LLVM 23 IR + ASan/UBSan/LSan. Mandatory on Linux.
+    # Sanitizer relink: combined whole-program module (merged
+    # program+runtime, sanitize_address-marked by the claw-runtime-ir
+    # helper beside claw) relinked at -O0; a bare -fsanitize over the
+    # separate program/runtime IR would instrument nothing. Clang
+    # probed for LLVM 23 IR + ASan/UBSan/LSan. Mandatory on Linux.
     sys.path.insert(0, str(TESTS))
-    from claw_runtime_ir import RelinkFailure, runtime_ir, sanitizer_clang
+    from claw_runtime_ir import (RelinkFailure, sanitizer_clang,
+                                 whole_program_sanitizer_ir)
     try:
         clang = sanitizer_clang()
-        runtime = runtime_ir(Path(claw), ARTIFACTS)
     except RelinkFailure as exc:
         raise AssertionError(str(exc)) from exc
     flags = ["-fsanitize=address,undefined,leak", "-fno-omit-frame-pointer"]
@@ -203,12 +205,18 @@ def main() -> None:
             tempdir = Path(temp)
             for index, (input_ll, expected) in enumerate(((ll, SUCCESS), (paths_ll, ""))):
                 sanitized = tempdir / f"float-sanitized-{index}.exe"
-                require_success(run([clang, *flags, "-O1", "-g", str(input_ll), str(runtime), "-o", str(sanitized)]), "sanitizer link")
+                try:
+                    combined = whole_program_sanitizer_ir(
+                        Path(claw), input_ll,
+                        tempdir / f"float-combined-{index}.ll")
+                except RelinkFailure as exc:
+                    raise AssertionError(str(exc)) from exc
+                require_success(run([clang, "-Wno-override-module", *flags, "-O0", "-g", str(combined), "-o", str(sanitized)]), "sanitizer link")
                 checked = run([str(sanitized)], env={**os.environ, "ASAN_OPTIONS": "detect_leaks=1:halt_on_error=1",
                                                     "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"})
                 require_success(checked, "sanitized native execution")
                 assert checked.stdout.replace("\r", "") == expected, checked.stdout
-        print("[float/sanitizer/pass] emitted IR and IR runtime under ASan/UBSan/LSan")
+        print("[float/sanitizer/pass] combined whole-program module under ASan/LSan (-fsanitize=undefined creates no IR checks)")
 
 if __name__ == "__main__":
     try:

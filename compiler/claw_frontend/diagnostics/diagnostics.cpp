@@ -18,10 +18,10 @@ std::string diagnosticCode(const Diagnostic& d) {
     if (d.stage == "parse") return "CAT0002";
     if (d.stage == "module") return "CAT0003";
     if (d.stage == "entry") return "CAT0004";
-    // Workspace entry resolution (missing root main.cat) is the
-    // same entry family; claw.toml/YAML config errors are their
-    // own family so a bad manifest never reports as the generic
-    // CAT0000 bucket.
+    // Workspace entry resolution (missing root main.cat, a
+    // folder without claw.toml) is the same entry family;
+    // claw.toml config errors are their own family so a bad
+    // manifest never reports as the generic CAT0000 bucket.
     if (d.stage == "workspace") return "CAT0004";
     if (d.stage == "config") return "CAT0005";
     if (d.stage == "ownership") {
@@ -115,8 +115,44 @@ struct Snippet {
 // The source line echoed under a diagnostic, windowed around the
 // span when the line is long: echoing a whole generated/minified
 // line per diagnostic makes output quadratic in the line length.
-Snippet makeSnippet(std::string_view line, const SourceSpan& span,
+// The echoed source line must itself be valid UTF-8: a config or
+// source file with invalid bytes (the very error being reported)
+// must not leak raw bytes into stderr. Each invalid byte becomes
+// '?' -- one byte, so byte-column caret alignment is unchanged;
+// valid UTF-8 sequences pass through untouched.
+std::string sanitizeUtf8ForEcho(std::string_view line) {
+    std::string out;
+    out.reserve(line.size());
+    size_t i = 0;
+    while (i < line.size()) {
+        const unsigned char lead = static_cast<unsigned char>(line[i]);
+        if (lead < 0x80) {
+            out += line[i++];
+            continue;
+        }
+        size_t length = 0;
+        if (lead >= 0xC2 && lead <= 0xDF) length = 2;
+        else if (lead >= 0xE0 && lead <= 0xEF) length = 3;
+        else if (lead >= 0xF0 && lead <= 0xF4) length = 4;
+        bool valid = length != 0 && i + length <= line.size();
+        for (size_t k = 1; valid && k < length; ++k) {
+            valid = (static_cast<unsigned char>(line[i + k]) & 0xC0) == 0x80;
+        }
+        if (valid) {
+            out.append(line.substr(i, length));
+            i += length;
+        } else {
+            out += '?';
+            ++i;
+        }
+    }
+    return out;
+}
+
+Snippet makeSnippet(std::string_view rawLine, const SourceSpan& span,
                     bool legacyCaret = false) {
+    const std::string sanitized = sanitizeUtf8ForEcho(rawLine);
+    const std::string_view line = sanitized;
     constexpr size_t kWindow = 160;
     if (line.size() <= kWindow) {
         if (legacyCaret) {
@@ -203,6 +239,10 @@ std::string formatDiagnostic(
 
     if (!diagnostic.span.isValid()) {
         out << "\n --> " << effectivePath;
+        // A spanless diagnostic (workspace/entry/module shape)
+        // still carries its tutor: dropping the help here made
+        // every folder-rule rejection lose its Hint.
+        if (!help.empty()) out << "\n = help: " << help;
         return out.str();
     }
 

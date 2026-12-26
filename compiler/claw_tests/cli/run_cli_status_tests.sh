@@ -501,6 +501,44 @@ touch "$proj/target/debug/a" "$proj/build/d"
 grep -Fq "Nothing to clean in" "$clean_out" || fail "clean with no artifacts does not say so"
 grep -Fq "no target/debug, target/release, or build" "$clean_out" || fail "clean empty message does not name the scope"
 
+# A non-folder intermediate (`target` is a regular file) blocks
+# every scope under it: default, --cache, and --all refuse alike
+# instead of --cache/default reporting "nothing to clean".
+file_proj="$clean_init_dir/file-target"
+make_probe_project "$file_proj"
+printf 'not a folder\n' > "$file_proj/target"
+for clean_mode in "" "--cache" "--all"; do
+  if "$CLAW_EXE" clean $clean_mode "$file_proj" >"$clean_out" 2>"$clean_err"; then
+    fail "clean $clean_mode accepted a regular file as the target/ intermediate"
+  fi
+  grep -Fq "exists but is not a folder" "$clean_err" || fail "clean $clean_mode target-file rejection does not name the non-folder"
+  [[ -f "$file_proj/target" && -f "$file_proj/main.cat" ]] || fail "clean $clean_mode on a target file removed project files"
+done
+
+# Diagnostic echo stays valid UTF-8 and names editor-common
+# causes: a non-UTF8 claw.toml byte is echoed as '?', never raw;
+# a BOM and a non-ASCII identifier get named tutors.
+printf '[project]\nname = "x\377"\nentry = "main.cat"\n' > "$file_proj/claw.toml"
+rm "$file_proj/target"
+if "$CLAW_EXE" check "$file_proj/main.cat" >"$clean_out" 2>"$clean_err"; then
+  fail "check accepted a non-UTF8 claw.toml"
+fi
+grep -Fq 'name = "x?"' "$clean_err" || fail "non-UTF8 claw.toml diagnostic does not echo the bad byte as ?"
+if LC_ALL=C grep -q '[^ -~[:space:]]' "$clean_err"; then
+  fail "non-UTF8 claw.toml diagnostic leaked raw non-UTF8 bytes to stderr"
+fi
+printf '\357\273\277fn main() -> Int32 { return 0 }\n' > "$clean_init_dir/bom.cat"
+if "$CLAW_EXE" check "$clean_init_dir/bom.cat" >"$clean_out" 2>"$clean_err"; then
+  fail "check accepted a BOM"
+fi
+grep -Fq "byte-order mark (BOM)" "$clean_err" || fail "BOM diagnostic does not name the BOM"
+grep -Fq "UTF-8 without a BOM" "$clean_err" || fail "BOM diagnostic does not tutor re-saving without a BOM"
+printf 'fn main() -> Int32 { val caf\303\251 = 1 return 0 }\n' > "$clean_init_dir/cafe.cat"
+if "$CLAW_EXE" check "$clean_init_dir/cafe.cat" >"$clean_out" 2>"$clean_err"; then
+  fail "check accepted a non-ASCII identifier"
+fi
+grep -Fq "identifiers and keywords are ASCII" "$clean_err" || fail "non-ASCII identifier diagnostic does not tutor ASCII identifiers"
+
 nomarker="$clean_init_dir/nomarker"
 mkdir -p "$nomarker/target/debug"
 touch "$nomarker/target/debug/keep"
@@ -581,6 +619,41 @@ if [[ "$IS_POSIX" -eq 1 ]]; then
     fail "clean accepted a regular file at target/debug"
   fi
   [[ -f "$file_proj/target/debug" && -f "$file_proj/build/d" ]] || fail "clean with a file artifact removed anything"
+
+  # A regular file at an intermediate (target itself) refuses
+  # the whole clean too, including the in-scope build/.
+  midfile_proj="$clean_init_dir/midfile-proj"
+  make_probe_project "$midfile_proj"
+  mkdir -p "$midfile_proj/build"
+  touch "$midfile_proj/target" "$midfile_proj/build/d"
+  if "$CLAW_EXE" clean "$midfile_proj" >"$clean_out" 2>"$clean_err"; then
+    fail "clean accepted a regular file at target/"
+  fi
+  grep -Fq "exists but is not a folder" "$clean_err" || fail "clean intermediate-file rejection does not name the file"
+  [[ -f "$midfile_proj/target" && -f "$midfile_proj/build/d" ]] || fail "clean with a file intermediate removed anything"
+
+  # A project subfolder is not a clean root; the tutor names
+  # the project root and nothing is removed.
+  sub_proj="$clean_init_dir/sub-proj"
+  make_probe_project "$sub_proj"
+  mkdir -p "$sub_proj/src" "$sub_proj/target/debug"
+  touch "$sub_proj/target/debug/a"
+  if "$CLAW_EXE" clean "$sub_proj/src" >"$clean_out" 2>"$clean_err"; then
+    fail "clean accepted a project subfolder"
+  fi
+  grep -Fq "clean the project root instead" "$clean_err" || fail "clean subfolder rejection does not tutor the root"
+  [[ -f "$sub_proj/target/debug/a" ]] || fail "clean on a subfolder removed artifacts"
+
+  # A symlink nested inside an artifact tree loses only the
+  # link under --all; the outside target stays intact.
+  nested_proj="$clean_init_dir/nested-proj"
+  make_probe_project "$nested_proj"
+  mkdir -p "$nested_proj/target/debug"
+  touch "$nested_proj/target/debug/a"
+  ln -s "$outside" "$nested_proj/target/debug/out-link"
+  "$CLAW_EXE" clean --all "$nested_proj" >"$clean_out" 2>"$clean_err"
+  [[ ! -e "$nested_proj/target" ]] || fail "clean --all left the artifact tree"
+  [[ -f "$outside/keep" ]] || fail "clean --all deleted through a nested symlink"
 fi
 
 fresh="$clean_init_dir/fresh"
@@ -650,6 +723,27 @@ printf 'fn main() -> Int32 { println("kept-entry") return 0 }\n' > "$kept/main.c
 "$CLAW_EXE" init "$kept" >"$clean_out" 2>"$clean_err"
 grep -Fq "kept-entry" "$kept/main.cat" || fail "init overwrote an existing main.cat"
 grep -Fq "kept the existing main.cat" "$clean_out" || fail "init does not report keeping main.cat"
+
+if [[ "$IS_POSIX" -eq 1 ]]; then
+  # Init through a dangling symlink ancestor refuses and
+  # creates nothing at the link target.
+  ln -s "$clean_init_dir/nowhere" "$clean_init_dir/dangling"
+  if "$CLAW_EXE" init "$clean_init_dir/dangling/newproj" >"$clean_out" 2>"$clean_err"; then
+    fail "init accepted a dangling symlink ancestor"
+  fi
+  [[ ! -e "$clean_init_dir/nowhere" ]] || fail "init created through a dangling symlink"
+  # Init into an existing folder named through a symlink
+  # writes into the real folder; the link name is the project
+  # name, as before.
+  mkdir -p "$clean_init_dir/real-folder"
+  ln -s "$clean_init_dir/real-folder" "$clean_init_dir/linked-folder"
+  "$CLAW_EXE" init "$clean_init_dir/linked-folder" >"$clean_out" 2>"$clean_err" \
+    || fail "init into a symlinked existing folder failed"
+  [[ -f "$clean_init_dir/real-folder/claw.toml" && -f "$clean_init_dir/real-folder/main.cat" ]] \
+    || fail "init through a folder symlink did not write into the real folder"
+  grep -Fq 'name = "linked-folder"' "$clean_init_dir/real-folder/claw.toml" \
+    || fail "init through a folder symlink derived the wrong name"
+fi
 
 # Invalid TOML never passes check/validate/build.
 toml_case_index=0
@@ -758,5 +852,157 @@ grep -Fq "error[CAT0004]" "$clean_err" || fail "src-only workspace rejection is 
 grep -Fq "main.cat in the project root" "$clean_err" || fail "src-only workspace rejection does not tutor root main.cat"
 
 printf '%s\n' '[cli-status/pass] clean/init/claw.toml root, symlink, name-escape, and CAT0005 contract'
+
+# Folder matrix (integrasi29): one input rule for every project
+# verb. A project is a folder containing claw.toml (entry root
+# main.cat, output target/debug|release/<name>); without
+# claw.toml only a single .cat file loads (output build/<stem>,
+# local imports rejected with an init tutor); a folder without
+# claw.toml -- including a project subfolder, which used to
+# become its own package root and write src/target/... -- is
+# rejected by check/validate/build/run/llvm alike. A module
+# file inside a project can be checked/inspected in project
+# context, but build/run/validate/llvm --release reject it
+# with a tutor to the project root. fmt/doc keep their
+# file-tool forms (fmt: .cat file or recursive folder; doc:
+# one .cat file).
+matrix_dir="$TEST_DIR/folder-matrix"
+mkdir -p "$matrix_dir/alone" "$matrix_dir/single-main" \
+  "$matrix_dir/single-hello" "$matrix_dir/no-toml-multi" \
+  "$matrix_dir/proj/src" "$matrix_dir/yamlproj"
+printf 'fn main() -> int32 {\n    println("matrix-main")\n    return 0\n}\n' \
+  > "$matrix_dir/alone/hello.cat"
+printf '/// The answer.\nshare fn answer() -> int32 {\n    return 42\n}\n' \
+  > "$matrix_dir/alone/lib.cat"
+printf 'fn main()  ->  int32 { return 0 }\n' > "$matrix_dir/alone/notes.txt"
+cp "$matrix_dir/alone/hello.cat" "$matrix_dir/single-main/main.cat"
+cp "$matrix_dir/alone/hello.cat" "$matrix_dir/single-hello/hello.cat"
+printf 'import util as util\n\nfn main() -> int32 {\n    println(util.answer())\n    return 0\n}\n' \
+  > "$matrix_dir/no-toml-multi/main.cat"
+cp "$matrix_dir/alone/lib.cat" "$matrix_dir/no-toml-multi/util.cat"
+printf '[project]\nname = "proj"\nversion = "0.1.0"\nedition = "2025"\nentry = "main.cat"\n\n[dependencies]\n' \
+  > "$matrix_dir/proj/claw.toml"
+printf 'import src.util as util\n\nfn main() -> int32 {\n    println(util.answer())\n    return 0\n}\n' \
+  > "$matrix_dir/proj/main.cat"
+cp "$matrix_dir/alone/lib.cat" "$matrix_dir/proj/src/util.cat"
+cp "$matrix_dir/alone/hello.cat" "$matrix_dir/proj/src/main.cat"
+printf 'project:\n  name: "yamlproj"\n' > "$matrix_dir/yamlproj/claw.yaml"
+cp "$matrix_dir/alone/hello.cat" "$matrix_dir/yamlproj/main.cat"
+matrix_out="$matrix_dir/out.stdout"
+matrix_err="$matrix_dir/out.stderr"
+expect_matrix_reject() {
+  # verb, input, exact stderr fragment
+  if "$CLAW_EXE" "$1" "$2" >"$matrix_out" 2>"$matrix_err"; then
+    fail "folder matrix: claw $1 accepted $2"
+  fi
+  grep -Fq "$3" "$matrix_err" \
+    || fail "folder matrix: claw $1 $2 rejection lacks: $3"
+}
+# Folder without claw.toml: every project verb rejects alike.
+for verb in check validate build run llvm; do
+  expect_matrix_reject "$verb" "$matrix_dir/single-hello" "has no claw.toml"
+  expect_matrix_reject "$verb" "$matrix_dir/no-toml-multi" "claw init"
+  expect_matrix_reject "$verb" "$matrix_dir/proj/src" "is not the project root"
+  expect_matrix_reject "$verb" "$matrix_dir/yamlproj" "claw.yaml"
+done
+[[ ! -e "$matrix_dir/proj/src/target" ]] \
+  || fail "folder matrix: subfolder input created src/target"
+# Module file inside a project: check + llvm inspect it in
+# project context; entry verbs reject with the root tutor.
+"$CLAW_EXE" check "$matrix_dir/proj/src/util.cat" >"$matrix_out" 2>"$matrix_err" \
+  || fail "folder matrix: check of a project module failed"
+"$CLAW_EXE" llvm "$matrix_dir/proj/src/util.cat" >"$matrix_out" 2>"$matrix_err" \
+  || fail "folder matrix: llvm of a project module failed"
+for verb in validate build run; do
+  expect_matrix_reject "$verb" "$matrix_dir/proj/src/util.cat" \
+    "fn main lives only in root main.cat"
+done
+if "$CLAW_EXE" llvm --release "$matrix_dir/proj/src/util.cat" \
+    >"$matrix_out" 2>"$matrix_err"; then
+  fail "folder matrix: llvm --release accepted a module file"
+fi
+grep -Fq "fn main lives only in root main.cat" "$matrix_err" \
+  || fail "folder matrix: llvm --release module rejection lacks the tutor"
+# fn main in a subfolder module is rejected even by check.
+expect_matrix_reject check "$matrix_dir/proj/src/main.cat" \
+  "only allowed in root main.cat"
+# An explicitly named file loads as given whatever its
+# extension (integrasi28: a source named foo.ll builds and
+# stays byte-identical); a legacy manifest spelling is the
+# one named reject.
+"$CLAW_EXE" check "$matrix_dir/alone/notes.txt" >"$matrix_out" 2>"$matrix_err" \
+  || fail "folder matrix: check of an explicit non-.cat file failed"
+expect_matrix_reject check "$matrix_dir/yamlproj/claw.yaml" \
+  "the manifest is claw.toml only"
+# Standalone single file: check/build/run, output build/<stem>;
+# a lone main.cat is standalone too (build/main, no target/).
+"$CLAW_EXE" check "$matrix_dir/alone/lib.cat" >"$matrix_out" 2>"$matrix_err" \
+  || fail "folder matrix: check of a standalone library failed"
+expect_matrix_reject validate "$matrix_dir/alone/lib.cat" \
+  "Entry module must define"
+"$CLAW_EXE" build "$matrix_dir/single-main/main.cat" \
+  >"$matrix_out" 2>"$matrix_err" \
+  || fail "folder matrix: build of a lone main.cat failed"
+compgen -G "$matrix_dir/single-main/build/main*" >/dev/null \
+  || fail "folder matrix: lone main.cat did not default to build/main"
+[[ ! -e "$matrix_dir/single-main/target" ]] \
+  || fail "folder matrix: lone main.cat created a project target/"
+# Standalone local import: rejected with the init tutor.
+mkdir -p "$matrix_dir/alone-import"
+cp "$matrix_dir/no-toml-multi/main.cat" "$matrix_dir/alone-import/hello.cat"
+cp "$matrix_dir/alone/lib.cat" "$matrix_dir/alone-import/util.cat"
+expect_matrix_reject check "$matrix_dir/alone-import/hello.cat" \
+  "Single-file mode cannot import local module"
+# Project forms agree: folder, claw.toml, and root main.cat
+# all build the project into target/debug/<name>.
+"$CLAW_EXE" build "$matrix_dir/proj" >"$matrix_out" 2>"$matrix_err" \
+  || fail "folder matrix: build of the project folder failed"
+compgen -G "$matrix_dir/proj/target/debug/proj*" >/dev/null \
+  || fail "folder matrix: project build did not write target/debug/proj"
+[[ ! -e "$matrix_dir/proj/src/target" ]] \
+  || fail "folder matrix: project build created src/target"
+"$CLAW_EXE" validate "$matrix_dir/proj/claw.toml" >"$matrix_out" 2>"$matrix_err" \
+  || fail "folder matrix: validate of claw.toml failed"
+"$CLAW_EXE" check "$matrix_dir/proj/main.cat" >"$matrix_out" 2>"$matrix_err" \
+  || fail "folder matrix: check of root main.cat failed"
+# run with no input: project cwd runs; single-hello folder and
+# project subfolder reject with the same tutor as other verbs.
+(cd "$matrix_dir/proj" && "$CLAW_EXE" run >"$matrix_out" 2>"$matrix_err") \
+  || fail "folder matrix: claw run in the project root failed"
+grep -Fqx "42" "$matrix_out" \
+  || fail "folder matrix: claw run project output changed"
+if (cd "$matrix_dir/single-hello" && "$CLAW_EXE" run >"$matrix_out" 2>"$matrix_err"); then
+  fail "folder matrix: claw run accepted a folder without claw.toml"
+fi
+grep -Fq "has no claw.toml" "$matrix_err" \
+  || fail "folder matrix: claw run folder rejection lacks the tutor"
+if (cd "$matrix_dir/proj/src" && "$CLAW_EXE" run >"$matrix_out" 2>"$matrix_err"); then
+  fail "folder matrix: claw run accepted a project subfolder"
+fi
+grep -Fq "is not the project root" "$matrix_err" \
+  || fail "folder matrix: claw run subfolder rejection lacks the tutor"
+# fmt/doc file-tool forms: fmt formats an explicit file as
+# given and a folder recursively; doc rejects a folder with
+# the single-file tutor and renders one .cat file.
+if fmt_notes_out="$("$CLAW_EXE" fmt --check "$matrix_dir/alone/notes.txt")"; then
+  fail "folder matrix: fmt --check of an unformatted explicit file passed"
+fi
+[[ "$fmt_notes_out" == "Would format 1 file" ]] \
+  || fail "folder matrix: fmt explicit-file form changed: $fmt_notes_out"
+fmt_matrix_out="$("$CLAW_EXE" fmt --check "$matrix_dir/proj")" \
+  || fail "folder matrix: fmt --check of a project folder failed"
+[[ "$fmt_matrix_out" == "Would format 0 files" ]] \
+  || fail "folder matrix: fmt folder traversal changed: $fmt_matrix_out"
+if "$CLAW_EXE" doc "$matrix_dir/proj" >"$matrix_out" 2>"$matrix_err"; then
+  fail "folder matrix: doc accepted a folder"
+fi
+grep -Fq "claw doc expects one regular .cat source file" "$matrix_err" \
+  || fail "folder matrix: doc folder rejection lacks the tutor"
+"$CLAW_EXE" doc "$matrix_dir/proj/src/util.cat" >"$matrix_out" 2>"$matrix_err" \
+  || fail "folder matrix: doc of a module file failed"
+grep -Fqx "# answer" "$matrix_out" \
+  || fail "folder matrix: doc output changed"
+printf '%s\n' '[cli-status/pass] folder matrix: one project/single-file rule per verb, no src/target'
+
 
 printf '%s\n' 'All CLI status tests passed.'

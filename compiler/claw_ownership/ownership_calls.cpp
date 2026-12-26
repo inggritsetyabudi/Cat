@@ -9,12 +9,85 @@ namespace claw::frontend {
 using namespace ownership_detail;
 
 void OwnershipChecker::checkCallExpr(CallExpr* call) {
+    // A borrow-capture closure literal created while
+    // evaluating this call (the immediate callee, an
+    // argument, or nested inside either) is consumed by the
+    // call when the result carries no borrow and no closure:
+    // its capture borrow ends here, so the owner may change
+    // after the call. A carrier/Fn result may still read
+    // through the capture, so its guard travels to the
+    // receiving binding/argument/scrutinee instead. The
+    // callee must also be one that cannot keep the closure
+    // (see finishTransient): a storing route keeps the guard
+    // lexical, so a later owner mutation still conflicts.
+    const size_t transientFrameDepth =
+        pendingClosureCaptureFrames.size();
+    std::optional<MethodSignature> methodSignature;
+    const auto finishTransient = [&]() {
+        const ResolvedType resultType = typeOfExpr(call);
+        if (typeCarriesBorrow(resultType) ||
+            typeContainsFnDeep(resultType)) {
+            return;
+        }
+        // Only a call that cannot keep the closure ends its
+        // capture borrow: an immediate literal, a plain named
+        // `fn`, a choice/Anchor constructor wrapping a scalar
+        // result, or a method whose receiver is not `ref mut`
+        // and which is not a storing builtin. A `ref mut`
+        // argument is a place the callee could store the
+        // closure through (`stash(ref mut holder, || s[0])`
+        // keeps the guard, so mutating the owner before the
+        // stored closure runs still conflicts), and calling a
+        // closure value may store the argument in its
+        // environment for a later call.
+        bool hasRefMutArg = false;
+        for (const auto& arg : call->args) {
+            if (!arg) {
+                continue;
+            }
+            if (const auto* borrow =
+                    dynamic_cast<const BorrowExpr*>(arg.get());
+                borrow && borrow->isMutable) {
+                hasRefMutArg = true;
+            }
+            if (typeOfExpr(arg.get()).viewKind == "ref mut") {
+                hasRefMutArg = true;
+            }
+        }
+        if (hasRefMutArg) {
+            return;
+        }
+        const bool storingBuiltin =
+            methodSignature.has_value() && methodSignature->isBuiltin &&
+            (methodSignature->name == "push" ||
+             methodSignature->name == "try_push" ||
+             methodSignature->name == "alloc" ||
+             methodSignature->name == "try_alloc" ||
+             methodSignature->name == "insert" ||
+             methodSignature->name == "replace");
+        const bool constructorCall =
+            isAnchorStaticConstructorCall(call->callee.get()) ||
+            (semantic != nullptr &&
+             semantic->result().choiceConstructors.count(call) != 0);
+        const bool calleeCannotKeep =
+            constructorCall ||
+            dynamic_cast<const ClosureExpr*>(call->callee.get()) !=
+                nullptr ||
+            (dynamic_cast<const IdentExpr*>(call->callee.get()) !=
+                 nullptr &&
+             resolveCallSignature(call->callee.get()) != nullptr) ||
+            (methodSignature.has_value() && !storingBuiltin &&
+             methodSignature->receiverType.viewKind != "ref mut");
+        if (calleeCannotKeep) {
+            releaseTransientBorrowCaptures(transientFrameDepth);
+        }
+    };
     if (isArenaStaticCall(call->callee.get())) {
         // Arena[T].new() takes no value arguments; the encoded type
         // argument is not a value expression to ownership-check.
         return;
     }
-    const auto methodSignature = resolveMethodSignature(call->callee.get());
+    methodSignature = resolveMethodSignature(call->callee.get());
     // An owned receiver is checked below in its consuming context. Traversing
     // the callee here as well would evaluate a temporary receiver's arguments
     // twice, spuriously consuming an owned argument for a second time.
@@ -31,6 +104,7 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
                     checkExpr(arg.get(), argType.isOwned());
                 }
             }
+            finishTransient();
             return;
         }
     }
@@ -39,6 +113,7 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
         for (auto& arg : call->args) {
             checkExpr(arg.get(), true);
         }
+        finishTransient();
         return;
     }
 
@@ -83,6 +158,7 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
         for (auto it = heldArgs.rbegin(); it != heldArgs.rend(); ++it) {
             releaseView(it->expr, it->type);
         }
+        finishTransient();
         return;
     }
 
@@ -285,6 +361,7 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
             releaseReceiverView(it->expr, it->type);
         }
     }
+    finishTransient();
 }
 
 } // namespace claw::frontend

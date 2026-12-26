@@ -1,0 +1,7 @@
+[project]
+name = "revise_dead_code_unused_import_clean"
+version = "0.1.0"
+edition = "2025"
+entry = "main.cat"
+
+[dependencies]

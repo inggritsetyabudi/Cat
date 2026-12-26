@@ -1,0 +1,40 @@
+// Closure carrier containers (integrasi29), check-exact:
+// a move-capture closure over a Span stored in a shape
+// field, Vec[fn], and Maybe[fn] guards the owner until the
+// container/payload last use; owner mutation after that
+// use is legal. Native lowering of a move capture of
+// borrowed storage stays staged by name, so this fixture
+// is frontend-only.
+shape Holder { f: fn() -> Int32 }
+fn main() -> Int32 {
+    var a = vec[1, 2]
+    val s = a.span()
+    val holder = Holder { f: move || s[0] }
+    println(holder.f())
+    a.push(4)
+    println(a.len())
+    var b = vec[5]
+    val sb = b.span()
+    var fs: Vec[fn() -> Int32] = vec[move || sb[0]]
+    println(fs[0]())
+    b.push(6)
+    println(b.len())
+    var c = vec[7]
+    val sc = c.span()
+    val maybe: Maybe[fn() -> Int32] = Some(move || sc[0])
+    pick maybe {
+        Some(f) { println(f()) }
+        None { println(0) }
+    }
+    c.push(8)
+    println(c.len())
+    var d = vec[9]
+    val sd = d.span()
+    var gs: Vec[fn() -> Int32] = vec[move || sd[0]]
+    scan item over gs {
+        println(item())
+    }
+    d.push(10)
+    println(d.len())
+    return 0
+}

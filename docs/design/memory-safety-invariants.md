@@ -653,9 +653,18 @@ ada hari ini. Jenis bukti tidak boleh dicampuradukkan:
 5. **Sanitizer** — CI menjalankan suite penuh dengan compiler
    terinstrumentasi ASan/UBSan/LSan (job `linux-sanitizers`,
    `linux-product-sanitizers` di `.github/workflows/ci.yml`) dan
-   subset target-sanitizer: IR program + runtime ditaut ulang dengan
-   ASan/UBSan/LSan sehingga kode program dan runtime terinstrumentasi
-   (LLD dan arsip LLVM prebuilt tidak). Sanitizer menemukan bug pada
+   subset target-sanitizer: modul gabungan program+runtime
+   (transformasi whole-program release yang sama, atau bentuk
+   library dengan ekspor `share` dipertahankan untuk suite harness
+   C) ditandai `sanitize_address` oleh helper `claw-runtime-ir`
+   lalu ditaut ulang satu modul dengan clang ASan/LSan di `-O0`,
+   sehingga akses memori kode program dan runtime benar-benar
+   terinstrumentasi (relik terpisah program/runtime tanpa atribut
+   tidak menginstrumentasi akses apa pun — terukur 25 Des 2026 dan
+   seluruh suite relink sanitizer dimigrasi ke modul gabungan
+   26 Des 2026; `-fsanitize=undefined` atas IR tidak menciptakan
+   cek UBSan di LLVM 23, jadi bukan klaim cakupan UBSan; LLD dan
+   arsip LLVM prebuilt tidak terinstrumentasi). Sanitizer menemukan bug pada
    korpus yang dijalankan; ia tidak membuktikan ketiadaan bug di
    luar korpus.
 6. **Property/fuzz** — gate deterministik

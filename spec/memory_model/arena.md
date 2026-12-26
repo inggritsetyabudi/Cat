@@ -46,11 +46,14 @@ Fixture: [`compiler/claw_tests/semantic/fixtures/arena_final/`](../../compiler/c
   byte; `Arena[Unit]`/`Pool[Unit, N]` native exact debug dan
   `--release`, fixture `revise_unit_collections.cat` dan
   `revise_pool_unit_payload.cat`).
-- `T` yang mengandung `ref`, `ref mut`, `Span`, `Str`, atau tipe
-  fungsi ditolak saat semantik, dengan diagnostik yang menyebut payload
-  dan menyarankan `Id[...]` untuk tautan antar payload atau tipe owned
-  (`String` untuk teks). Aturan field borrow pada `shape` biasa tidak
-  berubah; `Id[...]` bukan field borrow.
+- `T` yang mengandung `ref`, `ref mut`, `Span`, atau `Str` ditolak
+  saat semantik, dengan diagnostik yang menyebut payload dan
+  menyarankan `Id[...]` untuk tautan antar payload atau tipe owned
+  (`String` untuk teks). Payload tipe fungsi `fn(...)` sah untuk
+  closure owned/non-capturing (native exact, fixture
+  `revise_closure_collection_native.cat`); tangkapan pinjam mengikuti
+  aturan escape closure biasa. Aturan field borrow pada `shape` biasa
+  tidak berubah; `Id[...]` bukan field borrow.
 - Literal skalar sebagai argumen `alloc`/`try_alloc` mengikuti inferensi
   yang sama seperti `Anchor.new` (integer `Int32` dengan cek rentang,
   float `Float64`) hanya bila `T` memang tipe itu; selain itu tipe

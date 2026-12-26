@@ -1,0 +1,24 @@
+// Static access from a closure (integrasi29 audit P2-3),
+// exact debug and release: a static is not captured; the
+// outlined body names the module static directly, like a
+// named fn, so pool.take() claims the static once. A local
+// binding shadowing the static name is captured normally.
+// A second take() panics (pinned by probe, not this fixture).
+static pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+static label: Str = "static-label"
+fn main() -> Int32 {
+    val claim = || -> {
+        var t = pool.take()
+        return t.len() + label.len()
+    }
+    println(claim())
+    val nested = || -> {
+        val inner = || label.len()
+        return inner()
+    }
+    println(nested())
+    var label = "local".to_string()
+    val shadowed = || label.len()
+    println(shadowed())
+    return 0
+}

@@ -2,7 +2,10 @@
 // legal: the carrier's view is guarded for the call and
 // released after it, whether the owner is a local, a
 // temporary owner inside the carrier, or the carrier
-// arrives through a generic identity. The dangerous pair
+// arrives through a generic identity. Integrasi29 pins the
+// Result[ref T, ArenaError] and Maybe[ref T] temporaries,
+// a carrier as the second argument, and a carrier as a
+// method argument the same way. The dangerous pair
 // is a `ref mut` argument aliasing the carrier's owner
 // in the same call (CAT0202, pinned with the carrier
 // merge may-set fixtures).
@@ -24,6 +27,38 @@ fn read_maybe(m: Maybe[Span[Int32]]) -> Int32 {
 
 fn identity[T](value: T) -> T { return value }
 
+fn read_result(r: Result[ref Int32, ArenaError]) -> Int32 {
+    pick r {
+        Ok(v) { return v }
+        Fail(_) { return 0 }
+    }
+}
+
+fn read_maybe_ref(m: Maybe[ref Int32]) -> Int32 {
+    pick m {
+        Some(v) { return v }
+        None { return 0 }
+    }
+}
+
+fn second(n: Int32, m: Maybe[Span[Int32]]) -> Int32 {
+    pick m {
+        Some(s) { return n + s[0] }
+        None { return n }
+    }
+}
+
+shape Reader { n: Int32 }
+
+implements Reader {
+    fn read(self: ref, m: Maybe[Str]) -> USize {
+        pick m {
+            Some(s) { return s.len() + self.n as USize }
+            None { return 0 }
+        }
+    }
+}
+
 fn make_values() -> Vec[Int32] { return vec[41, 2] }
 
 fn main() -> Int32 {
@@ -39,5 +74,20 @@ fn main() -> Int32 {
     println(values.len())
     println(len_of(identity(Some(text.as_str()))))
     println(read_maybe(Some(make_values().span())))
+    var arena: Arena[Int32] = Arena[Int32].new()
+    val id = arena.alloc(41)
+    println(read_result(arena.try_get(id)))
+    println(arena.len())
+    var x: Int32 = 41
+    println(read_maybe_ref(Some(ref x)))
+    x = 2
+    println(x)
+    println(second(1, Some(values.span())))
+    values.push(4)
+    println(values.len())
+    val reader = Reader { n: 0 }
+    println(reader.read(Some(text.as_str())))
+    text = "beta-longer".to_string()
+    println(text.as_str())
     return 0
 }

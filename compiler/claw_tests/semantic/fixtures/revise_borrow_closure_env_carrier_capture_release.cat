@@ -1,8 +1,9 @@
 // Move-capture of a Span carrier transfers the borrow guard
 // to the closure carrier: rebinding the closure (or the
 // Maybe/Vec holding it) to a payload-less value releases the
-// captured owner. Check-only: move capture of borrowed
-// storage is still staged in the native backend.
+// captured owner. Native exact debug and release
+// (integrasi29: borrowed-storage capture lowers, and
+// Vec[fn].default() is the empty container).
 fn main() -> Int32 {
     var a = vec[1, 2, 3]
     val s = a.span()

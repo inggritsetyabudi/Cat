@@ -1186,6 +1186,23 @@ run_check_fail "temporary vec map get borrow is rejected" \
   "error[CAT0114]: This view refers to a temporary value"
 run_check_fail "pool/free" "$arena_final_dir/revise_bad_pool_free.cat" "error[CAT0103]: Type 'Pool' does not provide method 'free'"
 run_check_fail "pool/layout_cycle" "$arena_final_dir/revise_bad_pool_layout_cycle.cat" "Owned type layout cycle requires indirection"
+# Finite nested generic instantiation is not a layout cycle:
+# Wrap[Wrap[T]] expands to a Wrap[T] field and terminates
+# (depth 2-4, Vec/Pool payloads, choice payload). The
+# expanding definitions Node[T] { next: Node[Vec[T]] } and
+# its mutual form have no finite layout and stay named
+# CAT0111 at the definition instead of expanding forever.
+run_check_pass "nested generic field layout stays accepted" \
+  "$FIXTURE_DIR/revise_nested_generic_field_layout.cat"
+run_check_fail "expanding generic layout cycle rejected by name" \
+  "$FIXTURE_DIR/revise_bad_generic_layout_expanding.cat" \
+  "error[CAT0111]: Owned type layout cycle requires indirection: Node[T] -> Node[Vec[T]]"
+run_check_fail "mutual expanding generic layout cycle rejected by name" \
+  "$FIXTURE_DIR/revise_bad_generic_layout_mutual_expanding.cat" \
+  "error[CAT0111]: Owned type layout cycle requires indirection: A[T] -> B[Vec[T]] -> A[Vec[T]]"
+run_check_fail "static Pool nested drop payload rejected" \
+  "$FIXTURE_DIR/revise_bad_static_pool_nested_drop.cat" \
+  "needs drop: payload 'Wrap[Wrap[String]]'"
 # Static Pool + take (Setya decision, 2026-12-21): plain payload
 # admitted (drop need follows T), drop payload rejected, direct
 # use rejected, take() only on a static with mutating methods.
@@ -3398,15 +3415,20 @@ run_check_pass "one forwarded static Pool claim stays accepted" \
   "$FIXTURE_DIR/revise_static_claim_legal.cat"
 run_check_fail "second live static Pool claim rejected at check" \
   "$FIXTURE_DIR/revise_bad_static_claim_twice.cat" \
-  "error[CAT0202]: Cannot create ref mut view of \`pool\` while \`pool\` is still borrowed."
+  "error[CAT0202]: Cannot create ref mut view of \`revise_bad_static_claim_twice::pool\` while \`revise_bad_static_claim_twice::pool\` is still borrowed."
 run_check_fail "direct take while static Pool claim live rejected at check" \
   "$FIXTURE_DIR/revise_bad_static_claim_then_take.cat" \
-  "error[CAT0202]: Cannot create ref mut view of \`pool\` while \`pool\` is still borrowed."
+  "error[CAT0202]: Cannot create ref mut view of \`revise_bad_static_claim_then_take::pool\` while \`revise_bad_static_claim_then_take::pool\` is still borrowed."
 run_check_pass "one imported static Pool claim stays accepted" \
   "$FIXTURE_DIR/revise_static_claim_imported/main.cat"
 run_check_fail "second live imported static Pool claim rejected at check" \
   "$FIXTURE_DIR/revise_bad_static_claim_imported/main.cat" \
-  "error[CAT0202]: Cannot create ref mut view of \`pool\` while \`pool\` is still borrowed."
+  "error[CAT0202]: Cannot create ref mut view of \`src.lib::pool\` while \`src.lib::pool\` is still borrowed."
+run_check_pass "one static Pool claim through a forwarding closure stays accepted" \
+  "$FIXTURE_DIR/revise_static_claim_closure_legal.cat"
+run_check_fail "second live static Pool claim through a forwarding closure rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_closure.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`revise_bad_static_claim_closure::pool\` while \`revise_bad_static_claim_closure::pool\` is still borrowed."
 run_check_pass "temporary carrier by-value argument stays accepted" \
   "$FIXTURE_DIR/revise_borrow_carrier_temporary_argument.cat"
 run_check_pass "local closure assign and if-merge pairs stay accepted" \
@@ -3704,5 +3726,92 @@ run_check_fail "borrow-capture closure does not write through ref mut" \
 run_check_fail "field setter through shared ref owner" \
   "$FIXTURE_DIR/revise_bad_field_setter_ref.cat" \
   "error[CAT0112]: Member assignment requires mutable storage or a ref mut view"
+
+# Check/build parity (integrasi29): a recursive storing
+# helper is the same CAT0202 param-escape as a direct store
+# (the recursive call-only pair executes in the native
+# closure-signature fixture); text `+` is one root CAT0101
+# tutoring the f-string owned String form, with no
+# provenance cascade; pick over a temporary owned payload
+# (call and Map.remove forms) is the named CAT0201 staged
+# boundary in check and validate alike, tutoring a local.
+run_check_fail "closure escape through recursive storing helper rejected at check" \
+  "$FIXTURE_DIR/revise_bad_closure_escape_recursive_helper_store.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "text plus does not join, f-string tutor" \
+  "$FIXTURE_DIR/revise_bad_text_plus_join.cat" \
+  "error[CAT0101]: Operator '+' does not join text in Cat"
+run_check_fail "pick over call temporary owned payload asks for a local" \
+  "$FIXTURE_DIR/revise_bad_pick_temporary_owned_payload.cat" \
+  "error[CAT0201]: Cannot pick an owned choice payload from a temporary"
+run_validate_fail "pick over Map.remove temporary owned payload asks for a local" \
+  "$FIXTURE_DIR/revise_bad_pick_remove_temporary_owned_payload.cat" \
+  "error[CAT0201]: Cannot pick an owned choice payload from a temporary"
+# Integrasi29 closure/carrier/borrow + audit P2: transient
+# borrow-capture carrier closures and container/pick forms
+# are legal; mutating the owner while the closure, its
+# copy, its container, or its stored payload is still live
+# stays CAT0202/CAT0201. Writable Span[fn] element
+# replacement is native (run_llvm_direct_tests.py); push
+# under the live span and shared/plain replacement stay
+# rejected. Field assignment through an index is native;
+# val/shared/read-only-span roots keep CAT0112/CAT0202.
+run_check_pass "borrow closure carrier transient last use" \
+  "$FIXTURE_DIR/revise_borrow_closure_carrier_transient.cat"
+run_check_pass "borrow closure carrier containers last use" \
+  "$FIXTURE_DIR/revise_borrow_closure_carrier_containers.cat"
+run_check_pass "borrow closure carrier pick expression call" \
+  "$FIXTURE_DIR/revise_borrow_closure_carrier_pick_expr.cat"
+run_check_fail "borrow closure carrier mutate between calls" \
+  "$FIXTURE_DIR/revise_bad_borrow_closure_carrier_mutate_between_calls.cat" \
+  "error[CAT0202]"
+run_check_fail "borrow closure carrier copy still live" \
+  "$FIXTURE_DIR/revise_bad_borrow_closure_carrier_copy_live.cat" \
+  "error[CAT0202]"
+run_check_fail "borrow closure carrier loop mutate before next call" \
+  "$FIXTURE_DIR/revise_bad_borrow_closure_carrier_loop_mutate.cat" \
+  "error[CAT0202]"
+run_check_fail "borrow closure carrier branch mutate before call" \
+  "$FIXTURE_DIR/revise_bad_borrow_closure_carrier_branch_mutate.cat" \
+  "error[CAT0202]"
+run_check_fail "borrow closure carrier result mutate before use" \
+  "$FIXTURE_DIR/revise_bad_borrow_closure_carrier_result_mutate.cat" \
+  "error[CAT0201]"
+run_check_fail "borrow closure carrier stored through parameter" \
+  "$FIXTURE_DIR/revise_bad_borrow_closure_carrier_store_param.cat" \
+  "error[CAT0202]"
+run_check_fail "borrow closure carrier pick payload stored outward" \
+  "$FIXTURE_DIR/revise_bad_borrow_closure_carrier_pick_store_outer.cat" \
+  "error[CAT0202]"
+run_check_fail "borrow closure carrier pick expression payload stored outward" \
+  "$FIXTURE_DIR/revise_bad_borrow_closure_carrier_pick_expr_store_outer.cat" \
+  "error[CAT0202]"
+run_check_fail "borrow closure carrier scan mutate captured owner" \
+  "$FIXTURE_DIR/revise_bad_borrow_closure_carrier_scan_mutate.cat" \
+  "error[CAT0202]"
+run_check_fail "borrow closure carrier container copy still live" \
+  "$FIXTURE_DIR/revise_bad_borrow_closure_carrier_container_copy_live.cat" \
+  "error[CAT0202]"
+run_check_fail "borrow closure ref mut carrier alias mutate" \
+  "$FIXTURE_DIR/revise_bad_borrow_closure_refmut_alias_mutate.cat" \
+  "error[CAT0201]"
+run_check_fail "span fn push under writable span" \
+  "$FIXTURE_DIR/revise_bad_span_fn_push_under_writable.cat" \
+  "error[CAT0202]"
+run_check_fail "span fn shared replace" \
+  "$FIXTURE_DIR/revise_bad_span_fn_shared_replace.cat" \
+  "error[CAT0202]"
+run_check_fail "span fn plain parameter replace" \
+  "$FIXTURE_DIR/revise_bad_span_fn_plain_param_replace.cat" \
+  "error[CAT0112]: Index assignment requires mutable storage or a ref mut view"
+run_check_fail "index field assignment val owner" \
+  "$FIXTURE_DIR/revise_bad_index_field_assignment_val.cat" \
+  "error[CAT0112]: Member assignment requires mutable storage or a ref mut view"
+run_check_fail "index field assignment shared owner" \
+  "$FIXTURE_DIR/revise_bad_index_field_assignment_shared.cat" \
+  "error[CAT0112]: Member assignment requires mutable storage or a ref mut view"
+run_check_fail "index field assignment read-only span" \
+  "$FIXTURE_DIR/revise_bad_index_field_assignment_readonly_span.cat" \
+  "error[CAT0202]"
 
 echo "[frontend/pass] $FRONTEND_CASES counted cases"

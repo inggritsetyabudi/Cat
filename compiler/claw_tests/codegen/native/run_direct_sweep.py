@@ -51,15 +51,15 @@ EXPECTED_BUILD_FAIL = {
     # implementation: CAT0202 at check/build from the
     # instantiation-sensitive closure-escape summary.
     "revise_closure_bound_escape_rejected.cat",
-    "revise_closure_field_owned_signature_rejected.cat",
-    "revise_closure_owned_signature_rejected.cat",
     "revise_closure_return_binding_rejected.cat",
-    # Monomorphization slice 3 boundary: a closure mentioning
-    # a type parameter instantiates natively; capturing a
-    # `ref T` carrier and an owned closure signature at an
-    # owned type argument stay rejected by name.
-    "revise_monomorph_staged.cat",
-    "revise_monomorph_closure_owned_signature_rejected.cat",
+    # Integrasi29: capturing a `ref T` carrier and an owned
+    # closure signature at an owned type argument build and
+    # run (revise_monomorph_ref_carrier_native.cat and
+    # revise_monomorph_closure_owned_signature_native.cat),
+    # so no monomorph closure form is pinned BUILD-FAIL.
+    # Move capture of borrowed storage and borrowed/nested
+    # fn signatures also build (the revise_closure_*_native
+    # fixtures), so they are not pinned either.
     # Zero-size types stay out of `foreign c` signatures
     # (CAT0115 at the declaration) and mutating a container
     # under a live scan borrow over zero-size elements stays

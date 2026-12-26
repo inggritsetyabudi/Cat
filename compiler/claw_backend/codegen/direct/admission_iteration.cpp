@@ -206,11 +206,21 @@ void validate_index(FunctionContext& context, const LirIndexInst& index) {
         }
         if (object.kind != DirectTypeKind::Array &&
             object.kind != DirectTypeKind::Span &&
-            (mutable_result || object.kind != DirectTypeKind::Vec)) {
+            object.kind != DirectTypeKind::Vec) {
             reject_admission(context.where() + ": index address object type '" +
                 index.object.type +
-                "' is not supported by the native backend yet (only Array and Span).");
+                "' is not supported by the native backend yet (only Array, Span and Vec).");
         }
+        // A mutable Vec element address is the field-store
+        // place (`hs[0].s = ...`): the buffer header is
+        // reloaded at the address instruction, bounds are
+        // checked there, and the store drops/writes the
+        // field in the owner's element storage, exactly like
+        // a whole-element Vec store. Handing the address out
+        // as a borrow binding stays forbidden in the
+        // frontend (`ref mut hs[0]` is CAT0114: borrow
+        // through `.span()`), so this admits no new surface
+        // escape; a shared-ref object is rejected below.
         const std::string object_type = normalize_direct_type(index.object.type);
         if (mutable_result &&
             starts_with(object_type, "ref ") &&

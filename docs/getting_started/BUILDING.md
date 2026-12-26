@@ -115,9 +115,9 @@ With `CLAW_EXE` still set to the absolute compiler path:
 /path/to/hello
 ```
 
-Replace the illustrative paths with your actual paths; quote any path containing spaces. An explicit output path is used exactly as given. Without one, a standalone file creates `build/<name>` under the loaded package root (manifest project name if present, else the entry source stem), while a structured workspace project writes `target/debug/<name>` (`target/release/<name>` with `--release`), in both cases with the target OS executable suffix: `.exe` on Windows, no extension on Linux/macOS. The implicit `.cat.o` object is retained beside the executable; no `.ll` file is written -- print IR on demand with `claw llvm [--release] <input> > output.ll`. Native builds require the product compiler; the no-LLVM frontend-only variant rejects `build`/`run` honestly.
+Replace the illustrative paths with your actual paths; quote any path containing spaces. An explicit output path is used exactly as given. Without one, a standalone file creates `build/<name>` beside the file (the file stem), while a `claw.toml` project writes `target/debug/<name>` under the project root (the manifest project name; `target/release/<name>` with `--release`), in both cases with the target OS executable suffix: `.exe` on Windows, no extension on Linux/macOS. The implicit `.cat.o` object is retained beside the executable; no `.ll` file is written -- print IR on demand with `claw llvm [--release] <input> > output.ll`. Native builds require the product compiler; the no-LLVM frontend-only variant rejects `build`/`run` honestly.
 
-For a structured workspace, put `main.cat` at its root and run `check`, `validate`, or `build` on the directory or `claw.toml`. A minimal manifest is:
+For a workspace, put `claw.toml` and `main.cat` at its root and run `check`, `validate`, or `build` on the directory, its `claw.toml`, or its root `main.cat`. A folder without `claw.toml` is not a project — without one, only a single `.cat` file loads — and a project subfolder is rejected with a tutor to the root. A minimal manifest is:
 
 ```toml
 [project]

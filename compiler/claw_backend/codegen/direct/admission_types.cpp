@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <functional>
 #include <limits>
 #include <unordered_map>
 #include <unordered_set>
@@ -132,6 +133,18 @@ std::optional<ParsedType> parse_type(std::string_view type_text) {
     }
     if (trimmed.empty()) {
         return std::nullopt;
+    }
+    if (starts_with(trimmed, "fn(")) {
+        // A closure signature is one type spelling, parsed by
+        // parse_direct_fn_type at resolution. Without this, a
+        // signature whose parameter contains brackets but whose
+        // return does not end in one (`fn(Vec[Int32]) -> Int32`,
+        // `fn(Maybe[Int32]) -> Int32`) failed parse_type here
+        // and never reached the Fn resolution branch, so an
+        // owned container/choice parameter stayed staged by
+        // accident while `fn(String) -> String` resolved.
+        parsed.base = trimmed;
+        return parsed;
     }
     const std::size_t bracket = trimmed.find('[');
     if (bracket == std::string::npos) {
@@ -291,8 +304,8 @@ std::optional<DirectTypeInfo> resolve_aggregate_fields(
         // exactly once through the Fn drop glue, and a borrow
         // capture cannot be stored (sema rejects it by name), so
         // the stored environment is owned or empty. The signature
-        // subset is the Fn resolution below; an owned/aggregate/
-        // borrowed/nested signature still rejects by name.
+        // subset is the Fn resolution: every signature type
+        // that resolves natively, borrowed/nested included.
         if (!field.has_value() ||
             !is_power_of_two(field->align_bytes) ||
             field->align_bytes > 64 || field->size_bytes > kMaxTypeSizeBytes) {
@@ -770,11 +783,48 @@ std::optional<DirectTypeInfo> resolve_type(
         if (resolve_depth == 0) resolve_expansions = 0;
         return info;
     };
+    DirectTypeInfo info;
+    info.normalized = normalized;
+    if (starts_with(normalized, "fn(")) {
+        // Closure value (PRD section 22 point 10): fat pointer
+        // {code, env}, owned drop releases a heap environment
+        // exactly once (a borrow/non-capturing environment drops as
+        // a no-op through its null drop header). A signature type
+        // is admitted exactly when it resolves natively on its
+        // own -- scalar, Str, Unit, owned, aggregate, borrowed
+        // (`ref`/`ref mut`), Span, and nested `fn` parameters and
+        // returns all pass through the same thunk ABI a named
+        // function uses, so the frontend ownership rules for the
+        // argument/result values are the whole contract. A type
+        // that does not resolve (Float128, raw handles) stays
+        // staged by name at the creation/call site.
+        const auto fn = parse_direct_fn_type(normalized);
+        if (!fn.has_value()) {
+            return finish(std::nullopt);
+        }
+        const auto admitted_signature_type =
+            [&](const std::string& type) {
+                return resolve_type(program, type, active).has_value();
+            };
+        for (const std::string& param : fn->param_types) {
+            if (!admitted_signature_type(param)) {
+                return finish(std::nullopt);
+            }
+        }
+        if (!admitted_signature_type(fn->return_type)) {
+            return finish(std::nullopt);
+        }
+        info.kind = DirectTypeKind::Fn;
+        info.size_bytes = 16;
+        info.align_bytes = 8;
+        info.owned_drop = true;
+        info.fn_param_types = fn->param_types;
+        info.fn_return_type = fn->return_type;
+        return finish(info);
+    }
     if (!parsed.has_value()) {
         return finish(std::nullopt);
     }
-    DirectTypeInfo info;
-    info.normalized = normalized;
     if (parsed->is_ref) {
         const std::string inner = normalize_direct_type(
             normalized.substr(parsed->is_ref_mut ? 8 : 4));
@@ -1122,47 +1172,6 @@ std::optional<DirectTypeInfo> resolve_type(
         info.owned_drop = true;
         return finish(info);
     }
-    if (starts_with(normalized, "fn(")) {
-        // Closure value (PRD section 22 point 10): fat pointer
-        // {code, env}, owned drop releases a heap environment
-        // exactly once (a borrow/non-capturing environment drops as
-        // a no-op through its null drop header). The admitted
-        // signature subset is scalar/Str parameters and a
-        // scalar/Str/Unit return; owned, aggregate, borrowed, and
-        // nested fn parameters/returns stay staged by name.
-        const auto fn = parse_direct_fn_type(normalized);
-        if (!fn.has_value()) {
-            return finish(std::nullopt);
-        }
-        const auto admitted_signature_type =
-            [&](const std::string& type, bool allow_unit) {
-                if (is_direct_ref_type(type)) {
-                    return false;
-                }
-                const auto resolved = resolve_type(program, type, active);
-                return resolved.has_value() &&
-                    (resolved->kind == DirectTypeKind::Bool ||
-                     resolved->kind == DirectTypeKind::Integer ||
-                     resolved->kind == DirectTypeKind::Float ||
-                     resolved->kind == DirectTypeKind::Str ||
-                     (allow_unit && resolved->kind == DirectTypeKind::Unit));
-            };
-        for (const std::string& param : fn->param_types) {
-            if (!admitted_signature_type(param, false)) {
-                return finish(std::nullopt);
-            }
-        }
-        if (!admitted_signature_type(fn->return_type, true)) {
-            return finish(std::nullopt);
-        }
-        info.kind = DirectTypeKind::Fn;
-        info.size_bytes = 16;
-        info.align_bytes = 8;
-        info.owned_drop = true;
-        info.fn_param_types = fn->param_types;
-        info.fn_return_type = fn->return_type;
-        return finish(info);
-    }
     if (find_direct_shape(program, base) != nullptr) {
         return finish(resolve_shape(program, *parsed, normalized, active));
     }
@@ -1320,6 +1329,35 @@ bool direct_ref_array_is_address(
     return inner.has_value() && inner->kind == DirectTypeKind::Array;
 }
 
+frontend::AbiPassKind direct_type_pass_kind(
+    const DirectProgram& program, std::string_view type_text) {
+    const std::string normalized = normalize_direct_type(type_text);
+    const auto resolved = resolve_direct_type(program, normalized);
+    if (!resolved.has_value()) {
+        return frontend::AbiPassKind::Unknown;
+    }
+    if (resolved->kind == DirectTypeKind::Ref) {
+        return frontend::AbiPassKind::Borrow;
+    }
+    if (resolved->kind == DirectTypeKind::Unit) {
+        return frontend::AbiPassKind::Void;
+    }
+    if (resolved->kind == DirectTypeKind::Bool ||
+        resolved->kind == DirectTypeKind::Integer ||
+        resolved->kind == DirectTypeKind::Float) {
+        return frontend::AbiPassKind::Scalar;
+    }
+    // Arena/Anchor are opaque heap handles: one pointer word,
+    // always direct, like the frontend Pointer/OpaqueHandle kinds.
+    if (resolved->kind == DirectTypeKind::Arena ||
+        resolved->kind == DirectTypeKind::Anchor) {
+        return frontend::AbiPassKind::Direct;
+    }
+    return resolved->size_bytes <= 16 && resolved->align_bytes <= 8
+        ? frontend::AbiPassKind::Direct
+        : frontend::AbiPassKind::Indirect;
+}
+
 bool direct_param_is_address(
     const DirectProgram& program, const frontend::LirParam& param) {
     if (param.passKind == frontend::AbiPassKind::Indirect) {
@@ -1351,15 +1389,32 @@ bool direct_param_is_address(
         find_direct_choice(program, base) != nullptr) {
         return true;
     }
-    // A `ref mut` over an owned value (String, Anchor, Arena, a
-    // closure value) likewise carries the owner's address: the
-    // one writer is assignment to a mutated closure capture,
-    // which drops the old pointee and stores the new value into
-    // the environment slot; a by-value copy would lose the store
-    // and drop the same allocation twice.
-    if (normalize_direct_type(param.type).rfind("ref mut ", 0) == 0) {
-        const auto inner = resolve_direct_type(program, stripped);
-        return inner.has_value() && inner->owned_drop;
+    // Every other `ref mut` borrow carries the owner's
+    // address, not a by-value copy: assignment to a mutated
+    // closure capture (the one writer of a `ref mut` outlined
+    // parameter) and to a named `ref mut` parameter ident
+    // drops the old pointee and stores the new value into
+    // the owner's slot, and that store must persist for
+    // every pointee kind -- an owned value (String, Anchor,
+    // Arena, a closure value) would drop the same allocation
+    // twice from a copy, and a plain aggregate or handle
+    // (Tuple, Range, Id) would silently lose the assignment
+    // (the store-through admission check rejected those
+    // captures outright while the copy ABI stood).
+    // The two view fat pointers are the exception: a
+    // `ref mut Span[T]` / `ref mut Str` parameter keeps the
+    // direct slice aggregate ABI (SysV x64 two-register
+    // form, pinned by the operator-index-compound harness).
+    // Element stores reach the owner's elements through the
+    // slice pointer itself, and reseating the view binding
+    // is not a reachable assignment -- sema rejects
+    // `values = other_span` for a `ref mut Span` parameter
+    // (type mismatch) and a mutated Span/Str capture
+    // assignment in the frontend -- so no store needs the
+    // owner's slot address for a view pointee.
+    if (normalize_direct_type(param.type).rfind("ref mut ", 0) == 0 &&
+        base != "Span" && base != "Str") {
+        return true;
     }
     return false;
 }

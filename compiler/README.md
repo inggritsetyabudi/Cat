@@ -28,12 +28,13 @@ implementation; it is not a second public surface. Start from the
 - `claw_semantic/` — name resolution and type checking.
 - `claw_ownership/` — ownership and borrow checking.
 - `claw_ir/` — HIR, MIR, and LIR.
-- `claw_backend/` — LLVM code generation (direct module construction; the
-  textual-IR emitter remains for inspection and the transitional
-  `llvm-object` path until Fase 4).
+- `claw_backend/` — LLVM code generation (direct module construction;
+  `claw llvm [--release]` prints the verified program / whole-program
+  module; the textual-IR emitter and transitional tokens were deleted
+  in Fase 4, 2026-12-20).
 - `claw_driver/` — command dispatch, workspace loading, native build/link.
 - `claw_cmake/` — source lists and the native-object (LLVM) integration.
-- `claw_bootstrap/`, `claw_native/` — staged areas; see their own notes before assuming support.
+- `claw_native/` — the IR runtime builder and test-only sanitizer IR helper (`claw-runtime-ir`); `claw_bootstrap/` — staged bootstrap area.
 - `claw_runtime/` — staged runtime areas (product runtime is emitted IR).
 - `claw_tests/` — frontend, ownership, MIR, backend, CLI, and doc suites.
 - `claw_tools/`, `claw_scripts/` — developer tools and maintenance scripts.

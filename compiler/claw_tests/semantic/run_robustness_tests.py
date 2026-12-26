@@ -119,6 +119,21 @@ check("direct generic layout cycle is named",
       "shape S[T] { x: S[Vec[T]] }\n"
       + MAIN.format("val s: S[Int32] return 0"),
       1, "Owned type layout cycle")
+# The mutual expanding form is named the same way, and a
+# finite nested instantiation field is not a cycle at all:
+# Wrap[Wrap[T]] expands to a Wrap[T] field and terminates.
+check("mutual expanding generic layout cycle is named",
+      "shape A[T] { b: B[Vec[T]] }\n"
+      "shape B[T] { a: A[T] }\n"
+      + MAIN.format("val v: Vec[A[Int32]] = vec[] return v.len() as Int32"),
+      1, "A[T] -> B[Vec[T]] -> A[Vec[T]]")
+check("finite nested generic field checks",
+      "shape Wrap[T] { value: T }\n"
+      "shape Holder { w: Wrap[Wrap[Wrap[Int32]]] }\n"
+      + MAIN.format(
+          "val h = Holder { w: Wrap { value: Wrap { value: Wrap { value: 5 } } } } "
+          "return h.w.value.value.value"),
+      0)
 
 # Diagnostic floods: thousands of errors/warnings on one long line
 # produced tens of megabytes (every diagnostic echoed the line).

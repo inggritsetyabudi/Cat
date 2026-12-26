@@ -1,0 +1,14 @@
+// Borrow capture of a `ref T` carrier (integrasi29):
+// instantiates per concrete type argument and lowers
+// natively, exactly like capturing a concrete `ref Int32`;
+// the guard ends at the closure's last call.
+fn apply[T](value: ref T) -> USize with T: Show {
+    val f = || value.show().len()
+    return f()
+}
+
+fn main() -> Int32 {
+    val n: Int32 = 41
+    println(apply(ref n))
+    return 0
+}

@@ -61,10 +61,73 @@ void collectImplTypeParams(const TypeNode& node,
     }
 }
 
+// Node count of a type expression: the measure a nested
+// instantiation must strictly shrink by to prove the
+// expansion terminates (see NominalExpansion).
+std::size_t typeNodeCount(const ResolvedType& type) {
+    std::size_t count = 1;
+    for (const ResolvedType& param : type.params) {
+        count += typeNodeCount(param);
+    }
+    return count;
+}
+
+NominalExpansion expansionOf(const ResolvedType& type) {
+    NominalExpansion entry;
+    entry.nominal = type.nominalIdentity.empty()
+        ? type.name
+        : type.nominalIdentity;
+    entry.display = type.describeDiagnostic();
+    for (const ResolvedType& param : type.params) {
+        entry.paramSize += typeNodeCount(param);
+    }
+    return entry;
+}
+
+// The declaration being validated, at its own type
+// parameters: `Node[T]` for `shape Node[T]`, so a field
+// `Node[Vec[T]]` revisits the nominal with a larger
+// argument and is named as the expanding cycle it is,
+// while `Wrap[T] { value: T }` never revisits it at all.
+NominalExpansion rootExpansion(
+    const TypeCatalog& typeCatalog, const std::string& name,
+    const std::vector<std::string>& typeParams) {
+    NominalExpansion entry;
+    const std::string identity = typeCatalog.nominalIdentityFor(name);
+    entry.nominal = identity.empty() ? name : identity;
+    entry.display = name;
+    if (!typeParams.empty()) {
+        entry.display += "[";
+        for (std::size_t i = 0; i < typeParams.size(); ++i) {
+            if (i > 0) {
+                entry.display += ", ";
+            }
+            entry.display += typeParams[i];
+        }
+        entry.display += "]";
+    }
+    entry.paramSize = typeParams.size();
+    return entry;
+}
+
+// The nearest stack entry for the same nominal, if any:
+// the expansion parent a revisit must shrink against.
+const NominalExpansion* nearestAncestor(
+    const std::vector<NominalExpansion>& stack,
+    const std::string& nominal) {
+    for (auto it = stack.rbegin(); it != stack.rend(); ++it) {
+        if (it->nominal == nominal) {
+            return &*it;
+        }
+    }
+    return nullptr;
+}
+
 } // namespace
 
 bool SemanticAnalyzer::typeNeedsDrop(
-    const ResolvedType& type, std::vector<std::string>& visiting) const {
+    const ResolvedType& type,
+    std::vector<NominalExpansion>& visiting) const {
     if (type.isView() || type.name == "Str" || type.name == "Span") {
         return false;
     }
@@ -104,16 +167,26 @@ bool SemanticAnalyzer::typeNeedsDrop(
     if (dropTypes.contains(type.name)) {
         return true;
     }
-    const std::string key = type.nominalIdentity.empty()
-        ? type.name
-        : type.nominalIdentity;
-    if (std::find(visiting.begin(), visiting.end(), key) != visiting.end()) {
-        // A cycle only closes through an indirection handled
-        // above (Arena/Anchor/Id); a direct cycle has no layout
-        // and is rejected by layout validation separately.
-        return false;
+    const NominalExpansion entry = expansionOf(type);
+    if (const NominalExpansion* ancestor =
+            nearestAncestor(visiting, entry.nominal);
+        ancestor && entry.paramSize >= ancestor->paramSize) {
+        // A revisit whose arguments do not shrink is a
+        // layout cycle (direct, or expanding like
+        // `Node[T] { next: Node[Vec[T]] }`): layout
+        // validation names it, and the drop answer stays
+        // conservative instead of expanding forever. A
+        // shrinking revisit is a finite nested
+        // instantiation (`Wrap[Wrap[String]]`) and must
+        // still reach the owned payload, or a static
+        // `Pool[Wrap[Wrap[String]], N]` would slip past
+        // the no-drop rule for statics.
+        return true;
     }
-    visiting.push_back(key);
+    if (visiting.size() >= 128) {
+        return true;
+    }
+    visiting.push_back(entry);
     bool needs = false;
     std::unordered_map<std::string, ResolvedType> bindings;
     if (const ShapeInfo* shape = lookupShapeForType(type)) {
@@ -450,7 +523,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
     }
 
     for (const auto& [stat, poolType] : pendingStaticPools) {
-        std::vector<std::string> visiting;
+        std::vector<NominalExpansion> visiting;
         if (!poolType.params.empty() &&
             typeNeedsDrop(poolType.params.front(), visiting)) {
             reportError(
@@ -1025,7 +1098,8 @@ void SemanticAnalyzer::validateNamedLayouts(const ModuleDecl* module) {
                 continue;
             }
             bool hadSpecificError = false;
-            std::vector<std::string> stack{shape->name};
+            std::vector<NominalExpansion> stack{
+                rootExpansion(typeCatalog, shape->name, shape->typeParams)};
             const auto* info = lookupShape(shape->name);
             if (info) {
                 for (const auto& field : shape->fields) {
@@ -1068,7 +1142,8 @@ void SemanticAnalyzer::validateNamedLayouts(const ModuleDecl* module) {
                 continue;
             }
             bool hadSpecificError = false;
-            std::vector<std::string> stack{choice->name};
+            std::vector<NominalExpansion> stack{
+                rootExpansion(typeCatalog, choice->name, choice->typeParams)};
             const auto* info = lookupChoice(choice->name);
             if (info) {
                 for (const auto& [variantName, variantInfo] : info->variants) {
@@ -1142,7 +1217,7 @@ bool SemanticAnalyzer::validateOwnedLayoutDependency(
     const std::string& rootName,
     const ResolvedType& type,
     const SourceSpan& span,
-    std::vector<std::string>& stack) {
+    std::vector<NominalExpansion>& stack) {
     if (type.name == "Array" && type.params.size() == 2) {
         // Inline elements: the element type is part of this
         // value's layout, so a cycle through Array[T, N] has no
@@ -1164,19 +1239,52 @@ bool SemanticAnalyzer::validateOwnedLayoutDependency(
         return false;
     }
 
-    const std::string stackKey =
-        type.nominalIdentity.empty() ? type.name : type.nominalIdentity;
-    const auto stackIt = std::find(stack.begin(), stack.end(), stackKey);
-    if (stackIt != stack.end()) {
+    // A revisit of the same nominal is a layout cycle only
+    // when its type arguments do not shrink against the
+    // nearest ancestor instantiation: `Wrap[Wrap[Int32]]`
+    // expands to a `Wrap[Int32]` field and terminates,
+    // while `Node[T] { next: Node[Vec[T]] }` expands to
+    // `Node[Vec[Vec[T]]]` and never reaches a finite
+    // layout, so it is named here instead of expanding
+    // until the compiler runs out of stack or memory.
+    const NominalExpansion entry = expansionOf(type);
+    if (const NominalExpansion* ancestor =
+            nearestAncestor(stack, entry.nominal);
+        ancestor && entry.paramSize >= ancestor->paramSize) {
         std::string cycle;
-        for (auto it = stackIt; it != stack.end(); ++it) {
+        bool inCycle = false;
+        for (const NominalExpansion& frame : stack) {
+            if (&frame == ancestor) {
+                inCycle = true;
+            }
+            if (!inCycle) {
+                continue;
+            }
             if (!cycle.empty()) {
                 cycle += " -> ";
             }
-            cycle += *it;
+            cycle += frame.display;
         }
-        cycle += " -> " + stackKey;
-        reportError(span, "Owned type layout cycle requires indirection: " + cycle + ".", "CAT0111");
+        cycle += " -> " + entry.display;
+        reportError(
+            span,
+            "Owned type layout cycle requires indirection: " + cycle +
+                ". Hint: store the recursive value through an "
+                "indirection such as `Vec[...]`, `Arena[...]`, "
+                "`Anchor[...]`, or an `Id[...]` handle, or remove "
+                "the recursive owned field.",
+            "CAT0111");
+        return true;
+    }
+    if (stack.size() >= 128) {
+        reportError(
+            span,
+            "Owned type layout is nested too deeply at '" +
+                entry.display +
+                "'. Hint: split the nested type into named shapes "
+                "with fewer inline layers, or store part of it "
+                "through `Vec[...]` or `Arena[...]`.",
+            "CAT0111");
         return true;
     }
 
@@ -1194,7 +1302,7 @@ bool SemanticAnalyzer::validateOwnedLayoutDependency(
         return false;
     }
 
-    stack.push_back(stackKey);
+    stack.push_back(entry);
     bool hadError = false;
 
     if (shape) {

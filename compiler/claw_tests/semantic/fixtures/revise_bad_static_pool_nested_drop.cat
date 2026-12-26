@@ -1,0 +1,13 @@
+// The drop classification must reach through the finite
+// nested instantiation: Wrap[Wrap[String]] owns a String,
+// so a static Pool of it needs drop and is rejected,
+// exactly like Pool[String, N].
+shape Wrap[T] { value: T }
+
+static pool: Pool[Wrap[Wrap[String]], 2] = Pool[Wrap[Wrap[String]], 2].new()
+
+fn main() -> Int32 {
+    var handle = pool.take()
+    println(handle.len())
+    return 0
+}

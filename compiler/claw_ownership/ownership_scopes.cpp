@@ -33,7 +33,8 @@ void OwnershipChecker::exitScope() {
     {
         std::unordered_set<size_t> pendingIds;
         for (const auto& pending : pendingClosureCaptureFrames) {
-            pendingIds.insert(pending.begin(), pending.end());
+            pendingIds.insert(pending.borrowIds.begin(),
+                              pending.borrowIds.end());
         }
         if (!pendingIds.empty()) {
             for (const auto& binding : frame.bindings) {

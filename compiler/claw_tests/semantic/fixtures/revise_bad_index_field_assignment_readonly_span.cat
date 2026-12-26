@@ -1,0 +1,10 @@
+// Dangerous pair (integrasi29): must stay rejected by name.
+shape Holder { s: String, n: Int32 }
+fn main() -> Int32 {
+    var hs: Vec[Holder] = vec[Holder { s: "old".to_string(), n: 1 }]
+    val r: ref Vec[Holder] = ref hs
+    var view = r.span()
+    view[0].s = "new".to_string()
+    println(view[0].s.as_str())
+    return 0
+}

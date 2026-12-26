@@ -33,91 +33,32 @@ namespace {
 // below): the closure may be called locally or passed to a
 // parameter that itself only calls or forwards it, never
 // stored, returned, captured, or called after an owner drops.
-// A plain value (scalar, Id, Range, or an aggregate of plain
-// values) additionally owns nothing and points at nothing.
-// A `move` capture owns its environment slot on the heap and the
-// environment drop drops the capture exactly once, so any
-// natively resolved owned/aggregate type may be captured by
-// `move` -- except borrowed storage anywhere inside it (Str,
-// Span, a `ref` field): the frontend already rejects a `move`
-// capture of a view binding, and this keeps a view nested in an
-// aggregate from dangling inside an escaping environment. A
+// Borrowed storage inside a capture (`Str`, `Span`, a `ref`
+// carrier, a view aggregate, or any of those nested in a
+// `Maybe`/choice/shape) copies its fat-pointer bits into the
+// environment the same way: the slot drop is a no-op for the
+// borrowed part, the frontend carrier stamp keeps the viewed
+// owner unmutated and rejects the closure escaping or
+// outliving that owner (borrow and `move` spellings alike,
+// CAT0202/CAT0114 at check), and validate_borrow_escape below
+// proves non-escape for the borrow spelling at admission. A
 // nested `fn` value is owned (its own environment drops with
-// this one), so it is admitted. A borrow capture of a
-// top-level `Span` is admitted for the same reason a borrow
-// capture of an owned value is: the fat pointer bits are
-// copied read-only, the frontend guard keeps the owner
-// unmutated, and non-escape is proven below.
-bool contains_borrowed_storage(
-    const DirectProgram& program, const std::string& type,
-    std::unordered_set<std::string>& visiting) {
-    const auto info = resolve_direct_type(program, type);
-    if (!info.has_value()) {
-        return true;
-    }
-    switch (info->kind) {
-    case DirectTypeKind::Str:
-    case DirectTypeKind::Span:
-    case DirectTypeKind::Ref:
-        return true;
-    case DirectTypeKind::Array:
-    case DirectTypeKind::Vec:
-    case DirectTypeKind::Set:
-    case DirectTypeKind::Map:
-    case DirectTypeKind::Queue:
-    case DirectTypeKind::Anchor:
-    case DirectTypeKind::Arena:
-    case DirectTypeKind::Pool:
-        return contains_borrowed_storage(program, info->element_type, visiting);
-    case DirectTypeKind::Tuple:
-    case DirectTypeKind::Shape: {
-        if (!visiting.insert(info->normalized).second) {
-            return false; // cycle through an owned indirection
-        }
-        for (const DirectFieldInfo& field : info->fields) {
-            if (contains_borrowed_storage(program, field.type, visiting)) {
-                return true;
-            }
-        }
-        return false;
-    }
-    case DirectTypeKind::Choice: {
-        if (!visiting.insert(info->normalized).second) {
-            return false;
-        }
-        for (const DirectCaseInfo& item : info->cases) {
-            for (const std::string& payload : item.payload_types) {
-                if (contains_borrowed_storage(program, payload, visiting)) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-    default:
-        return false;
-    }
-}
-
+// this one), and a zero-size capture takes a one-byte dummy
+// slot in the builder, like a container element.
 [[noreturn]] void reject_staged_capture(
     const FunctionContext& context, const std::string& tag,
     const std::string& capture_type, bool is_move) {
+    (void)is_move;
     reject_admission(context.where() + ": builtin '" + tag +
         "' capture type '" + capture_type +
         "' is not supported by the native backend yet: closure "
-        "lowering admits plain and owned/aggregate borrow "
-        "captures that stay local and owned/aggregate `move` "
-        "captures in this slice; " +
-        (is_move
-             ? "a `move` capture of borrowed storage (Str, Span, or "
-               "a view field) and zero-size captures are staged. "
-               "Hint: capture the owning value by `move`, or use a "
-               "named `fn` with explicit parameters today."
-             : "a borrow capture of borrowed storage (Str, a "
-               "`ref`/`ref mut` carrier, or a view field) and "
-               "zero-size captures are staged. Hint: capture the "
-               "owning value by borrow or by `move |...| ...` "
-               "today."));
+        "lowering admits a capture whose type resolves "
+        "natively (plain, owned/aggregate, borrowed storage, "
+        "a `ref` carrier, and zero-size values included); "
+        "this capture type does not resolve in this slice "
+        "(Float128 and raw handles are staged). Hint: capture "
+        "a value of a natively resolved type, or use a named "
+        "`fn` with explicit parameters today.");
 }
 
 // Backstop for the frontend capture rules, at the one place the
@@ -133,7 +74,7 @@ bool contains_borrowed_storage(
 void validate_capture_use(
     FunctionContext& context, const LirFunction& outlined,
     std::size_t capture_index, const std::string& capture_type,
-    bool owned_drop) {
+    bool owned_drop, bool borrow_ref_mut_carrier = false) {
     const LirParam& param = outlined.params[capture_index];
     const std::string identity =
         binding_identity(param.bindingKey, param.name);
@@ -141,6 +82,21 @@ void validate_capture_use(
         return binding_identity(value.bindingKey, value.text) == identity;
     };
     const auto reject = [&](const std::string& what) {
+        if (borrow_ref_mut_carrier) {
+            // A borrow-captured `ref mut` carrier arrives as a
+            // read-only copy of the pointee in the environment
+            // slot (the frontend rejects writing through it,
+            // CAT0114); this is the admission backstop if such
+            // a write ever reaches lowering unmarked.
+            reject_admission(context.where() + ": closure capture '" +
+                param.name + "' of type '" + capture_type + "' is " +
+                what + " inside the closure body, which is not "
+                "supported by the native backend yet: a "
+                "borrow-captured `ref mut` carrier is read-only "
+                "inside the closure. Hint: mutate the owner "
+                "outside the closure, or capture the owning "
+                "value by `move` today.");
+        }
         reject_admission(context.where() + ": closure capture '" +
             param.name + "' of type '" + capture_type + "' is " + what +
             " inside the closure body, which is not supported by "
@@ -217,8 +173,25 @@ void validate_capture_use(
                 }
             } else if (const auto* call = std::get_if<LirCallInst>(&inst)) {
                 const std::string tag = call->builtinTag.value_or("");
+                // `pool.take()` on a captured static Pool is not
+                // a mutation of the per-call capture copy: take
+                // claims the static itself (the builder resolves
+                // the receiver name to the static global and its
+                // atomic taken flag), so the copy in the
+                // environment is never read or written and a
+                // second call panics exactly like a direct take.
+                // Sema already rejects take() on a local pool
+                // (CAT0114), so a static declaration resolving
+                // here is the receiver the frontend proved.
+                const bool static_pool_take =
+                    tag == "Pool.take" &&
+                    call->builtinReceiver.has_value() &&
+                    find_direct_static(
+                        context.program, outlined.moduleName,
+                        call->builtinReceiver->text) != nullptr;
                 if (call->builtinReceiver.has_value() &&
                     is_capture(*call->builtinReceiver) &&
+                    !static_pool_take &&
                     (starts_with(
                          normalize_direct_type(call->builtinReceiver->type),
                          "ref mut ") ||
@@ -1018,9 +991,11 @@ void validate_closure_create(
     if (result.kind != DirectTypeKind::Fn) {
         reject_admission(context.where() + ": builtin '" + tag +
             "' result type '" + call.type +
-            "' is not a supported `fn(A) -> R` closure type (scalar/Str "
-            "parameters and a scalar/Str/Unit return). Hint: keep the "
-            "closure signature scalar, or use a named `fn` today.");
+            "' is not a supported `fn(A) -> R` closure type: a "
+            "signature type does not resolve natively in this "
+            "slice (Float128 and raw handles are staged). Hint: "
+            "keep the closure signature on natively resolved "
+            "types, or use a named `fn` today.");
     }
     const LirFunction* outlined =
         resolve_direct_callee(context.program, call.callee, call.calleeSymbol);
@@ -1038,46 +1013,44 @@ void validate_closure_create(
             std::to_string(result.fn_param_types.size()) +
             " closure parameters.");
     }
-    bool any_owned_capture = false;
     for (std::size_t i = 0; i < call.args.size(); ++i) {
         const LirValue& capture = call.args[i];
         const std::string capture_type = normalize_direct_type(capture.type);
-        const bool mutated = starts_with(capture_type, "ref mut ");
+        // A mutated capture exists only for `move`: it is
+        // spelled `ref mut T` and the outlined body receives
+        // the environment slot itself, so mutation persists.
+        // A borrow capture spelled `ref`/`ref mut` is a carrier
+        // capture (a `Str` view, a `ref T` parameter): the
+        // environment copies the viewed bits into its slot and
+        // the outlined body receives that slot, exactly the
+        // mutated spelling without the write permission --
+        // validate_capture_use below rejects any mutation or
+        // move-out of the copy, and the frontend guard keeps
+        // the owner unmutated while the closure is live.
+        const bool mutated = is_move &&
+            starts_with(capture_type, "ref mut ");
         const std::string inner_type = strip_direct_ref(capture_type);
         const auto inner = resolve_direct_type(context.program, inner_type);
-        std::unordered_set<std::string> visiting;
         // Borrow and move captures admit the same value types:
-        // plain or owned/aggregate without borrowed storage
-        // anywhere inside. They differ in ownership, not in
-        // what may be captured: a borrow environment views the
-        // owner's bits and drops nothing (non-escape is proven
-        // below), a move environment owns its slots. A mutated
-        // capture is spelled `ref mut T` into its environment
-        // slot and exists only for `move`; a borrow capture
-        // spelled `ref`/`ref mut` is a carrier capture, which
-        // is borrowed storage and stays staged. The one borrow
-        // exception is a top-level `Span` capture: the span
-        // fat pointer is copied into the stack environment
-        // like any plain bits, the frontend guard keeps the
-        // owner unmutated while the closure is live, and
-        // validate_borrow_escape proves the closure cannot
-        // outlive the span or its owner. A `move` capture of
-        // a Span may escape into an owned environment, so it
-        // stays staged, as does borrowed storage nested
-        // inside an aggregate.
-        const bool span_borrow_capture = !is_move &&
-            inner.has_value() && inner->kind == DirectTypeKind::Span;
-        const bool admitted = inner.has_value() &&
-            inner->size_bytes != 0 &&
-            (is_move ? (!is_direct_ref_type(capture_type) || mutated)
-                     : !is_direct_ref_type(capture_type)) &&
-            (span_borrow_capture ||
-             !contains_borrowed_storage(
-                 context.program, inner_type, visiting));
+        // anything that resolves natively, borrowed storage
+        // included (`Span`, `Str`, a carrier wrapping either,
+        // a view aggregate) and zero-size values (the builder
+        // gives them a one-byte dummy slot, like containers).
+        // They differ in ownership, not in what may be
+        // captured: a borrow environment views the owner's
+        // bits and drops nothing (non-escape is proven below),
+        // a move environment owns its slots and drops them
+        // exactly once -- a borrowed-storage slot's drop is a
+        // no-op, and the frontend carrier stamp rejects a
+        // move-capture closure escaping or outliving the
+        // captured view's owner (CAT0202 at check), so the
+        // heap environment never dangles. A capture type that
+        // does not resolve (Float128, raw handles) stays
+        // staged by name.
+        const bool admitted = inner.has_value();
         if (!admitted) {
             reject_staged_capture(context, tag, capture.type, is_move);
         }
-        any_owned_capture = any_owned_capture || inner->owned_drop;
         if (mutated && starts_with(context.function.name, "closure#")) {
             reject_admission(context.where() + ": builtin '" + tag +
                 "' mutated capture '" + capture.text +
@@ -1093,7 +1066,15 @@ void validate_closure_create(
                 "' does not match the outlined body parameter type '" +
                 outlined->params[i].type + "'.");
         }
-        if (!mutated) {
+        if (!is_move &&
+            starts_with(capture_type, "ref mut ")) {
+            // Borrow capture of a `ref mut` carrier: the slot
+            // holds a read-only pointee snapshot; any write
+            // through it inside the body is the admission
+            // backstop behind the frontend CAT0114.
+            validate_capture_use(
+                context, *outlined, i, capture_type, false, true);
+        } else if (!mutated) {
             validate_capture_use(
                 context, *outlined, i, inner_type, inner->owned_drop);
         }
@@ -1112,19 +1093,12 @@ void validate_closure_create(
             "' outlined body return type '" + outlined->returnType +
             "' does not match the closure type '" + call.type + "'.");
     }
-    if (!is_move && any_owned_capture && result.fn_return_type == "Str") {
-        // A Str result views the captured owner's storage; the
-        // caller could keep it past the owner's scope, which
-        // this proof does not track. Returning owned text is a
-        // staged signature, so name the boundary.
-        reject_admission(context.where() + ": builtin '" + tag +
-            "' borrow-capture closure returning `Str` from an "
-            "owned capture is not supported by the native backend "
-            "yet: the returned view would point into the captured "
-            "owner, which the caller could keep after the owner "
-            "drops. Hint: return a scalar such as the length, or "
-            "print the text inside the closure today.");
-    }
+    // A borrow-capture closure returning `Str` views the
+    // captured owner's storage; the frontend roots the call
+    // result at that owner (mutating or dropping the owner
+    // while the result is live, returning the result, or
+    // storing it is rejected at check), so the view lowers
+    // exactly like the `move` spelling.
     if (!is_move) {
         validate_borrow_escape(context, call, tag);
     }
@@ -1145,8 +1119,9 @@ void validate_closure_call(FunctionContext& context, const LirCallInst& call) {
     if (receiver_type.kind != DirectTypeKind::Fn) {
         reject_admission(context.where() +
             ": builtin 'Closure.call' receiver type '" + receiver.type +
-            "' is not a supported `fn(A) -> R` closure type (scalar/Str "
-            "parameters and a scalar/Str/Unit return).");
+            "' is not a supported `fn(A) -> R` closure type: a "
+            "signature type does not resolve natively in this "
+            "slice (Float128 and raw handles are staged).");
     }
     validate_value(context, receiver, receiver.type, "closure receiver");
     if (call.args.size() != receiver_type.fn_param_types.size()) {
@@ -1191,10 +1166,9 @@ void validate_closure_builtin(
     }
     reject_admission(context.where() + ": builtin '" + tag +
         "' is not supported by the native backend yet: closure "
-        "lowering admits plain and owned/aggregate borrow "
-        "captures that stay local, owned/aggregate `move` "
-        "captures, and scalar/Str signatures in this slice. "
-        "Hint: use a named `fn` today.");
+        "lowering admits borrow captures that stay local, "
+        "`move` captures, and signatures whose types resolve "
+        "natively in this slice. Hint: use a named `fn` today.");
 }
 
 } // namespace admission_detail

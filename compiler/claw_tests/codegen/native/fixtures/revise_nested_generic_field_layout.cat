@@ -1,0 +1,104 @@
+// Finite nested generic instantiation in shape fields: a
+// `Wrap[Wrap[T]]` field expands to a `Wrap[T]` field and
+// terminates, so it is not a layout cycle. Depth 3-4
+// fields, Vec/Arena/Pool payloads, a choice payload, and
+// derived Show/Default/Hash/Equal over the nested type
+// all run exact in debug and release; the owned
+// `Wrap[Wrap[String]]` drops exactly once at scope exit
+// and a static Pool of the plain nested type takes and
+// allocs through the one exclusive handle.
+@derive(Hash, Equal, Show, Default)
+shape Wrap[T] { value: T }
+
+@derive(Show, Default)
+shape Holder {
+    w: Wrap[Wrap[Int32]]
+    deep: Wrap[Wrap[Wrap[Int32]]]
+}
+
+shape Deep4 {
+    w: Wrap[Wrap[Wrap[Wrap[Int32]]]]
+}
+
+shape VecHolder {
+    items: Vec[Wrap[Wrap[Int32]]]
+}
+
+shape ArenaHolder {
+    arena: Arena[Wrap[Wrap[Int32]]]
+}
+
+shape PoolHolder {
+    pool: Pool[Wrap[Wrap[Int32]], 2]
+}
+
+@derive(Show)
+choice Payload {
+    wrap(Wrap[Wrap[Int32]])
+    none
+}
+
+shape TextHolder {
+    w: Wrap[Wrap[String]]
+}
+
+static nested_pool: Pool[Wrap[Wrap[Int32]], 2] = Pool[Wrap[Wrap[Int32]], 2].new()
+
+fn text_len() -> USize {
+    val holder = TextHolder { w: Wrap { value: Wrap { value: "nested-drop".to_string() } } }
+    return holder.w.value.value.len()
+}
+
+fn main() -> Int32 {
+    val holder = Holder {
+        w: Wrap { value: Wrap { value: 7 } },
+        deep: Wrap { value: Wrap { value: Wrap { value: 8 } } }
+    }
+    println(holder.w.value.value)
+    println(holder.deep.value.value.value)
+    println(f"{holder}")
+    val defaulted = Holder.default()
+    println(defaulted.w.value.value)
+    println(defaulted.deep.value.value.value)
+
+    val deep4 = Deep4 { w: Wrap { value: Wrap { value: Wrap { value: Wrap { value: 9 } } } } }
+    println(deep4.w.value.value.value.value)
+
+    var seen: Set[Wrap[Wrap[Int32]]] = set(Wrap { value: Wrap { value: 7 } })
+    println(seen.insert(Wrap { value: Wrap { value: 7 } }))
+    println(seen.insert(Wrap { value: Wrap { value: 10 } }))
+    println(seen.len())
+
+    var vec_holder = VecHolder { items: vec[Wrap { value: Wrap { value: 7 } }] }
+    vec_holder.items.push(Wrap { value: Wrap { value: 11 } })
+    println(vec_holder.items[0].value.value)
+    println(vec_holder.items[1].value.value)
+
+    var arena_holder = ArenaHolder { arena: Arena[Wrap[Wrap[Int32]]].new() }
+    val arena_id = arena_holder.arena.alloc(Wrap { value: Wrap { value: 12 } })
+    println(arena_holder.arena.get(arena_id).value.value)
+
+    var pool_holder = PoolHolder { pool: Pool[Wrap[Wrap[Int32]], 2].new() }
+    val pool_id = pool_holder.pool.alloc(Wrap { value: Wrap { value: 13 } })
+    println(pool_holder.pool.get(pool_id).value.value)
+    pool_holder.pool.reset()
+    val pool_id2 = pool_holder.pool.alloc(Wrap { value: Wrap { value: 14 } })
+    println(pool_holder.pool.get(pool_id2).value.value)
+
+    val payload: Payload = wrap(Wrap { value: Wrap { value: 7 } })
+    println(f"{payload}")
+    pick payload {
+        wrap(inner) { println(inner.value.value) }
+        none { println(0) }
+    }
+
+    println(text_len())
+    val after = "after-drop".to_string()
+    println(after)
+
+    var handle = nested_pool.take()
+    val static_id = handle.alloc(Wrap { value: Wrap { value: 15 } })
+    println(handle.get(static_id).value.value)
+    println(handle.len())
+    return 0
+}
