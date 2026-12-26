@@ -404,7 +404,8 @@ MirValue lowerExpr(
         const std::string joinLabel = needsJoin ? context.blockName("pick_join") : std::string{};
         std::vector<MirPickCase> cases;
         cases.reserve(pickExpr->branches.size());
-        for (const auto& branch : pickExpr->branches) {
+        for (size_t branchIndex = 0; branchIndex < pickExpr->branches.size(); ++branchIndex) {
+            const auto& branch = pickExpr->branches[branchIndex];
             auto [bindings, bindingKeys] = flatPickCaseBindings(branch);
             MirPickCase pickCase{
                 branch.tag, std::move(bindings), context.blockName("pick_" + branch.tag),
@@ -415,7 +416,7 @@ MirValue lowerExpr(
                 flatPickCaseBindingBorrowed(sema, pickedType, branch);
             pickCase.consumesScrutinee = !pickedType ||
                 pickBranchConsumesScrutinee(
-                    sema, *pickedType, branch);
+                    sema, *pickedType, pickExpr->branches, branchIndex);
             cases.push_back(std::move(pickCase));
         }
         MirPickInst pickInst{value, cases};
@@ -486,7 +487,7 @@ MirValue lowerExpr(
         const std::string result = context.tempName();
         MirFieldInst field{result, object, member->member, type};
         field.borrowResult = resultResolvedType &&
-            typeCarriesBorrow(*resultResolvedType);
+            typeMayCarryProvenance(*resultResolvedType);
         appendInst(context, blockIndex, std::move(field));
         if (resultResolvedType &&
             (hasBorrowedStorage(*resultResolvedType) ||
@@ -533,7 +534,7 @@ MirValue lowerExpr(
         }
         MirIndexInst indexInst{result, object, indexValue, type};
         indexInst.borrowResult = resultResolvedType &&
-            typeCarriesBorrow(*resultResolvedType);
+            typeMayCarryProvenance(*resultResolvedType);
         appendInst(context, blockIndex, std::move(indexInst));
         if (resultResolvedType &&
             (hasBorrowedStorage(*resultResolvedType) ||
@@ -1155,8 +1156,13 @@ MirValue lowerExpr(
             ? &methodSignature->function
             : sema.lookupCallableSignature(call->callee.get());
         const ResolvedType* callResultResolvedType = sema.lookupExprType(expr);
+        // Implicit fn provenance: a result containing `fn`
+        // carries its captures' borrow sources exactly like
+        // a carrier result, so the same source stamps apply.
         const bool callResultCarriesBorrowedStorage =
-            callResultResolvedType && hasBorrowedStorage(*callResultResolvedType);
+            callResultResolvedType &&
+            (hasBorrowedStorage(*callResultResolvedType) ||
+             typeContainsFnValue(*callResultResolvedType));
         std::vector<MirTemporaryDrop> postCallDrops;
         std::vector<MirTemporaryDrop> receiverPostCallDrops;
         std::vector<MirTemporaryDrop> returnedBorrowOwners;
@@ -1278,6 +1284,20 @@ MirValue lowerExpr(
              callResultCarriesBorrowedStorage &&
              i < call->args.size();
              ++i) {
+            // A proven source whose instantiated argument
+            // type cannot carry provenance (a generic `T`
+            // instantiated plain/owned, captured by `move`
+            // into the returned closure's environment)
+            // borrows no owner at this call: stamping the
+            // temporary argument rejected the binding as a
+            // temporary escape.
+            const ResolvedType* argResolvedType =
+                sema.lookupExprType(call->args[i].get());
+            if (argResolvedType &&
+                !sema.typeMayCarryFnProvenance(
+                    *argResolvedType)) {
+                continue;
+            }
             if (callReturnsBorrowFromArgument(
                     callableSignature,
                     methodSignature.has_value() ? &*methodSignature : nullptr,
@@ -1446,6 +1466,165 @@ MirValue lowerExpr(
                 argParamKinds.push_back(MirPlaceKind::Unknown);
             }
         }
+
+        // Implicit fn provenance store effects, stamped for
+        // the MIR gate (see MirCallInst::storeEffects).
+        // Input indices count the builtin receiver as 0 when
+        // present, then the arguments.
+        std::vector<MirCallInst::StoreEffect> callStoreEffects;
+        {
+            const std::string tag = callBuiltinTag.value_or("");
+            const bool builtinStoring =
+                tag == "Vec.push" || tag == "Vec.try_push" ||
+                tag == "Queue.push" || tag == "Queue.try_push" ||
+                tag == "Set.insert" || tag == "Map.insert" ||
+                tag == "Vec.replace" || tag == "Array.replace" ||
+                tag == "Arena.alloc" || tag == "Arena.try_alloc" ||
+                tag == "Pool.alloc" || tag == "Pool.try_alloc";
+            if (builtinStoring && builtinReceiver.has_value()) {
+                // Only a stored value that may carry implicit
+                // provenance binds its source owners to the
+                // receiver place; storing a plain copy
+                // (`set.insert(three)`) borrows nothing.
+                MirCallInst::StoreEffect effect;
+                effect.target = 0;
+                const std::vector<size_t> candidates =
+                    tag == "Map.insert"
+                        ? std::vector<size_t>{1, 2}
+                        : (tag == "Vec.replace" ||
+                                   tag == "Array.replace"
+                               ? std::vector<size_t>{2}
+                               : std::vector<size_t>{1});
+                for (const size_t source : candidates) {
+                    const size_t argIndex = source - 1;
+                    const ResolvedType* argType =
+                        argIndex < call->args.size()
+                            ? sema.lookupExprType(
+                                  call->args[argIndex].get())
+                            : nullptr;
+                    if (!argType ||
+                        sema.typeMayCarryFnProvenance(*argType)) {
+                        effect.sources.push_back(source);
+                    }
+                }
+                if (!effect.sources.empty()) {
+                    callStoreEffects.push_back(std::move(effect));
+                }
+            } else if (!callExternalInfo.has_value() &&
+                       callee != "print" && callee != "println" &&
+                       (callableSignature || closureCall)) {
+                // Signature input types in signature index
+                // space (receiver is 0 for a method).
+                std::vector<std::optional<ResolvedType>>
+                    signatureInputs;
+                if (callableSignature &&
+                    callableSignature->receiverType.has_value()) {
+                    signatureInputs.push_back(
+                        callableSignature->receiverType);
+                }
+                if (closureCall && calleeType) {
+                    // The closure value itself is input 0 in
+                    // MIR input space; its parameters follow.
+                    signatureInputs.push_back(*calleeType);
+                    for (size_t i = 0;
+                         i + 1 < calleeType->params.size(); ++i) {
+                        signatureInputs.push_back(
+                            calleeType->params[i]);
+                    }
+                } else if (callableSignature) {
+                    for (const auto& param :
+                         callableSignature->paramTypes) {
+                        signatureInputs.push_back(param);
+                    }
+                }
+                // Signature index -> MIR input index: a
+                // builtin receiver rides outside args, a user
+                // method receiver is args[0], a plain
+                // function has no receiver input.
+                const auto inputIndex = [&](size_t signatureIndex) {
+                    if (closureCall) {
+                        return signatureIndex;
+                    }
+                    if (callableSignature &&
+                        callableSignature->receiverType.has_value() &&
+                        builtinReceiver.has_value()) {
+                        return signatureIndex;
+                    }
+                    if (callableSignature &&
+                        callableSignature->receiverType.has_value()) {
+                        return signatureIndex;
+                    }
+                    return signatureIndex;
+                };
+                if (callableSignature &&
+                    !callableSignature->storeEffects.empty()) {
+                    for (const auto& [target, effect] :
+                         callableSignature->storeEffects) {
+                        MirCallInst::StoreEffect stamped;
+                        stamped.target = inputIndex(target);
+                        for (const size_t source : effect.sources) {
+                            stamped.sources.push_back(
+                                inputIndex(source));
+                        }
+                        stamped.staticClaims.assign(
+                            effect.staticClaims.begin(),
+                            effect.staticClaims.end());
+                        callStoreEffects.push_back(
+                            std::move(stamped));
+                    }
+                } else if (!callableSignature ||
+                           !callableSignature
+                                ->storeEffectsProven) {
+                    // Unproven callee: every provenance input
+                    // may be stored into every `ref mut`
+                    // fn-container input.
+                    for (size_t target = 0;
+                         target < signatureInputs.size();
+                         ++target) {
+                        const auto& targetType =
+                            signatureInputs[target];
+                        // The target place must be able to
+                        // hold a closure: an fn-containing
+                        // type (nominal fields expanded) or a
+                        // generic that may instantiate as one.
+                        // A plain carrier container
+                        // (`ref mut Vec[Span[T]]`) cannot store
+                        // a closure, so binding its sources
+                        // would over-guard ordinary calls.
+                        if (!targetType.has_value() ||
+                            targetType->viewKind != "ref mut" ||
+                            !(sema.typeContainsFnNominal(
+                                  *targetType) ||
+                              (typeMayCarryBorrow(*targetType) &&
+                               !typeCarriesBorrow(
+                                   *targetType)))) {
+                            continue;
+                        }
+                        MirCallInst::StoreEffect effect;
+                        effect.target = inputIndex(target);
+                        for (size_t source = 0;
+                             source < signatureInputs.size();
+                             ++source) {
+                            if (source == target) {
+                                continue;
+                            }
+                            const auto& sourceType =
+                                signatureInputs[source];
+                            if (sourceType.has_value() &&
+                                typeMayCarryProvenance(
+                                    *sourceType)) {
+                                effect.sources.push_back(
+                                    inputIndex(source));
+                            }
+                        }
+                        if (!effect.sources.empty()) {
+                            callStoreEffects.push_back(
+                                std::move(effect));
+                        }
+                    }
+                }
+            }
+        }
         if (type == "Unit") {
             MirCallInst inst{
                 std::nullopt, callee, std::move(args), type, callBuiltinTag, callExternalInfo, builtinReceiver, calleeSymbol, borrowSourceArg, borrowSourceArgs, borrowFromReceiver};
@@ -1456,6 +1635,7 @@ MirValue lowerExpr(
             inst.receiverParamKind = receiverParamKind;
             inst.borrowSourcePaths = borrowSourcePaths;
             inst.borrowReceiverPaths = borrowReceiverPaths;
+            inst.storeEffects = callStoreEffects;
             appendInst(context, blockIndex, std::move(inst));
             appendPostCallDrops();
             return MirValue{"unit", "Unit", true};
@@ -1483,6 +1663,7 @@ MirValue lowerExpr(
         inst.receiverParamKind = receiverParamKind;
         inst.borrowSourcePaths = borrowSourcePaths;
         inst.borrowReceiverPaths = borrowReceiverPaths;
+        inst.storeEffects = callStoreEffects;
         // Borrow provenance stamps the source indices cannot
         // express: a closure result may borrow a capture
         // or a borrow-typed argument (may-set), and a callee
@@ -1548,7 +1729,7 @@ MirValue lowerExpr(
             !callExternalInfo.has_value() &&
             (!callBuiltinTag.has_value() || genericCall) &&
             callResultResolvedType &&
-            typeCarriesBorrow(*callResultResolvedType) &&
+            typeMayCarryProvenance(*callResultResolvedType) &&
             !(exactBorrowSource && borrowSourceProven);
         appendInst(context, blockIndex, std::move(inst));
         appendPostCallDrops();

@@ -829,7 +829,7 @@ void FunctionBuilder::build() {
                     builder.CreateRetVoid();
                 } else if (return_type == "Unit") {
                     builder.CreateRetVoid();
-                } else if (direct_ref_array_is_address(
+                } else if (direct_ref_inline_is_address(
                                module_builder.program, return_type)) {
                     // Return the owner's address itself, never an
                     // element copy (see the signature ABI above).
@@ -1165,7 +1165,7 @@ std::unique_ptr<llvm::Module> build_direct_module(
             function->returnPassKind == AbiPassKind::Indirect ||
                     normalize_direct_type(function->returnType) == "Unit"
                 ? llvm::Type::getVoidTy(context)
-                : direct_ref_array_is_address(program, function->returnType)
+                : direct_ref_inline_is_address(program, function->returnType)
                     ? pointer_type
                     : module_builder.abi_type(function->returnType);
         auto* function_type = llvm::FunctionType::get(return_type, param_types, false);

@@ -63,6 +63,9 @@ bool isKnownBuiltinMethod(std::string_view name) {
         "saturating_rem",
         "saturating_neg",
         "replace",
+        // as_c_str reports interior NUL / unterminated views
+        // through its Result; it cannot defect.
+        "as_c_str",
         // Set/Map/Queue minimal surface + key contracts
         // (2026-12-24): none of these carries a bounds defect;
         // absence is reported through Bool/Maybe results.

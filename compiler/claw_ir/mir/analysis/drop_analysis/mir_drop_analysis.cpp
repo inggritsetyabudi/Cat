@@ -17,7 +17,18 @@ enum StateBits : uint8_t {
     kDropped = 1 << 2,
 };
 
-using StateMap = std::unordered_map<std::string, uint8_t>;
+// Dense state, like the move analysis: binding keys are
+// interned to ids once and a state is one byte per key, so
+// copying/joining a state per block per fixpoint pass is
+// linear with a tiny constant instead of quadratic in
+// string-keyed map copies (sequential picks).
+using StateMap = std::vector<uint8_t>;
+using KeyIndex = std::unordered_map<std::string, size_t>;
+
+size_t keyId(const KeyIndex& keyIndex, const std::string& key) {
+    const auto found = keyIndex.find(key);
+    return found == keyIndex.end() ? SIZE_MAX : found->second;
+}
 
 struct BindingInfo {
     std::string displayName;
@@ -65,20 +76,21 @@ struct EventSink {
     }
 };
 
-uint8_t stateOf(const StateMap& state, const std::string& key) {
-    const auto found = state.find(key);
-    return found == state.end() ? uint8_t{0} : found->second;
+uint8_t stateOf(const StateMap& state, size_t id) {
+    return id == SIZE_MAX || id >= state.size() ? uint8_t{0}
+                                                : state[id];
 }
 
 void checkUse(
     const EventSink& sink,
     const StateMap& state,
+    const KeyIndex& keyIndex,
     const std::string& key,
     IrSpan span) {
     if (key.empty()) {
         return;
     }
-    const uint8_t bits = stateOf(state, key);
+    const uint8_t bits = stateOf(state, keyId(keyIndex, key));
     if (bits == kDropped) {
         sink.report(MirFindingSeverity::Definite, "use-after-drop", span, key,
                     sink.display(key) + " is used after its value was dropped");
@@ -101,12 +113,14 @@ void checkUse(
 void applyDrop(
     const EventSink& sink,
     StateMap& state,
+    const KeyIndex& keyIndex,
     const std::string& key,
     IrSpan span) {
     if (key.empty()) {
         return;
     }
-    const uint8_t bits = stateOf(state, key);
+    const size_t id = keyId(keyIndex, key);
+    const uint8_t bits = stateOf(state, id);
     if (bits == kDropped) {
         sink.report(MirFindingSeverity::Definite, "double-drop", span, key,
                     sink.display(key) + " is dropped more than once");
@@ -124,25 +138,27 @@ void applyDrop(
                     sink.display(key) +
                         " may be dropped before it is initialized on some path");
     }
-    state[key] = kDropped;
+    if (id != SIZE_MAX) state[id] = kDropped;
 }
 
 void checkValueUse(
     const EventSink& sink,
     StateMap& state,
+    const KeyIndex& keyIndex,
     const MirValue& value,
     IrSpan span) {
-    checkUse(sink, state, value.bindingKey, span);
+    checkUse(sink, state, keyIndex, value.bindingKey, span);
     // Borrowed temporary owners are dropped once this instruction
     // has consumed the borrow.
     for (const MirTemporaryDrop& owner : value.borrowedOwners) {
-        applyDrop(sink, state, owner.bindingKey, span);
+        applyDrop(sink, state, keyIndex, owner.bindingKey, span);
     }
 }
 
-void define(StateMap& state, const std::string& key, uint8_t bits) {
-    if (!key.empty()) {
-        state[key] = bits;
+void define(StateMap& state, const KeyIndex& keyIndex,
+            const std::string& key, uint8_t bits) {
+    if (const size_t id = keyId(keyIndex, key); id != SIZE_MAX) {
+        state[id] = bits;
     }
 }
 
@@ -153,6 +169,7 @@ StateMap transferBlock(
     const EventSink& sink,
     const MirBlock& block,
     StateMap state,
+    const KeyIndex& keyIndex,
     std::unordered_map<size_t, StateMap>& trySnapshots) {
     for (size_t i = 0; i < block.insts.size(); ++i) {
         const MirInst& inst = block.insts[i];
@@ -160,12 +177,12 @@ StateMap transferBlock(
             [](const auto& value) { return value.span; }, inst);
         if (const auto* bind = std::get_if<MirBindingInst>(&inst)) {
             if (bind->init.has_value()) {
-                checkValueUse(sink, state, *bind->init, span);
+                checkValueUse(sink, state, keyIndex, *bind->init, span);
             }
-            define(state, bind->bindingKey,
+            define(state, keyIndex, bind->bindingKey,
                    bind->init.has_value() ? kLive : kUninitialized);
         } else if (const auto* store = std::get_if<MirStoreInst>(&inst)) {
-            checkValueUse(sink, state, store->value, span);
+            checkValueUse(sink, state, keyIndex, store->value, span);
             // A store through a borrow reinitializes the pointee:
             // assignment to a mutated closure capture drops the
             // old captured value, then stores the new one through
@@ -173,71 +190,73 @@ StateMap transferBlock(
             // for the next call. The carrier borrow's own validity
             // is the frontend borrow checker's fact, not a drop
             // state of the pointee.
-            define(state, store->targetBindingKey, kLive);
+            define(state, keyIndex, store->targetBindingKey, kLive);
         } else if (const auto* store = std::get_if<MirStoreFieldInst>(&inst)) {
-            checkValueUse(sink, state, store->object, span);
-            checkValueUse(sink, state, store->value, span);
+            checkValueUse(sink, state, keyIndex, store->object, span);
+            checkValueUse(sink, state, keyIndex, store->value, span);
         } else if (const auto* store = std::get_if<MirStoreIndexInst>(&inst)) {
-            checkValueUse(sink, state, store->object, span);
-            checkValueUse(sink, state, store->index, span);
-            checkValueUse(sink, state, store->value, span);
+            checkValueUse(sink, state, keyIndex, store->object, span);
+            checkValueUse(sink, state, keyIndex, store->index, span);
+            checkValueUse(sink, state, keyIndex, store->value, span);
         } else if (const auto* ret = std::get_if<MirReturnInst>(&inst)) {
-            checkValueUse(sink, state, ret->value, span);
+            checkValueUse(sink, state, keyIndex, ret->value, span);
         } else if (const auto* discard = std::get_if<MirDiscardInst>(&inst)) {
-            checkValueUse(sink, state, discard->value, span);
+            checkValueUse(sink, state, keyIndex, discard->value, span);
         } else if (const auto* drop = std::get_if<MirDropInst>(&inst)) {
             if (drop->conditional) {
                 // The hidden drop flag decides: present values
                 // drop, absent ones do not. Afterwards the
                 // binding is absent on every path.
-                if (!drop->bindingKey.empty()) {
-                    state[drop->bindingKey] = kDropped;
+                if (const size_t id =
+                        keyId(keyIndex, drop->bindingKey);
+                    id != SIZE_MAX) {
+                    state[id] = kDropped;
                 }
             } else {
-                applyDrop(sink, state, drop->bindingKey, span);
+                applyDrop(sink, state, keyIndex, drop->bindingKey, span);
             }
         } else if (std::get_if<MirDropFlagInst>(&inst)) {
             // Flag store only; the binding state itself is
             // tracked by the binding/store/drop events.
         } else if (const auto* branch = std::get_if<MirBranchInst>(&inst)) {
-            checkValueUse(sink, state, branch->condition, span);
+            checkValueUse(sink, state, keyIndex, branch->condition, span);
         } else if (const auto* scan = std::get_if<MirScanInst>(&inst)) {
-            checkValueUse(sink, state, scan->iterable, span);
+            checkValueUse(sink, state, keyIndex, scan->iterable, span);
             // Item/index are defined on the body edge (see edgeState).
         } else if (const auto* scan = std::get_if<MirScanInitInst>(&inst)) {
-            checkValueUse(sink, state, scan->iterable, span);
+            checkValueUse(sink, state, keyIndex, scan->iterable, span);
         } else if (const auto* pick = std::get_if<MirPickInst>(&inst)) {
-            checkValueUse(sink, state, pick->value, span);
+            checkValueUse(sink, state, keyIndex, pick->value, span);
             // Case bindings are defined on their case edge.
         } else if (const auto* tryInst = std::get_if<MirTryInst>(&inst)) {
-            checkValueUse(sink, state, tryInst->value, span);
+            checkValueUse(sink, state, keyIndex, tryInst->value, span);
             if (!tryInst->failLabel.empty()) {
                 StateMap failState = state;
-                define(failState, tryInst->failBindingKey, kLive);
+                define(failState, keyIndex, tryInst->failBindingKey, kLive);
                 trySnapshots[i] = std::move(failState);
             }
-            define(state, tryInst->okBindingKey, kLive);
+            define(state, keyIndex, tryInst->okBindingKey, kLive);
         } else if (const auto* choice = std::get_if<MirChoiceMakeInst>(&inst)) {
             for (const MirValue& payload : choice->payloads) {
-                checkValueUse(sink, state, payload, span);
+                checkValueUse(sink, state, keyIndex, payload, span);
             }
         } else if (const auto* call = std::get_if<MirCallInst>(&inst)) {
             if (call->builtinReceiver.has_value()) {
-                checkValueUse(sink, state, *call->builtinReceiver, span);
+                checkValueUse(sink, state, keyIndex, *call->builtinReceiver, span);
             }
             for (const MirValue& arg : call->args) {
-                checkValueUse(sink, state, arg, span);
+                checkValueUse(sink, state, keyIndex, arg, span);
             }
         } else if (const auto* field = std::get_if<MirFieldInst>(&inst)) {
-            checkValueUse(sink, state, field->object, span);
+            checkValueUse(sink, state, keyIndex, field->object, span);
         } else if (const auto* index = std::get_if<MirIndexInst>(&inst)) {
-            checkValueUse(sink, state, index->object, span);
-            checkValueUse(sink, state, index->index, span);
+            checkValueUse(sink, state, keyIndex, index->object, span);
+            checkValueUse(sink, state, keyIndex, index->index, span);
         } else if (const auto* unary = std::get_if<MirUnaryInst>(&inst)) {
-            checkValueUse(sink, state, unary->operand, span);
+            checkValueUse(sink, state, keyIndex, unary->operand, span);
         } else if (const auto* binary = std::get_if<MirBinaryInst>(&inst)) {
-            checkValueUse(sink, state, binary->left, span);
-            checkValueUse(sink, state, binary->right, span);
+            checkValueUse(sink, state, keyIndex, binary->left, span);
+            checkValueUse(sink, state, keyIndex, binary->right, span);
         }
         // Goto/stop/skip carry no operands.
     }
@@ -250,6 +269,7 @@ StateMap edgeState(
     const MirFunction& fn,
     const MirEdge& edge,
     const StateMap& blockEnd,
+    const KeyIndex& keyIndex,
     const std::unordered_map<size_t, StateMap>& trySnapshots) {
     if (edge.kind == MirEdgeKind::TryFail) {
         const auto found = trySnapshots.find(edge.instIndex);
@@ -264,13 +284,13 @@ StateMap edgeState(
         if (const auto* pick = std::get_if<MirPickInst>(&inst);
             pick && edge.caseIndex < pick->cases.size()) {
             for (const std::string& key : pick->cases[edge.caseIndex].bindingKeys) {
-                define(state, key, kLive);
+                define(state, keyIndex, key, kLive);
             }
         }
     } else if (edge.kind == MirEdgeKind::ScanBody) {
         if (const auto* scan = std::get_if<MirScanInst>(&inst)) {
-            define(state, scan->itemBindingKey, kLive);
-            define(state, scan->indexBindingKey, kLive);
+            define(state, keyIndex, scan->itemBindingKey, kLive);
+            define(state, keyIndex, scan->indexBindingKey, kLive);
         }
     }
     return state;
@@ -405,9 +425,15 @@ MirDropAnalysisResult analyzeMirDrops(
     }
     result.trackedBindings = bindings.size();
 
+    KeyIndex index;
+    index.reserve(bindings.size() * 2);
     StateMap entryState;
+    entryState.reserve(bindings.size());
     for (const auto& [key, info] : bindings) {
-        entryState[key] = info.definedInFunction ? kUninitialized : kLive;
+        index.emplace(key, entryState.size());
+        entryState.push_back(info.definedInFunction
+                                 ? kUninitialized
+                                 : kLive);
     }
 
     const size_t count = fn.blocks.size();
@@ -435,14 +461,14 @@ MirDropAnalysisResult analyzeMirDrops(
             sink.block = &fn.blocks[blockIndex];
             std::unordered_map<size_t, StateMap> trySnapshots;
             const StateMap endState = transferBlock(
-                sink, fn.blocks[blockIndex], inState[blockIndex], trySnapshots);
+                sink, fn.blocks[blockIndex], inState[blockIndex], index, trySnapshots);
             for (const size_t edgeIndex : cfg.successors[blockIndex]) {
                 const MirEdge& edge = cfg.edges[edgeIndex];
                 if (!edge.to.has_value() || !cfg.reachable[*edge.to]) {
                     continue;
                 }
                 const StateMap flowing =
-                    edgeState(fn, edge, endState, trySnapshots);
+                    edgeState(fn, edge, endState, index, trySnapshots);
                 StateMap& target = inState[*edge.to];
                 if (!hasInState[*edge.to]) {
                     target = flowing;
@@ -450,10 +476,10 @@ MirDropAnalysisResult analyzeMirDrops(
                     changed = true;
                     continue;
                 }
-                for (const auto& [key, bits] : flowing) {
-                    const uint8_t joined = stateOf(target, key) | bits;
-                    if (joined != stateOf(target, key)) {
-                        target[key] = joined;
+                for (size_t id = 0; id < flowing.size(); ++id) {
+                    const uint8_t joined = target[id] | flowing[id];
+                    if (joined != target[id]) {
+                        target[id] = joined;
                         changed = true;
                     }
                 }
@@ -470,7 +496,7 @@ MirDropAnalysisResult analyzeMirDrops(
         sink.block = &fn.blocks[blockIndex];
         std::unordered_map<size_t, StateMap> trySnapshots;
         (void)transferBlock(
-            sink, fn.blocks[blockIndex], inState[blockIndex], trySnapshots);
+            sink, fn.blocks[blockIndex], inState[blockIndex], index, trySnapshots);
     }
     return result;
 }

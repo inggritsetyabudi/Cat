@@ -39,6 +39,30 @@ struct Destination {
     std::string role;
     bool implicit = true;
     bool relocatableObject = false;
+    // Identity judged at preflight (guardDestination):
+    // `expectedPresent` false means the destination was
+    // absent and must still be absent at publish; true pins
+    // the exact device+inode that may be replaced. A
+    // different file swapped onto the path during the build
+    // -- a sentinel at an explicit output, a marked copy at
+    // an implicit one, a planted file where none was -- is
+    // refused at publish instead of overwritten
+    // (integrasi32).
+    bool expectedPresent = false;
+    unsigned long long expectedDevice = 0;
+    unsigned long long expectedInode = 0;
+};
+
+// Identity of one implicit build-info file as judged by
+// guardStructuredAuxiliary before anything is written,
+// threaded to writeStructuredAuxiliary so its publish
+// validator can require exactly that file (or its judged
+// absence), not merely the marked content shape.
+struct BuildInfoIdentity {
+    std::string name;
+    bool present = false;
+    unsigned long long device = 0;
+    unsigned long long inode = 0;
 };
 
 bool sameFilePath(const std::filesystem::path& a,
@@ -52,7 +76,7 @@ bool looksLikePriorArtifactFd(int fd, std::uint64_t size,
 
 // Preflight guard for one destination, before anything is
 // written. Throws std::runtime_error with the tutor wording.
-void guardDestination(const Destination& destination,
+void guardDestination(Destination& destination,
                       const std::vector<ProtectedPath>& protectedPaths);
 
 // Resolve + guard the executable destination (explicit
@@ -68,7 +92,13 @@ std::vector<std::filesystem::path> auxiliaryDirectories(
 void guardAuxiliaryDirectory(const std::filesystem::path& path);
 bool looksLikePriorBuildInfoContent(const std::string& content,
                                     const std::string& name);
-void guardStructuredAuxiliary(
+// Set-level build-info proof: exact form plus its own
+// marker, or the complete exact-form trio in infoDir (a
+// lone legacy-shaped file proves nothing).
+bool looksLikePriorBuildInfoSet(const std::filesystem::path& infoDir,
+                                const std::string& name,
+                                const std::string& content);
+std::vector<BuildInfoIdentity> guardStructuredAuxiliary(
     const claw::workspace::LoadedProject& project,
     const std::filesystem::path& outputParent, bool release);
 void guardImplicitOutputParent(

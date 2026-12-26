@@ -42,6 +42,12 @@ void emitRuntimeObject(const std::filesystem::path& path,
                        std::string_view expectedTargetTriple,
                        bool optimize);
 
+// Fd form: runtime object bytes go to the caller's held
+// staging descriptor, never to a path.
+void emitRuntimeObjectFd(int outputFd,
+                         std::string_view expectedTargetTriple,
+                         bool optimize);
+
 // Same runtime module as emitRuntimeObject, returned as verified IR
 // text. Test evidence only: relink suites link program IR against
 // this IR runtime instead of silently substituting the legacy C

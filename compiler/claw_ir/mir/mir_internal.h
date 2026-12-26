@@ -243,7 +243,7 @@ bool pickConsumesScrutinee(
 bool pickBranchConsumesScrutinee(
     const SemanticAnalyzer& sema,
     const ResolvedType& pickedType,
-    const PickBranch& branch);
+    const std::vector<PickBranch>& branches, size_t branchIndex);
 
 // Positional payload bindings for a flat variant branch: one entry
 // per payload pattern, "_" for a discarded payload.

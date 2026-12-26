@@ -392,7 +392,9 @@ std::vector<MirOperandEvent> mirInstEvents(
         // ref mut carrier) builds no aggregate here: the value
         // type only spells ref mut because the field place is
         // borrowed, so it records no provenance.
-        if (!store->plainCopyOut && borrowTypedValue(store->value) &&
+        if (!store->plainCopyOut &&
+            (borrowTypedValue(store->value) ||
+             fnCarrierType(store->value.type)) &&
             store->object.placeKind != MirPlaceKind::Ref &&
             store->object.placeKind != MirPlaceKind::RefMut) {
             out.provenance(
@@ -438,6 +440,27 @@ std::vector<MirOperandEvent> mirInstEvents(
         out.value(store->value, Context::Consume, MirPlaceKind::Unknown,
                   {}, {},
                   plainCopyOutKind(store->value, store->plainCopyOut));
+        // Storing a closure/carrier element joins its
+        // provenance into the container place, like a field
+        // store, so extracting it later chains to its
+        // capture sources.
+        if (!store->plainCopyOut &&
+            (borrowTypedValue(store->value) ||
+             fnCarrierType(store->value.type)) &&
+            store->object.placeKind != MirPlaceKind::Ref &&
+            store->object.placeKind != MirPlaceKind::RefMut) {
+            out.provenance(
+                store->value,
+                store->value.placeKind == MirPlaceKind::RefMut ||
+                    store->value.useKind == MirUseKind::BorrowMut ||
+                    mutBorrowSpelling(store->value.type),
+                store->object.bindingKey,
+                store->object.bindingKey.empty() ? store->object.text
+                                                  : std::string{},
+                false, false, false, false,
+                fnCarrierType(store->value.type));
+            out.events.back().path = "*";
+        }
         // Same authorizing-place read as the field store above.
         out.value(store->object, Context::Read, MirPlaceKind::Unknown,
                   {}, {}, MirEventKind::Read);
@@ -591,7 +614,9 @@ std::vector<MirOperandEvent> mirInstEvents(
             const bool plainPayload =
                 i < choice->payloadPlainCopyOut.size() &&
                 choice->payloadPlainCopyOut[i];
-            if (!plainPayload && borrowTypedValue(payload)) {
+            if (!plainPayload &&
+                (borrowTypedValue(payload) ||
+                 fnCarrierType(payload.type))) {
                 anyBorrowPayload = true;
                 out.provenance(
                     payload,
@@ -603,7 +628,8 @@ std::vector<MirOperandEvent> mirInstEvents(
         }
         if (!anyBorrowPayload &&
             (choice->borrowCarrierResult ||
-             carrierChoiceType(choice->type))) {
+             carrierChoiceType(choice->type) ||
+             fnCarrierType(choice->type))) {
             MirValue staticSource;
             staticSource.text = "\"\"";
             out.provenance(
@@ -932,6 +958,96 @@ std::vector<MirOperandEvent> mirInstEvents(
             out.provenance(
                 staticSource, false, std::string{}, *call->result);
         }
+        if (call->result.has_value() && call->builtinTag.has_value() &&
+            (*call->builtinTag == "Vec.literal" ||
+             *call->builtinTag == "Map.literal" ||
+             *call->builtinTag == "Set.literal") &&
+            (carrierChoiceType(call->type) ||
+             fnCarrierType(call->type) ||
+             borrowTypedValue(MirValue{"", call->type}))) {
+            // A container literal carries exactly the
+            // provenance of its elements: an empty literal (or
+            // one holding only owned/plain elements) borrows
+            // no owner and records static provenance, so
+            // storing it into a field/binding is not a
+            // temporary-borrow escape; a closure element that
+            // captured a parameter source chains that source
+            // into the container place.
+            bool recorded = false;
+            for (const MirValue& element : call->args) {
+                if (!borrowTypedValue(element) &&
+                    !fnCarrierType(element.type)) {
+                    continue;
+                }
+                recorded = true;
+                out.provenance(
+                    element,
+                    element.placeKind == MirPlaceKind::RefMut ||
+                        element.useKind == MirUseKind::BorrowMut ||
+                        mutBorrowSpelling(element.type),
+                    std::string{}, *call->result, false, false,
+                    false, false,
+                    fnCarrierType(element.type));
+            }
+            if (!recorded) {
+                MirValue staticSource;
+                staticSource.text = "\"\"";
+                out.provenance(
+                    staticSource, false, std::string{},
+                    *call->result);
+            }
+        }
+        // Implicit fn provenance store effects: provenance
+        // flows from each source input into the target
+        // place, so the target container guards the source
+        // owners while it lives. Input 0 is the builtin
+        // receiver when present, then the arguments.
+        for (const auto& effect : call->storeEffects) {
+            const auto inputValue =
+                [&](size_t index) -> const MirValue* {
+                if (call->builtinReceiver.has_value()) {
+                    if (index == 0) {
+                        return &*call->builtinReceiver;
+                    }
+                    --index;
+                }
+                return index < call->args.size()
+                    ? &call->args[index]
+                    : nullptr;
+            };
+            const MirValue* target = inputValue(effect.target);
+            if (!target) {
+                continue;
+            }
+            for (const size_t sourceIndex : effect.sources) {
+                const MirValue* source = inputValue(sourceIndex);
+                if (!source) {
+                    continue;
+                }
+                out.provenance(
+                    *source,
+                    source->placeKind == MirPlaceKind::RefMut ||
+                        source->useKind == MirUseKind::BorrowMut ||
+                        mutBorrowSpelling(source->type),
+                    target->bindingKey,
+                    target->bindingKey.empty() ? target->text
+                                                : std::string{},
+                    false, false, false, false,
+                    /*fnCarrier=*/true);
+            }
+            for (const std::string& claim : effect.staticClaims) {
+                MirValue claimSource;
+                claimSource.text = claim;
+                claimSource.bindingKey = "static:" + claim;
+                claimSource.placeKind = MirPlaceKind::RefMut;
+                out.provenance(
+                    claimSource, true, target->bindingKey,
+                    target->bindingKey.empty() ? target->text
+                                                : std::string{},
+                    false, false, false, false,
+                    /*fnCarrier=*/true);
+            }
+        }
     } else if (const auto* field = std::get_if<MirFieldInst>(&inst)) {
         const bool refResult = field->type.rfind("ref mut ", 0) == 0 ||
             field->type.rfind("ref ", 0) == 0 ||
@@ -959,7 +1075,22 @@ std::vector<MirOperandEvent> mirInstEvents(
             event.span = out.span;
             event.createsName = field->result;
             event.path = field->field;
-            if (event.key.empty() &&
+            // Extracting a closure from an owned aggregate is
+            // not a borrow of the aggregate slot: the element
+            // carries implicit provenance chained through the
+            // object's creation (a temporary container's
+            // sources, not the moved argument that filled
+            // it), so the event is provenance-only. A
+            // borrow-carrier field keeps the borrow event and
+            // its root override below.
+            const bool fnCarrierResult =
+                !field->address && !refResult &&
+                event.key.empty() &&
+                fnCarrierType(field->type) &&
+                !borrowTypedValue(MirValue{"", field->type});
+            event.provenanceOnly = fnCarrierResult;
+            event.fnCarrier = fnCarrierResult;
+            if (!fnCarrierResult && event.key.empty() &&
                 (!field->object.borrowRootKey.empty() ||
                  !field->object.borrowRootName.empty())) {
                 event.key = field->object.borrowRootKey;
@@ -1001,7 +1132,18 @@ std::vector<MirOperandEvent> mirInstEvents(
             event.span = out.span;
             event.createsName = index->result;
             event.path = "*";
-            if (event.key.empty() &&
+            // Same implicit-provenance extraction as the
+            // field form above: a closure element chains
+            // through the container's creation provenance,
+            // never a borrow of a moved source slot.
+            const bool fnCarrierResult =
+                !index->address && !refResult &&
+                event.key.empty() &&
+                fnCarrierType(index->type) &&
+                !borrowTypedValue(MirValue{"", index->type});
+            event.provenanceOnly = fnCarrierResult;
+            event.fnCarrier = fnCarrierResult;
+            if (!fnCarrierResult && event.key.empty() &&
                 (!index->object.borrowRootKey.empty() ||
                  !index->object.borrowRootName.empty())) {
                 event.key = index->object.borrowRootKey;

@@ -26,6 +26,14 @@ void emitDirectNativeObject(
     bool optimize,
     const std::map<std::string, std::string>& modulePaths = {});
 
+// Fd form: object bytes go to the caller's held staging
+// descriptor, never to a path (see finishNativeModuleFd).
+void emitDirectNativeObjectFd(
+    const claw::frontend::LirProgram& program,
+    int outputFd,
+    bool optimize,
+    const std::map<std::string, std::string>& modulePaths = {});
+
 // Inspection (claw llvm): admission + direct builder + verification.
 // Without optimize, prints the verified program IR a debug build
 // lowers (a library module without fn main is admitted, with no

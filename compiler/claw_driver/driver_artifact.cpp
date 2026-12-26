@@ -5,11 +5,13 @@
 #include <cstring>
 #include <fstream>
 #include <functional>
+#include <optional>
 #include <stdexcept>
 #include <string_view>
 #include <system_error>
 #include <utility>
 #if defined(__unix__) || defined(__APPLE__)
+#include <sys/stat.h>
 #include <unistd.h>
 #endif
 
@@ -42,9 +44,15 @@ bool sameFilePath(const std::filesystem::path& a,
 //     emits carries (exact magic; see addArtifactMarker in
 //     native_object.cpp), carried into the linked executable;
 //   * for pre-marker artifacts, a bounds-checked ELF parse
-//     whose .symtab holds a FILE symbol named `claw` (the
-//     program module) or `claw.runtime.ir` plus a defined
-//     `main` -- what genuine older Claw artifacts contain.
+//     with the structure genuine older Claw artifacts have:
+//     a local FILE symbol named `claw` (the program module)
+//     or `claw.runtime.ir`, and a global FUNC `main` with a
+//     nonzero size inside an allocatable executable
+//     PROGBITS section (its value inside that section), and
+//     for an executable a nonzero entry point and a program
+//     header table inside the file. A minimal forged symtab
+//     naming those symbols without that structure (the
+//     integrasi32 audit shape) proves nothing.
 // A header alone, a truncated file, inconsistent section
 // tables, or a generic ELF from another tool prove nothing
 // and are refused with the sentinel byte-identical. This is
@@ -138,9 +146,12 @@ bool looksLikePriorArtifact(const ElfReader& reader,
     struct Section {
         std::uint32_t name = 0;
         std::uint32_t type = 0;
+        std::uint64_t flags = 0;
+        std::uint64_t addr = 0;
         std::uint64_t offset = 0;
         std::uint64_t size = 0;
         std::uint32_t link = 0;
+        std::uint32_t info = 0;
         std::uint64_t entrySize = 0;
     };
     const auto readSection = [&](std::uint64_t index,
@@ -151,9 +162,12 @@ bool looksLikePriorArtifact(const ElfReader& reader,
         }
         section.name = elf32(raw.data());
         section.type = elf32(raw.data() + 4);
+        section.flags = elf64(raw.data() + 8);
+        section.addr = elf64(raw.data() + 16);
         section.offset = elf64(raw.data() + 24);
         section.size = elf64(raw.data() + 32);
         section.link = elf32(raw.data() + 40);
+        section.info = elf32(raw.data() + 44);
         section.entrySize = elf64(raw.data() + 56);
         return true;
     };
@@ -216,6 +230,9 @@ bool looksLikePriorArtifact(const ElfReader& reader,
                 !elfRangeOk(reader, section.offset, section.size)) {
                 continue;
             }
+            if (section.size % 24 != 0 || section.info > count) {
+                continue;
+            }
             for (std::uint64_t i = 0; i < count; ++i) {
                 std::vector<unsigned char> symbol;
                 if (!readElfBytes(reader, section.offset + i * 24, 24,
@@ -224,20 +241,72 @@ bool looksLikePriorArtifact(const ElfReader& reader,
                 }
                 const std::string symbolName =
                     elfString(stringTable, elf32(symbol.data()));
+                const unsigned symbolBind = symbol[4] >> 4;
                 const unsigned symbolType = symbol[4] & 0xf;
                 const unsigned symbolSection = elf16(symbol.data() + 6);
+                const std::uint64_t symbolValue = elf64(symbol.data() + 8);
+                const std::uint64_t symbolSize = elf64(symbol.data() + 16);
                 if (symbolType == 4 /* STT_FILE */ &&
+                    symbolBind == 0 /* STB_LOCAL */ &&
+                    i < section.info &&
                     (symbolName == "claw" ||
                      symbolName == "claw.runtime.ir")) {
                     legacyFileSymbol = true;
                 }
-                if (symbolName == "main" && symbolSection != 0) {
-                    legacyMainDefined = true;
+                if (symbolName == "main" &&
+                    symbolType == 2 /* STT_FUNC */ &&
+                    (symbolBind == 1 /* STB_GLOBAL */ ||
+                     symbolBind == 2 /* STB_WEAK */) &&
+                    symbolSize != 0 &&
+                    symbolSection != 0 &&
+                    symbolSection < sectionCount) {
+                    const Section& home =
+                        sections[symbolSection];
+                    // `main` must live in allocatable
+                    // executable code, at the value the
+                    // section layout says: a section offset
+                    // in a relocatable object, a virtual
+                    // address in a linked executable.
+                    const bool homeIsCode =
+                        home.type == 1 /* SHT_PROGBITS */ &&
+                        (home.flags & 0x2 /* SHF_ALLOC */) != 0 &&
+                        (home.flags & 0x4 /* SHF_EXECINSTR */) != 0 &&
+                        elfRangeOk(reader, home.offset, home.size);
+                    const std::uint64_t base =
+                        relocatableObject ? 0 : home.addr;
+                    if (homeIsCode && symbolValue >= base &&
+                        symbolValue - base <= home.size &&
+                        symbolSize <=
+                            home.size - (symbolValue - base)) {
+                        legacyMainDefined = true;
+                    }
                 }
             }
         }
     }
-    return markerProof || (legacyFileSymbol && legacyMainDefined);
+    if (markerProof) {
+        return true;
+    }
+    if (!legacyFileSymbol || !legacyMainDefined) {
+        return false;
+    }
+    if (!relocatableObject) {
+        // A linked executable Claw produced has an entry
+        // point and a program header table; a symtab-only
+        // forgery has neither.
+        const std::uint64_t entry = elf64(header.data() + 24);
+        const std::uint64_t programOffset = elf64(header.data() + 32);
+        const unsigned programEntrySize = elf16(header.data() + 54);
+        const unsigned programCount = elf16(header.data() + 56);
+        if (entry == 0 || programOffset == 0 ||
+            programEntrySize != 56 || programCount == 0 ||
+            programCount == 0xffff /* PN_XNUM: not a Claw link */ ||
+            !elfRangeOk(reader, programOffset,
+                        static_cast<std::uint64_t>(programCount) * 56)) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool looksLikePriorArtifactPath(const std::filesystem::path& path,
@@ -321,15 +390,30 @@ void guardProtected(const Destination& destination,
 // step re-validates the old file inside the pinned directory
 // (see publishStagingAt), so a destination swapped after this
 // check is judged again at the moment of replacement.
-void guardDestination(const Destination& destination,
+void guardDestination(Destination& destination,
                       const std::vector<ProtectedPath>& protectedPaths) {
     guardProtected(destination, protectedPaths);
     std::error_code error;
     const auto status =
         std::filesystem::symlink_status(destination.publish, error);
     if (error || status.type() == std::filesystem::file_type::not_found) {
+        destination.expectedPresent = false;
+        destination.expectedDevice = 0;
+        destination.expectedInode = 0;
         return;
     }
+#if defined(__unix__) || defined(__APPLE__)
+    {
+        struct stat st {};
+        if (::lstat(destination.publish.c_str(), &st) == 0) {
+            destination.expectedPresent = true;
+            destination.expectedDevice =
+                static_cast<unsigned long long>(st.st_dev);
+            destination.expectedInode =
+                static_cast<unsigned long long>(st.st_ino);
+        }
+    }
+#endif
     if (status.type() == std::filesystem::file_type::symlink) {
         // Only an implicit destination (or a dangling explicit
         // target that is itself a symlink chain the resolver
@@ -424,14 +508,20 @@ Destination resolveOutputDestination(
                 destination.publish = current;
                 break;
             }
-            if (hop >= 40 ||
-                std::find(visited.begin(), visited.end(), current) !=
-                    visited.end()) {
+            if (std::find(visited.begin(), visited.end(), current) !=
+                visited.end()) {
                 refuseDestination(
                     "output path '" + absoluteOutput.string() +
                     "' is a symlink loop (following it never reaches "
                     "a file); refusing to replace it. Remove the "
                     "loop or choose a different output path.");
+            }
+            if (hop >= 40) {
+                refuseDestination(
+                    "output path '" + absoluteOutput.string() +
+                    "' is a symlink chain longer than 40 hops; "
+                    "refusing to follow it further. Shorten the "
+                    "chain or choose a different output path.");
             }
             visited.push_back(current);
             error.clear();
@@ -484,16 +574,22 @@ Destination resolveOutputDestination(
 //   dependency-info:  # claw-artifact-v1\n then sorted
 //                     "<identifier> <version>\n" lines
 // Pre-marker files are accepted only in their exact legacy
-// form: build.json as above without the generator field
+// form -- build.json as above without the generator field
 // (entry is always "main.cat" -- config rejects any other),
-// compiler-version exactly this compiler's version line, and
-// dependency-info empty or sorted identifier lines whose
-// version token carries a digit or `*`. Anything else is a
-// user file and is refused byte-identical. Like the ELF
-// guard this is an accidental-clobber guard, not a signature:
-// a file deliberately forged into the exact marked format is
-// out of scope, the same documented boundary as a forged
-// legacy symtab.
+// compiler-version one exact x.y.z line, dependency-info
+// empty or sorted identifier lines whose version token
+// carries a digit or `*` -- and only as the complete set a
+// structured build writes together: one lone legacy-shaped
+// file (a user file that happens to read exactly
+// "0.3.0\n", say) proves nothing and is refused, while the
+// genuine pre-marker trio, or a trio an interrupted upgrade
+// left part-marked, rebuilds. A marked file stands on its
+// own marker. Anything else is a user file and is refused
+// byte-identical. Like the ELF guard this is an
+// accidental-clobber guard, not a signature: files
+// deliberately forged into the exact marked format, or a
+// whole forged legacy trio, are out of scope, the same
+// documented boundary as a forged legacy symtab.
 #ifndef CLAW_VERSION
 #define CLAW_VERSION "unknown"
 #endif
@@ -666,13 +762,16 @@ bool looksLikePriorBuildInfoContent(const std::string& content,
         return looksLikePriorBuildJson(content);
     }
     if (name == "compiler-version") {
-        if (content == std::string(CLAW_VERSION) + "\n") {
-            return true; // exact legacy line of this compiler
-        }
         constexpr std::string_view marker = "\nclaw-artifact-v1\n";
-        return content.ends_with(marker) &&
+        if (content.ends_with(marker)) {
+            return isVersionText(std::string_view(content).substr(
+                0, content.size() - marker.size()));
+        }
+        // Legacy: one exact x.y.z line. On its own that is
+        // not proof (see the set rule below); the trio is.
+        return content.ends_with("\n") &&
                isVersionText(std::string_view(content).substr(
-                   0, content.size() - marker.size()));
+                   0, content.size() - 1));
     }
     if (name == "dependency-info") {
         return looksLikePriorDependencyInfo(content);
@@ -680,15 +779,80 @@ bool looksLikePriorBuildInfoContent(const std::string& content,
     return false;
 }
 
-bool looksLikePriorBuildInfo(const std::filesystem::path& path,
-                             const std::string& name) {
+namespace {
+
+bool isMarkedBuildInfoContent(const std::string& content,
+                              const std::string& name) {
+    if (name == "build.json") {
+        return content.ends_with(
+            ",\"generator\":\"claw-artifact-v1\"}\n");
+    }
+    if (name == "compiler-version") {
+        return content.ends_with("\nclaw-artifact-v1\n");
+    }
+    if (name == "dependency-info") {
+        return content.starts_with("# claw-artifact-v1\n");
+    }
+    return false;
+}
+
+std::optional<std::string> readRegularFileContent(
+    const std::filesystem::path& path) {
+    std::error_code error;
+    const auto status = std::filesystem::symlink_status(path, error);
+    if (error ||
+        status.type() != std::filesystem::file_type::regular) {
+        return std::nullopt;
+    }
     std::ifstream in(path, std::ios::binary);
     if (!in) {
+        return std::nullopt;
+    }
+    std::string content((std::istreambuf_iterator<char>(in)),
+                        std::istreambuf_iterator<char>());
+    if (content.size() > (1u << 20)) {
+        return std::nullopt;
+    }
+    return content;
+}
+
+} // namespace
+
+// Set-level proof for one build-info file whose content the
+// caller already read (preflight by path, publish by fd):
+// exact form, and either its own marker or the complete
+// exact-form trio beside it.
+bool looksLikePriorBuildInfoSet(const std::filesystem::path& infoDir,
+                                const std::string& name,
+                                const std::string& content) {
+    if (!looksLikePriorBuildInfoContent(content, name)) {
         return false;
     }
-    const std::string content((std::istreambuf_iterator<char>(in)),
-                              std::istreambuf_iterator<char>());
-    return looksLikePriorBuildInfoContent(content, name);
+    if (isMarkedBuildInfoContent(content, name)) {
+        return true;
+    }
+    for (const char* sibling :
+         {"build.json", "compiler-version", "dependency-info"}) {
+        if (name == sibling) {
+            continue;
+        }
+        const auto siblingContent =
+            readRegularFileContent(infoDir / sibling);
+        if (!siblingContent.has_value() ||
+            !looksLikePriorBuildInfoContent(*siblingContent,
+                                            sibling)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool looksLikePriorBuildInfo(const std::filesystem::path& path,
+                             const std::string& name) {
+    const auto content = readRegularFileContent(path);
+    return content.has_value() &&
+           looksLikePriorBuildInfoSet(path.parent_path(), name,
+                                      *content);
 }
 
 void guardAuxiliaryDirectory(const std::filesystem::path& path) {
@@ -751,11 +915,12 @@ std::vector<std::filesystem::path> auxiliaryDirectories(
     return dirs;
 }
 
-void guardStructuredAuxiliary(
+std::vector<BuildInfoIdentity> guardStructuredAuxiliary(
     const claw::workspace::LoadedProject& project,
     const std::filesystem::path& outputParent, bool release) {
+    std::vector<BuildInfoIdentity> identities;
     if (!project.structuredPackage) {
-        return;
+        return identities;
     }
     for (const auto& dir :
          auxiliaryDirectories(project, outputParent, release)) {
@@ -765,7 +930,21 @@ void guardStructuredAuxiliary(
     for (const char* name :
          {"build.json", "compiler-version", "dependency-info"}) {
         guardAuxiliaryFile(infoDir / name);
+        BuildInfoIdentity identity;
+        identity.name = name;
+#if defined(__unix__) || defined(__APPLE__)
+        struct stat st {};
+        if (::lstat((infoDir / name).c_str(), &st) == 0) {
+            identity.present = true;
+            identity.device =
+                static_cast<unsigned long long>(st.st_dev);
+            identity.inode =
+                static_cast<unsigned long long>(st.st_ino);
+        }
+#endif
+        identities.push_back(identity);
     }
+    return identities;
 }
 
 // The default output's parent components below the package

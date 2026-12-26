@@ -13,10 +13,12 @@ namespace {
 
 // The one external boundary proven today (PRD section 22.6): a
 // `foreign c` signature declared in code and called inside
-// `raw { }`, whose parameters and return are FFI-stable scalars.
-// Untyped dependency calls (opaque results; no signature exists
-// for them anywhere) and aggregates have no proven C ABI here and
-// stay rejected by name; `raw CStr` likewise.
+// `raw { }`, whose parameters and return are FFI-stable scalars,
+// plus a borrowed `raw CStr` parameter (Setya, 2026-12-26) whose
+// only producer is `text.as_c_str()`. Untyped dependency calls
+// (opaque results; no signature exists for them anywhere) and
+// aggregates have no proven C ABI here and stay rejected by
+// name; a `raw CStr` return likewise.
 bool is_safe_external_scalar(std::string_view normalized_type) {
     // Only widths whose C ABI needs no extension attributes and whose
     // Cat representation matches C exactly. Bool (i1 vs _Bool i8),
@@ -64,9 +66,9 @@ void validate_external_call(FunctionContext& context, const LirCallInst& call) {
     }
     // `foreign c` (PRD section 22.6): sema confines the call to
     // `raw { }` behind a safe wrapper; admission re-checks the
-    // fence. The claw.toml linking keys are not pinned yet, so
-    // the symbol resolves against the default libc on the
-    // existing link line; no link syntax is invented here.
+    // fence. The symbol resolves against the default libc plus
+    // any `[link] libraries` from claw.toml on the LLD link
+    // line; signatures themselves live only in code.
     const bool in_raw_region =
         context.block_index < context.function.blocks.size() &&
         context.function.blocks[context.block_index].rawRegion.has_value();
@@ -100,13 +102,14 @@ void validate_external_call(FunctionContext& context, const LirCallInst& call) {
     const std::string return_type = normalize_direct_type(call.type);
     if (return_type == "CStr") {
         reject_admission(context.where() + ": `foreign c` call '" + call.callee +
-            "' return type 'raw CStr' is not supported by the native "
-            "backend yet (only scalar parameters and a scalar or Unit "
-            "return cross the proven boundary; a returned C string "
-            "has no decided ownership, nullability or lifetime, so "
+            "' return type 'raw CStr' is rejected by name (only "
+            "scalar parameters, a borrowed `raw CStr` parameter "
+            "from `as_c_str()`, and a scalar or Unit return cross "
+            "the proven boundary; a returned C string has no "
+            "decided ownership, nullability or freeing rule, so "
             "it cannot be stored or read safely). Hint: return a "
             "scalar (for example a length or status) from the C "
-            "function today.");
+            "function.");
     }
     if (return_type != "Unit" && !is_safe_external_scalar(return_type)) {
         reject_admission(context.where() + ": external call '" + call.callee +
@@ -122,14 +125,17 @@ void validate_external_call(FunctionContext& context, const LirCallInst& call) {
     for (std::size_t i = 0; i < call.args.size(); ++i) {
         const std::string arg_type = normalize_direct_type(call.args[i].type);
         if (arg_type == "CStr") {
-            reject_admission(context.where() + ": `foreign c` call '" + call.callee +
-                "' argument type 'raw CStr' is not supported by the native "
-                "backend yet (only scalar parameters and a scalar or Unit "
-                "return cross the proven boundary; producing a "
-                "NUL-terminated C string from Cat text, including "
-                "interior-NUL handling and who owns the buffer, is "
-                "staged). Hint: pass scalars (for example a length) "
-                "across the boundary today.");
+            // The borrowed C string parameter: sema proves the
+            // value is the Ok payload of `as_c_str()` confined
+            // to this argument; admission re-checks the type
+            // and the raw region (above) as the second fence.
+            validate_value(context, call.args[i], arg_type,
+                           "external call argument");
+            if (i > 0) {
+                signature += ", ";
+            }
+            signature += arg_type;
+            continue;
         }
         if (!is_safe_external_scalar(arg_type)) {
             reject_admission(context.where() + ": external call '" + call.callee +

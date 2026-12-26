@@ -66,6 +66,15 @@ struct BorrowShapeInfo {
     std::string nominalIdentity;
 };
 
+// Choice payload patterns by spelling and nominal
+// identity, so a return that may hold a closure inside
+// a choice payload is recognized as claim-carrying.
+struct BorrowChoiceInfo {
+    std::vector<std::string> typeParams;
+    std::vector<std::vector<ResolvedType>> variants;
+    std::string nominalIdentity;
+};
+
 // One contract's method patterns, for recording a bound
 // dispatch term: the contract identity and arguments decide
 // which implementation the importer resolves, never the
@@ -95,9 +104,14 @@ struct BorrowWalkContext {
     // calling `take()` on it exclusively claims the root,
     // unlike a shared scalar/text static.
     std::unordered_set<std::string> staticPools;
+    // Declared type pattern of each static, so a
+    // `pool.take()` binding patterns as the Pool it
+    // claims and element reads stay proven plain.
+    std::unordered_map<std::string, ResolvedType> staticPatterns;
     BorrowSiblingRegistry methods;
     BorrowSiblingRegistry functions;
     std::unordered_map<std::string, BorrowShapeInfo> shapes;
+    std::unordered_map<std::string, BorrowChoiceInfo> choices;
     std::unordered_map<std::string, std::string> typeIdentities;
     std::unordered_map<std::string, BorrowContract> contracts;
     std::unordered_map<std::string, FunctionSignature>
@@ -107,6 +121,20 @@ struct BorrowWalkContext {
         std::string,
         std::unordered_map<std::string, FunctionSignature>>
         moduleFunctions;
+    // Nested claim summaries and claim effects of every
+    // sibling declaration, derived once by a
+    // deterministic least fixpoint over the defining
+    // bodies (workspace_borrow_provenance.cpp) and
+    // copied into each exported signature, so an
+    // imported maker stamps its claim root exactly as
+    // a local maker does. Mutable: the walk context is
+    // otherwise read-only while summaries derive.
+    mutable bool claimSummariesComputed = false;
+    mutable bool claimSummariesComputing = false;
+    mutable std::unordered_map<const FnDecl*, FnClaimSummary>
+        claimSummariesByDecl;
+    mutable std::unordered_map<const FnDecl*, ClaimEffectSummary>
+        claimEffectsByDecl;
 };
 
 // Fills an exported signature's borrow-return source: proven
@@ -120,6 +148,14 @@ void deriveExportedViewReturnSource(
     FunctionSignature& signature, const FnDecl* fn,
     const std::string& selfType,
     const BorrowWalkContext& context);
+
+// True when a type pattern may hold a closure anywhere
+// inside it (a shape field, a choice payload, a type
+// parameter), following the walk context's shapes and
+// choices. An exported return of such a type carries
+// its nested claim summary in the signature.
+bool patternMayHoldFn(const ResolvedType& pattern,
+                      const BorrowWalkContext& context);
 
 } // namespace workspace_detail
 

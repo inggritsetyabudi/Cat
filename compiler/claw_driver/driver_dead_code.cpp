@@ -106,6 +106,80 @@ std::string memberCallName(const Expr* expr) {
     return callee ? callee->member : std::string{};
 }
 
+std::string plainCallName(const Expr* expr) {
+    const auto* call = dynamic_cast<const CallExpr*>(expr);
+    const auto* callee =
+        call ? dynamic_cast<const IdentExpr*>(call->callee.get())
+             : nullptr;
+    return callee ? callee->name : std::string{};
+}
+
+// A declared return type that hands back a mutable-borrow
+// carrier: `Maybe[ref mut T]` / `Result[ref mut T, E]` (the
+// get_mut/try_get_mut shapes, including a user wrapper --
+// generic or not -- returning one), or a plain `ref mut T`.
+// Writing through the payload/handle is the use of such a
+// binding; dead-code analysis is AST-only, so the declared
+// return type is the proof it has. Names are collected
+// across every loaded unit (a `share` wrapper in another
+// module counts, under its import alias too); a same-named
+// unrelated callable only over-approximates use.
+bool returnsRefMutCarrierChoice(const TypeNode* type) {
+    return type && (type->name == "Maybe" || type->name == "Result") &&
+           !type->params.empty() &&
+           type->params.front()->viewKind == "ref mut";
+}
+
+bool returnsRefMut(const TypeNode* type) {
+    return type && type->viewKind == "ref mut";
+}
+
+struct CarrierReturnNames {
+    std::set<std::string> carrierChoice;
+    std::set<std::string> refMut;
+};
+
+void noteCarrierReturn(CarrierReturnNames& names, const FnDecl& fn) {
+    if (returnsRefMutCarrierChoice(fn.returnType.get())) {
+        names.carrierChoice.insert(fn.name);
+    }
+    if (returnsRefMut(fn.returnType.get())) {
+        names.refMut.insert(fn.name);
+    }
+}
+
+void collectCarrierReturnNames(const ModuleDecl& module,
+                               CarrierReturnNames& names) {
+    for (const auto& decl : module.declarations) {
+        if (const auto* fn = dynamic_cast<const FnDecl*>(decl.get())) {
+            noteCarrierReturn(names, *fn);
+        } else if (const auto* impl =
+                       dynamic_cast<const ImplementsDecl*>(decl.get())) {
+            for (const auto& method : impl->methods) {
+                if (method) noteCarrierReturn(names, *method);
+            }
+        } else if (const auto* contract =
+                       dynamic_cast<const ContractDecl*>(decl.get())) {
+            for (const auto& method : contract->methods) {
+                if (method) noteCarrierReturn(names, *method);
+            }
+        }
+    }
+    // Import aliases of carrier-returning names keep the
+    // property under the local spelling.
+    for (const ImportDecl& import : module.imports) {
+        for (const ImportItem& item : import.items) {
+            if (item.alias.empty()) continue;
+            if (names.carrierChoice.count(item.name)) {
+                names.carrierChoice.insert(item.alias);
+            }
+            if (names.refMut.count(item.name)) {
+                names.refMut.insert(item.alias);
+            }
+        }
+    }
+}
+
 bool exprIsBorrow(const Expr* expr) {
     if (dynamic_cast<const BorrowExpr*>(expr)) return true;
     if (const auto* ifExpr = dynamic_cast<const IfExpr*>(expr)) {
@@ -123,7 +197,9 @@ bool exprIsBorrow(const Expr* expr) {
 
 class UnitAnalyzer {
 public:
-    explicit UnitAnalyzer(std::string path) : path_(std::move(path)) {}
+    UnitAnalyzer(std::string path, CarrierReturnNames carrierNames)
+        : path_(std::move(path)),
+          carrierNames_(std::move(carrierNames)) {}
 
     std::vector<Diagnostic> run(const ModuleDecl& module) {
         // One reachability graph for private top-level functions
@@ -389,6 +465,10 @@ private:
         if (!expr) return false;
         if (exprIsBorrow(expr)) return true;
         if (memberCallName(expr) == "get_mut") return true;
+        if (carrierNames_.refMut.count(plainCallName(expr)) ||
+            carrierNames_.refMut.count(memberCallName(expr))) {
+            return true;
+        }
         if (const auto* ident = dynamic_cast<const IdentExpr*>(expr)) {
             const BindingInfo* source = resolve(ident->name);
             return source && source->isBorrow;
@@ -407,13 +487,21 @@ private:
     }
 
     // True when `expr` is (or names) a mutable-borrow carrier
-    // result: `try_get_mut` (Result[ref mut T, ArenaError]) or
-    // `Map.get_mut` (Maybe[ref mut V], 2026-12-26), whose
-    // payload binding is written through, not read.
+    // result: `try_get_mut` (Result[ref mut T, ArenaError]),
+    // `Map.get_mut` (Maybe[ref mut V], 2026-12-26), or any
+    // declared wrapper returning that shape (generic
+    // included), whose payload binding is written through,
+    // not read. The wrapper form used to earn a false
+    // CAT0301 on a write-only payload binding, which release
+    // then rejected (integrasi32 audit P2-2).
     bool isTryGetMutResult(const Expr* expr) {
         if (!expr) return false;
         const std::string member = memberCallName(expr);
         if (member == "try_get_mut" || member == "get_mut") return true;
+        if (carrierNames_.carrierChoice.count(plainCallName(expr)) ||
+            carrierNames_.carrierChoice.count(member)) {
+            return true;
+        }
         if (const auto* ident = dynamic_cast<const IdentExpr*>(expr)) {
             const BindingInfo* source = resolve(ident->name);
             return source && source->isTryGetMutResult;
@@ -749,6 +837,7 @@ private:
     std::vector<std::unique_ptr<BindingInfo>> bindings_;
     std::vector<std::vector<BindingInfo*>> scopes_;
     std::set<std::string> variantNames_;
+    CarrierReturnNames carrierNames_;
     std::set<std::string>* currentUses_ = nullptr;
     std::set<std::string>* currentMemberUses_ = nullptr;
     int suppress_ = 0;
@@ -760,10 +849,14 @@ namespace driver_detail {
 
 std::vector<Diagnostic> collectDeadCodeWarnings(
     const claw::workspace::LoadedProject& project) {
+    CarrierReturnNames carrierNames;
+    for (const auto& unit : project.units) {
+        if (unit.ast) collectCarrierReturnNames(*unit.ast, carrierNames);
+    }
     std::vector<Diagnostic> warnings;
     for (const auto& unit : project.units) {
         if (!unit.ast) continue;
-        UnitAnalyzer analyzer(unit.path.string());
+        UnitAnalyzer analyzer(unit.path.string(), carrierNames);
         auto unitWarnings = analyzer.run(*unit.ast);
         auto declWarnings = collectDeadDeclWarnings(unit);
         unitWarnings.insert(unitWarnings.end(),

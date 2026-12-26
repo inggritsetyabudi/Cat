@@ -23,7 +23,16 @@
 //     truncate whatever appeared at the name after preflight;
 //   * recursive removal stats every entry with
 //     AT_SYMLINK_NOFOLLOW and unlinks symlinks themselves,
-//     never their targets.
+//     never their targets;
+//   * identity (device + inode) captured at preflight/read
+//     time is re-verified at publish/removal time, so a
+//     different regular file swapped onto a validated name
+//     -- a user sentinel moved there, a copy of a prior
+//     artifact, a planted file at a destination that was
+//     absent -- is refused instead of overwritten or
+//     deleted (integrasi32: the content-only validators
+//     accepted any regular file for explicit output/fmt,
+//     and any marked copy for implicit paths).
 //
 // What this does not claim: someone with write access inside
 // the pinned tree can still replace an artifact directory with
@@ -167,6 +176,59 @@ inline bool statAtNoFollow(int parentFd, const char* name, struct stat& out,
     return true;
 }
 
+// Identity of one filesystem entry: the device + inode a
+// name resolved to when it was judged. `present == false`
+// records a judged-absent destination, so a file planted
+// there afterwards is a different destination than the one
+// that was approved, never a silent replacement target.
+struct FileIdentity {
+    bool present = false;
+    dev_t device = 0;
+    ino_t inode = 0;
+    bool operator==(const FileIdentity& other) const {
+        return present == other.present &&
+               (!present ||
+                (device == other.device && inode == other.inode));
+    }
+    bool operator!=(const FileIdentity& other) const {
+        return !(*this == other);
+    }
+};
+
+inline FileIdentity identityOfStat(const struct stat& st) {
+    return FileIdentity{true, st.st_dev, st.st_ino};
+}
+
+inline bool identityOfFd(int fd, FileIdentity& out, int& err) {
+    struct stat st {};
+    if (::fstat(fd, &st) != 0) {
+        err = errno;
+        return false;
+    }
+    out = identityOfStat(st);
+    err = 0;
+    return true;
+}
+
+// Identity of `name` inside a pinned parent, without
+// following a symlink at the entry. Absence is a successful
+// identity (present == false), not an error.
+inline bool identityAt(int parentFd, const char* name,
+                       FileIdentity& out, int& err) {
+    struct stat st {};
+    if (!statAtNoFollow(parentFd, name, st, err)) {
+        if (err == ENOENT) {
+            out = FileIdentity{};
+            err = 0;
+            return true;
+        }
+        return false;
+    }
+    out = identityOfStat(st);
+    err = 0;
+    return true;
+}
+
 inline bool unlinkAt(int parentFd, const char* name, bool directory,
                      int& err) {
     if (::unlinkat(parentFd, name, directory ? AT_REMOVEDIR : 0) != 0) {
@@ -184,6 +246,23 @@ inline bool mkdirAt(int parentFd, const char* name, int& err) {
     }
     err = 0;
     return true;
+}
+
+// Open one folder component inside a pinned parent, creating
+// it when absent, never following a symlink there: a
+// component swapped for a symlink (or a regular file) after
+// preflight fails in openDirAt instead of redirecting
+// creation/writes outside the pinned tree. A real folder
+// swapped in is adopted as the folder it is; its contents
+// are still judged entry by entry by the caller.
+inline Fd ensureDirAt(int parentFd, const char* name, int& err) {
+    if (mkdirAt(parentFd, name, err)) {
+        return openDirAt(parentFd, name, err);
+    }
+    if (err != EEXIST) {
+        return Fd{};
+    }
+    return openDirAt(parentFd, name, err);
 }
 
 // Create a new regular file relative to a pinned parent. Fails
@@ -236,9 +315,23 @@ inline bool writeAll(int fd, std::string_view data, int& err) {
 // removal starts: clean preflighted an artifact folder, so a
 // regular file swapped in afterwards is refused (ENOTDIR)
 // instead of being deleted as if it were the artifact.
+// Identity: when `expected` is given (clean's preflight
+// identity for the top entry), a different entry swapped
+// onto the name is refused (ESTALE) instead of removed --
+// including a regular sentinel swapped onto a preflighted
+// symlink name, which the link-only unlink used to delete.
+// Children are captured with their identities when the
+// parent is listed and re-verified in the recursion, so an
+// entry swapped after listing is refused the same way. The
+// remaining window is the adjacent stat/unlink pair itself:
+// no syscall unlinks by inode, so a swap landing exactly
+// between the final identity check and unlinkat is the
+// documented residual, narrowed from the whole
+// preflight-to-removal span to those two calls.
 inline bool removeTreeAt(int parentFd, const char* name, size_t& removed,
                          int& err, bool requireDirectory = false,
-                         int depth = 0) {
+                         int depth = 0,
+                         const FileIdentity* expected = nullptr) {
     removed = 0;
     if (depth > 512) {
         err = EINVAL;
@@ -250,6 +343,11 @@ inline bool removeTreeAt(int parentFd, const char* name, size_t& removed,
             err = 0;
             return true;
         }
+        return false;
+    }
+    if (expected != nullptr &&
+        identityOfStat(st) != *expected) {
+        err = ESTALE;
         return false;
     }
     if (!S_ISDIR(st.st_mode)) {
@@ -279,7 +377,20 @@ inline bool removeTreeAt(int parentFd, const char* name, size_t& removed,
         }
         return false;
     }
-    std::vector<std::string> children;
+    // The opened folder must be the entry that was stat'ed:
+    // a folder swapped in between stat and open is not the
+    // tree that was judged.
+    {
+        FileIdentity opened;
+        if (!identityOfFd(dir.get(), opened, err)) {
+            return false;
+        }
+        if (opened != identityOfStat(st)) {
+            err = ESTALE;
+            return false;
+        }
+    }
+    std::vector<std::pair<std::string, FileIdentity>> children;
     {
         Fd dup = dupFd(dir.get(), err);
         if (!dup) {
@@ -294,7 +405,7 @@ inline bool removeTreeAt(int parentFd, const char* name, size_t& removed,
         while (const dirent* entry = ::readdir(stream)) {
             const std::string child = entry->d_name;
             if (child != "." && child != "..") {
-                children.push_back(child);
+                children.emplace_back(child, FileIdentity{});
             }
         }
         const int readErr = errno;
@@ -304,14 +415,39 @@ inline bool removeTreeAt(int parentFd, const char* name, size_t& removed,
             return false;
         }
     }
-    for (const std::string& child : children) {
+    for (auto& [child, identity] : children) {
+        if (!identityAt(dir.get(), child.c_str(), identity, err)) {
+            return false;
+        }
+    }
+    for (const auto& [child, identity] : children) {
+        if (!identity.present) {
+            continue; // vanished after listing: already gone
+        }
         size_t childRemoved = 0;
         if (!removeTreeAt(dir.get(), child.c_str(), childRemoved, err,
-                          false, depth + 1)) {
+                          false, depth + 1, &identity)) {
             removed += childRemoved;
             return false;
         }
         removed += childRemoved;
+    }
+    // Re-verify the folder itself before removing its name:
+    // a different folder swapped onto the name while its
+    // children were being removed is not ours to rmdir.
+    {
+        FileIdentity current;
+        if (!identityAt(parentFd, name, current, err)) {
+            return false;
+        }
+        if (!current.present) {
+            err = 0;
+            return true;
+        }
+        if (current != identityOfStat(st)) {
+            err = ESTALE;
+            return false;
+        }
     }
     if (!unlinkAt(parentFd, name, true, err)) {
         if (err == ENOENT) {
@@ -443,47 +579,92 @@ inline bool renameAt2(int parentFd, const char* from, const char* to,
 // Validate the file currently at `name` inside the pinned
 // parent before it may be replaced: 1 = replaceable,
 // 0 = refused (the caller reports its own tutor), -1 = I/O
-// error with `err` set. The callback must open with
-// O_NOFOLLOW (openFileAtNoFollow) so a symlink is judged as a
-// symlink, never through its target.
-using ValidateReplaceable =
-    std::function<int(int parentFd, const char* name, int& err)>;
+// error with `err` set. On 1 the callback also reports the
+// identity it validated in `validated`, so publish can prove
+// the entry exchanged away is exactly that file and not a
+// different one swapped in during or after validation. The
+// callback must open with O_NOFOLLOW (openFileAtNoFollow) so
+// a symlink is judged as a symlink, never through its
+// target, and must refuse an identity other than the one
+// captured when the destination was approved (preflight for
+// build outputs, read time for fmt, guard time for
+// build-info): content shape alone accepts a swapped-in
+// sentinel for explicit/fmt destinations and a marked copy
+// for implicit ones (integrasi32 probes).
+using ValidateReplaceable = std::function<int(
+    int parentFd, const char* name, FileIdentity& validated, int& err)>;
 
 // Publish a staging file over its destination inside one
 // pinned directory, without ever writing through a symlink
 // swapped in after preflight and without clobbering a
-// destination that stopped being replaceable:
+// destination that stopped being replaceable. `stagingIdentity`
+// is the identity of the staging file the caller created
+// O_EXCL and wrote through its held fd; a staging name
+// swapped for a different file is refused before anything
+// moves, so a sentinel renamed onto the staging name is
+// never published over the destination or deleted by
+// cleanup:
 //
 //   * destination absent: renameat2(RENAME_NOREPLACE), so a
 //     file planted at the name after preflight is not
 //     overwritten -- the publish retries through the
-//     validate-and-exchange path below instead;
-//   * destination present: validate it, then atomically
-//     exchange staging and destination
-//     (renameat2(RENAME_EXCHANGE)) and validate the old file
-//     again at the staging name. If the swapped-in old file
-//     is not replaceable (a symlink to a sentinel, a fake
-//     artifact, a source inode), the exchange is swapped
-//     back and the publish is refused with both names byte-
-//     identical to before. Only a validated old file is
-//     unlinked.
+//     validate-and-exchange path below instead, where the
+//     validator's approved-absent identity refuses it;
+//   * destination present: validate it (identity included),
+//     re-verify both names still hold the staging and the
+//     validated identities, then atomically exchange staging
+//     and destination (renameat2(RENAME_EXCHANGE)) and
+//     validate the old file again at the staging name,
+//     identity included. If the swapped-in old file is not
+//     replaceable (a symlink to a sentinel, a fake artifact,
+//     a source inode, a different regular file than the one
+//     approved), the exchange is swapped back -- but only
+//     after re-verifying both names still hold exactly the
+//     new and old identities, so the swap-back can never
+//     move a sentinel swapped onto either name during
+//     validation; when the identities no longer match,
+//     nothing further is moved or deleted and the publish
+//     fails honestly with every file intact wherever it is.
+//     Only a validated old file, identity re-verified
+//     immediately before, is unlinked.
 //
 // Rename itself never writes through a symlink (it replaces
 // the link), so a sentinel target is safe at every instant;
 // the exchange dance additionally preserves the link itself
 // and any non-replaceable file swapped in mid-publish.
 // On refusal `refused` is true and the staging file is left
-// for the caller to remove. On success the staging name is
-// consumed. Non-Linux POSIX (and kernels/filesystems without
-// renameat2) fall back to validate-then-renameat inside the
-// pinned directory: still fd-pinned and symlink-safe for the
-// target, with a narrow validate/rename window documented
-// here rather than claimed closed.
+// for the caller to remove (identity-checked, so a swapped
+// staging name is left alone). On success the staging name
+// is consumed. Non-Linux POSIX (and kernels/filesystems
+// without renameat2) fall back to validate-then-renameat
+// inside the pinned directory with the same identity
+// re-verification immediately before the rename: still
+// fd-pinned and symlink-safe for the target, with a narrow
+// verify/rename window documented here rather than claimed
+// closed. The same adjacent check/act window is the
+// residual on Linux for the final unlink of the validated
+// old file: no syscall unlinks by inode.
 inline bool publishStagingAt(int parentFd, const char* staging,
                              const char* destination,
+                             const FileIdentity& stagingIdentity,
                              const ValidateReplaceable& validateOld,
                              int& err, bool& refused) {
     refused = false;
+    const auto nameIs = [&](const char* name,
+                            const FileIdentity& identity) -> bool {
+        FileIdentity current;
+        int identityErr = 0;
+        return identityAt(parentFd, name, current, identityErr) &&
+               current == identity;
+    };
+    if (!nameIs(staging, stagingIdentity)) {
+        // The staging name no longer names our staging file:
+        // refuse without touching the destination or whatever
+        // now sits at the staging name.
+        refused = true;
+        err = 0;
+        return false;
+    }
     struct stat st {};
     const bool present = statAtNoFollow(parentFd, destination, st, err);
     if (!present && err != ENOENT) {
@@ -492,6 +673,7 @@ inline bool publishStagingAt(int parentFd, const char* staging,
 #if defined(__linux__)
     constexpr unsigned kRenameNoReplace = 1u; // RENAME_NOREPLACE
     constexpr unsigned kRenameExchange = 2u;  // RENAME_EXCHANGE
+    bool renameAt2Usable = true;
     if (!present) {
         if (renameAt2(parentFd, staging, destination,
                       kRenameNoReplace, err)) {
@@ -501,10 +683,19 @@ inline bool publishStagingAt(int parentFd, const char* staging,
             if (err != ENOSYS && err != EINVAL) {
                 return false;
             }
-            // No renameat2: fall through to the portable path,
-            // re-checking presence there.
-            if (!statAtNoFollow(parentFd, destination, st, err)) {
-                if (err != ENOENT) {
+            renameAt2Usable = false;
+            // Portable publish to a still-absent destination:
+            // identity-verified renameat inside the pinned
+            // directory (the narrow verify/rename window
+            // documented above).
+            FileIdentity current;
+            if (!identityAt(parentFd, destination, current, err)) {
+                return false;
+            }
+            if (!current.present) {
+                if (!nameIs(staging, stagingIdentity)) {
+                    refused = true;
+                    err = 0;
                     return false;
                 }
                 if (::renameat(parentFd, staging, parentFd,
@@ -519,7 +710,9 @@ inline bool publishStagingAt(int parentFd, const char* staging,
         // A destination appeared after preflight: judge it
         // through the same validate-and-exchange path.
     }
-    const int verdict = validateOld(parentFd, destination, err);
+    FileIdentity oldIdentity;
+    const int verdict =
+        validateOld(parentFd, destination, oldIdentity, err);
     if (verdict == 0) {
         refused = true;
         err = 0;
@@ -528,12 +721,22 @@ inline bool publishStagingAt(int parentFd, const char* staging,
     if (verdict < 0) {
         return false;
     }
-    if (!renameAt2(parentFd, staging, destination, kRenameExchange,
+    // A swap during validation must not be exchanged away:
+    // both names must still hold exactly the identities that
+    // were judged.
+    if (!nameIs(staging, stagingIdentity) ||
+        !nameIs(destination, oldIdentity)) {
+        refused = true;
+        err = 0;
+        return false;
+    }
+    if (!renameAt2Usable ||
+        !renameAt2(parentFd, staging, destination, kRenameExchange,
                    err)) {
-        if (err != ENOSYS && err != EINVAL) {
+        if (renameAt2Usable && err != ENOSYS && err != EINVAL) {
             return false;
         }
-        // Portable fallback: validate-then-renameat (above).
+        // Portable fallback: identity-verified renameat (above).
         if (::renameat(parentFd, staging, parentFd, destination) != 0) {
             err = errno;
             return false;
@@ -541,16 +744,29 @@ inline bool publishStagingAt(int parentFd, const char* staging,
         err = 0;
         return true;
     }
-    const int oldVerdict = validateOld(parentFd, staging, err);
-    if (oldVerdict != 1) {
+    FileIdentity revalidated;
+    const int oldVerdict =
+        validateOld(parentFd, staging, revalidated, err);
+    const bool oldIntact = oldVerdict == 1 &&
+                           revalidated == oldIdentity &&
+                           nameIs(staging, oldIdentity) &&
+                           nameIs(destination, stagingIdentity);
+    if (!oldIntact) {
         const int validateErr = err;
-        int swapErr = 0;
-        if (!renameAt2(parentFd, staging, destination,
-                       kRenameExchange, swapErr)) {
-            err = swapErr;
-            return false;
+        // Swap back only the exact pair that was exchanged.
+        // If either name was swapped during re-validation,
+        // moving anything could relocate a sentinel; leave
+        // every file where it is and fail honestly.
+        if (nameIs(staging, oldIdentity) &&
+            nameIs(destination, stagingIdentity)) {
+            int swapErr = 0;
+            if (!renameAt2(parentFd, staging, destination,
+                           kRenameExchange, swapErr)) {
+                err = swapErr;
+                return false;
+            }
         }
-        if (oldVerdict == 0) {
+        if (oldVerdict == 0 || oldVerdict == 1) {
             refused = true;
             err = 0;
         } else {
@@ -558,8 +774,16 @@ inline bool publishStagingAt(int parentFd, const char* staging,
         }
         return false;
     }
-    int ignored = 0;
-    unlinkAt(parentFd, staging, false, ignored);
+    // Unlink only the validated old file: open it O_NOFOLLOW
+    // and let unlinkIfSameInodeAt re-verify its identity
+    // immediately before the unlink.
+    Fd oldFile = openFileAtNoFollow(parentFd, staging, err);
+    if (!oldFile) {
+        return false;
+    }
+    if (!unlinkIfSameInodeAt(parentFd, staging, oldFile.get(), err)) {
+        return false;
+    }
     err = 0;
     return true;
 #else
@@ -571,13 +795,21 @@ inline bool publishStagingAt(int parentFd, const char* staging,
         err = 0;
         return true;
     }
-    const int verdict = validateOld(parentFd, destination, err);
+    FileIdentity oldIdentity;
+    const int verdict =
+        validateOld(parentFd, destination, oldIdentity, err);
     if (verdict == 0) {
         refused = true;
         err = 0;
         return false;
     }
     if (verdict < 0) {
+        return false;
+    }
+    if (!nameIs(staging, stagingIdentity) ||
+        !nameIs(destination, oldIdentity)) {
+        refused = true;
+        err = 0;
         return false;
     }
     if (::renameat(parentFd, staging, parentFd, destination) != 0) {

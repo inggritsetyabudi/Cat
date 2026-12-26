@@ -293,6 +293,23 @@ struct BorrowFlowProof {
                 if (groupIt == altGroups.end()) {
                     return false;
                 }
+                // A statement inside the branch a literal
+                // condition proves dead never runs, so the
+                // borrow may release there even though a use
+                // after the group (the write-through store
+                // the value feeds) keeps it live on every
+                // path that does run: `cell = if false {
+                // pool.reset(); None } else { ... }` stays
+                // legal exactly as definite assignment trusts
+                // the same literal.
+                if (groupIt->second.literal.has_value()) {
+                    const size_t liveBranch =
+                        *groupIt->second.literal ? 0u : 1u;
+                    if (liveBranch < groupIt->second.branches.size() &&
+                        groupIt->second.branches[liveBranch] != child) {
+                        return true;
+                    }
+                }
                 pos = groupIt->second.endSequence;
                 break;
             }
@@ -302,18 +319,23 @@ struct BorrowFlowProof {
                 live = false;
                 break;
             case CarrierContextKind::Optional:
+                // A statement in a short-circuit operand a
+                // literal left side proves never evaluates is
+                // on a dead path: releasing there cannot hide
+                // a live borrow, exactly as in a dead branch.
+                if (info->neverEnters) {
+                    return true;
+                }
                 break;
             case CarrierContextKind::Closure:
                 return false;
             case CarrierContextKind::Repeat: {
                 if (info->neverEnters) {
                     // The statement sits in a body that never
-                    // runs; keep the borrow live past the loop
-                    // unless the remainder already killed it.
-                    live = live || stopLive || skipLive;
-                    stopLive = false;
-                    skipLive = false;
-                    break;
+                    // runs (`loop false { pool.reset() }` in a
+                    // value branch): a dead path, so the
+                    // borrow may release there.
+                    return true;
                 }
                 bool exitLive = stopLive;
                 if (info->fallthroughExits) {

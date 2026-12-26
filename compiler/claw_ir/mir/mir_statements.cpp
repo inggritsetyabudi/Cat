@@ -666,7 +666,8 @@ std::optional<size_t> lowerStmt(
         const std::string joinLabel = needsJoin ? context.blockName("pick_join") : std::string{};
         std::vector<MirPickCase> cases;
         cases.reserve(pick->branches.size());
-        for (const auto& branch : pick->branches) {
+        for (size_t branchIndex = 0; branchIndex < pick->branches.size(); ++branchIndex) {
+            const auto& branch = pick->branches[branchIndex];
             auto [bindings, bindingKeys] = flatPickCaseBindings(branch);
             MirPickCase pickCase{
                 branch.tag, std::move(bindings), context.blockName("pick_" + branch.tag),
@@ -677,7 +678,7 @@ std::optional<size_t> lowerStmt(
                 flatPickCaseBindingBorrowed(sema, pickedType, branch);
             pickCase.consumesScrutinee = !pickedType ||
                 pickBranchConsumesScrutinee(
-                    sema, *pickedType, branch);
+                    sema, *pickedType, pick->branches, branchIndex);
             cases.push_back(std::move(pickCase));
         }
         MirPickInst pickInst{value, cases};

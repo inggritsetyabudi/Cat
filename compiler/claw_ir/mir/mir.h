@@ -478,6 +478,27 @@ struct MirCallInst {
     std::vector<MirPlaceKind> argParamKinds;
     // Same stamp for the builtin receiver position.
     MirPlaceKind receiverParamKind = MirPlaceKind::Unknown;
+    // Implicit fn provenance store effects (Setya,
+    // 2026-12-26), stamped at lowering from the callee
+    // signature: input `target`'s place may receive a
+    // closure/carrier value borrowing from the `sources`
+    // inputs (and claiming the named static Pool roots).
+    // Input indices count the builtin receiver as 0 when
+    // present, then the arguments; a user method's receiver
+    // is args[0]. A proven callee stamps its exact may-set;
+    // an unproven callee (contract dispatch, closure call)
+    // stamps the conservative candidate set, and a builtin
+    // storing method stamps its stored argument into the
+    // receiver. The MIR gate records provenance from the
+    // sources into the target place, so mutating a source
+    // owner while the target container lives conflicts at
+    // build exactly as in the frontend.
+    struct StoreEffect {
+        size_t target = 0;
+        std::vector<size_t> sources;
+        std::vector<std::string> staticClaims;
+    };
+    std::vector<StoreEffect> storeEffects;
 };
 
 struct MirFieldInst {

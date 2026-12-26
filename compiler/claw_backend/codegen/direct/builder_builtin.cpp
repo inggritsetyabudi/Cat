@@ -85,11 +85,14 @@ void FunctionBuilder::emit_default_into(
                        materialize_string_slice(LirValue{"\"\"", "Str"}));
         return;
     case DirectTypeKind::String: {
-        // One freeable byte, exactly like "".to_string().
+        // One freeable byte, exactly like "".to_string(); the
+        // byte is the NUL terminator of the empty text (String
+        // invariant: ptr[len] == 0, allocation capacity + 1).
         llvm::Value* data = builder.CreateCall(
             module_builder.runtime_function(
                 "claw.runtime.string.alloc", pointer_type, {i64_type}),
             {builder.getInt64(1)}, temp_name("default.string.data"));
+        builder.CreateStore(builder.getInt8(0), data);
         store_buffer(data, 0, 1, "default.string");
         return;
     }
@@ -255,6 +258,8 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
                 module_builder.runtime_function(
                     "claw.runtime.string.alloc", pointer_type, {i64_type}),
                 {builder.getInt64(1)}, temp_name("default.string.data"));
+            // The one byte is the empty text's NUL terminator.
+            builder.CreateStore(builder.getInt8(0), data);
             llvm::Value* first = builder.CreateInsertValue(
                 llvm::PoisonValue::get(module_builder.buffer_type), data, {0},
                 temp_name("default.string.first"));
@@ -316,7 +321,11 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
     // freeable byte when empty, like "".to_string()) and copy
     // the bytes. This is the one Str-to-owned copy path
     // (Str.to_string; String.from is staged for a future
-    // non-Str source and never reaches the backend).
+    // non-Str source and never reaches the backend). String
+    // invariant (as_c_str, Setya 2026-12-26): the allocation
+    // is capacity + 1 bytes and ptr[len] == 0, so the buffer
+    // is always a valid C string body; capacity() still
+    // reports the text capacity, unchanged.
     const auto copy_str_to_owned = [&](llvm::Value* source, const char* prefix) {
         llvm::Value* pointer = extract(source, 0, "str.ptr");
         llvm::Value* length = extract(source, 1, "str.len");
@@ -326,15 +335,22 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         llvm::Value* capacity = builder.CreateSelect(
             is_empty, builder.getInt64(1), length,
             temp_name(std::string(prefix) + ".capacity"));
+        llvm::Value* allocation = builder.CreateAdd(
+            capacity, builder.getInt64(1),
+            temp_name(std::string(prefix) + ".allocation"));
         llvm::Value* data = builder.CreateCall(
             module_builder.runtime_function(
                 "claw.runtime.string.alloc", pointer_type, {i64_type}),
-            {capacity}, temp_name(std::string(prefix) + ".data"));
+            {allocation}, temp_name(std::string(prefix) + ".data"));
         builder.CreateCall(
             module_builder.runtime_function(
                 "claw.runtime.string.copy", void_type,
                 {pointer_type, pointer_type, i64_type}),
             {data, pointer, length});
+        llvm::Value* terminator = builder.CreateInBoundsGEP(
+            llvm::Type::getInt8Ty(module_builder.context), data,
+            {length}, temp_name(std::string(prefix) + ".terminator"));
+        builder.CreateStore(builder.getInt8(0), terminator);
         return make_buffer(data, length, capacity, prefix);
     };
 
@@ -1400,6 +1416,146 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         addresses_by_identity.erase(*call.result);
         return;
     }
+    if (tag == "Str.as_c_str" || tag == "String.as_c_str") {
+        if (!call.result.has_value()) {
+            return;
+        }
+        // Borrowed C string (Setya, 2026-12-26): no allocation,
+        // no copy -- the Ok payload is the receiver's own data
+        // pointer. Representation proof: a Str literal global
+        // is len + 1 bytes with a NUL terminator
+        // (intern_string), and every String buffer allocates
+        // capacity + 1 with ptr[len] == 0 (copy_str_to_owned,
+        // clone, default, Show assembly), so for every Str the
+        // byte at ptr[len] is readable: it is the terminator
+        // for a whole view, or the following source byte for a
+        // sub-view. The O(n) scan rejects an interior NUL as
+        // Fail(InteriorNul) -- never a truncation -- and a
+        // following byte that is not NUL as
+        // Fail(NotTerminated), instead of allocating a copy.
+        llvm::Value* pointer = extract(receiver_value, 0, "text.ptr");
+        llvm::Value* length = extract(receiver_value, 1, "text.len");
+        llvm::Value* index_slot = create_entry_alloca(
+            i64_type, 8, temp_name("as_c_str.index.addr"));
+        llvm::Value* interior_slot = create_entry_alloca(
+            builder.getInt1Ty(), 1, temp_name("as_c_str.interior.addr"));
+        builder.CreateStore(builder.getInt64(0), index_slot);
+        builder.CreateStore(builder.getFalse(), interior_slot);
+        llvm::BasicBlock* scan_block = inline_block("as_c_str.scan");
+        llvm::BasicBlock* scan_body = inline_block("as_c_str.scan.body");
+        llvm::BasicBlock* scan_done = inline_block("as_c_str.scan.done");
+        builder.CreateBr(scan_block);
+        builder.SetInsertPoint(scan_block);
+        llvm::Value* index = builder.CreateLoad(
+            i64_type, index_slot, temp_name("as_c_str.index"));
+        llvm::Value* within = builder.CreateICmpSLT(
+            index, length, temp_name("as_c_str.within"));
+        builder.CreateCondBr(within, scan_body, scan_done);
+        builder.SetInsertPoint(scan_body);
+        llvm::Value* byte_pointer = builder.CreateInBoundsGEP(
+            llvm::Type::getInt8Ty(module_builder.context), pointer,
+            {index}, temp_name("as_c_str.byte.ptr"));
+        llvm::Value* byte = builder.CreateLoad(
+            builder.getInt8Ty(), byte_pointer,
+            temp_name("as_c_str.byte"));
+        llvm::Value* is_nul = builder.CreateICmpEQ(
+            byte, builder.getInt8(0), temp_name("as_c_str.is_nul"));
+        llvm::Value* interior = builder.CreateLoad(
+            builder.getInt1Ty(), interior_slot,
+            temp_name("as_c_str.interior"));
+        builder.CreateStore(
+            builder.CreateOr(interior, is_nul,
+                             temp_name("as_c_str.interior.next")),
+            interior_slot);
+        builder.CreateStore(
+            builder.CreateAdd(index, builder.getInt64(1),
+                              temp_name("as_c_str.index.next")),
+            index_slot);
+        builder.CreateBr(scan_block);
+        builder.SetInsertPoint(scan_done);
+        llvm::Value* has_interior = builder.CreateLoad(
+            builder.getInt1Ty(), interior_slot,
+            temp_name("as_c_str.has_interior"));
+        llvm::Value* terminator_pointer = builder.CreateInBoundsGEP(
+            llvm::Type::getInt8Ty(module_builder.context), pointer,
+            {length}, temp_name("as_c_str.terminator.ptr"));
+        llvm::Value* terminator = builder.CreateLoad(
+            builder.getInt8Ty(), terminator_pointer,
+            temp_name("as_c_str.terminator"));
+        llvm::Value* terminated = builder.CreateICmpEQ(
+            terminator, builder.getInt8(0),
+            temp_name("as_c_str.terminated"));
+
+        const DirectTypeInfo result_info = type_info(call.type);
+        llvm::Value* result_slot = create_entry_alloca(
+            abi_type(call.type), result_info.align_bytes,
+            temp_name(sanitize_local_name(*call.result) +
+                      ".as_c_str.addr"));
+        const auto error_value = [&](const char* case_name) {
+            const DirectTypeInfo error_info = type_info("CStrError");
+            unsigned case_index = 0;
+            for (std::size_t i = 0; i < error_info.cases.size(); ++i) {
+                if (error_info.cases[i].name == case_name) {
+                    case_index = static_cast<unsigned>(i);
+                }
+            }
+            return builder.CreateInsertValue(
+                llvm::PoisonValue::get(abi_type("CStrError")),
+                builder.getInt32(case_index), {0},
+                temp_name("as_c_str.error"));
+        };
+        llvm::BasicBlock* interior_block =
+            inline_block("as_c_str.interior_nul");
+        llvm::BasicBlock* unterminated_block =
+            inline_block("as_c_str.not_terminated");
+        llvm::BasicBlock* ok_block = inline_block("as_c_str.ok");
+        llvm::BasicBlock* join_block = inline_block("as_c_str.join");
+        builder.CreateCondBr(has_interior, interior_block,
+                             unterminated_block);
+        builder.SetInsertPoint(interior_block);
+        {
+            const std::string payload_name =
+                temp_name("as_c_str.fail.payload");
+            values_by_identity[payload_name] =
+                error_value("InteriorNul");
+            construct_choice(
+                result_slot, call.type, "Fail",
+                {LirValue{payload_name, "CStrError", false}});
+            values_by_identity.erase(payload_name);
+        }
+        builder.CreateBr(join_block);
+        llvm::BasicBlock* fail_block =
+            inline_block("as_c_str.fail");
+        builder.SetInsertPoint(unterminated_block);
+        builder.CreateCondBr(terminated, ok_block, fail_block);
+        builder.SetInsertPoint(fail_block);
+        {
+            const std::string payload_name =
+                temp_name("as_c_str.fail.payload");
+            values_by_identity[payload_name] =
+                error_value("NotTerminated");
+            construct_choice(
+                result_slot, call.type, "Fail",
+                {LirValue{payload_name, "CStrError", false}});
+            values_by_identity.erase(payload_name);
+        }
+        builder.CreateBr(join_block);
+        builder.SetInsertPoint(ok_block);
+        {
+            const std::string payload_name =
+                temp_name("as_c_str.ok.payload");
+            values_by_identity[payload_name] = pointer;
+            construct_choice(
+                result_slot, call.type, "Ok",
+                {LirValue{payload_name, "CStr", false}});
+            values_by_identity.erase(payload_name);
+        }
+        builder.CreateBr(join_block);
+        builder.SetInsertPoint(join_block);
+        addresses_by_identity[*call.result] = result_slot;
+        values_by_identity.erase(*call.result);
+        return;
+    }
     if (tag != "String.clone") {
         throw std::runtime_error(
             "internal compiler error: unsupported builtin reached native code generation: '" + tag + "'.");
@@ -1410,13 +1566,22 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
     llvm::Value* pointer = extract(receiver_value, 0, "string.ptr");
     llvm::Value* length = extract(receiver_value, 1, "string.len");
     llvm::Value* capacity = extract(receiver_value, 2, "string.clone.capacity");
+    // Capacity + 1 allocation with ptr[len] == 0 (String
+    // invariant; see copy_str_to_owned).
+    llvm::Value* allocation = builder.CreateAdd(
+        capacity, builder.getInt64(1),
+        temp_name("string.clone.allocation"));
     llvm::Value* data = builder.CreateCall(
         module_builder.runtime_function("claw.runtime.string.alloc", pointer_type, {i64_type}),
-        {capacity}, temp_name("string.clone.data"));
+        {allocation}, temp_name("string.clone.data"));
     builder.CreateCall(
         module_builder.runtime_function(
             "claw.runtime.string.copy", void_type, {pointer_type, pointer_type, i64_type}),
         {data, pointer, length});
+    llvm::Value* terminator = builder.CreateInBoundsGEP(
+        llvm::Type::getInt8Ty(module_builder.context), data,
+        {length}, temp_name("string.clone.terminator"));
+    builder.CreateStore(builder.getInt8(0), terminator);
     values_by_identity[*call.result] = make_buffer(data, length, capacity, "string.clone");
     addresses_by_identity.erase(*call.result);
 }

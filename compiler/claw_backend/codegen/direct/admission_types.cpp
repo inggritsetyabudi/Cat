@@ -607,6 +607,33 @@ std::optional<DirectTypeInfo> resolve_type(
     const DirectProgram& program, const std::string& normalized,
     std::unordered_set<std::string>& active);
 
+// A borrowed element (`ref T`, `Maybe[ref T]`, a tuple of
+// views) never stores in a collection. A `ref` inside a
+// `fn(A) -> R` signature is not stored storage: the element
+// is the owned fat pointer and the view is passed/returned
+// at call time, exactly the frontend rule
+// (typeContainsBorrowedStorage), so `Vec[fn() -> ref mut
+// Pool[T, N]]` admits like any owned closure element.
+bool contains_borrowed_ref_outside_fn(const std::string& type_text) {
+    const std::string normalized = normalize_direct_type(type_text);
+    if (starts_with(normalized, "fn(")) {
+        return false;
+    }
+    const auto parsed = parse_type(normalized);
+    if (!parsed.has_value()) {
+        return normalized.find("ref ") != std::string::npos;
+    }
+    if (parsed->is_ref) {
+        return true;
+    }
+    for (const std::string& arg : parsed->args) {
+        if (contains_borrowed_ref_outside_fn(arg)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Collection element boundary (PRD section 22 point 5), shared by
 // Array[T, N], Vec[T], Span[T], Set[T], Queue[T] and Map[K, V]
 // keys/values: the element type is unrestricted, including drop
@@ -625,8 +652,7 @@ std::optional<DirectTypeInfo> resolve_type(
 std::optional<DirectTypeInfo> resolve_collection_element(
     const DirectProgram& program, const std::string& element_type,
     std::unordered_set<std::string>& active, bool allow_recursive) {
-    if (is_direct_ref_type(element_type) ||
-        element_type.find("ref ") != std::string::npos) {
+    if (contains_borrowed_ref_outside_fn(element_type)) {
         return std::nullopt;
     }
     if (allow_recursive && active.contains(element_type)) {
@@ -872,9 +898,34 @@ std::optional<DirectTypeInfo> resolve_type(
             return scalar(DirectTypeKind::Integer, 16, 16);
         }
         if (base == "Str") return scalar(DirectTypeKind::Str, 16, 8);
+        if (base == "CStr") {
+            // Borrowed NUL-terminated pointer into Cat text
+            // (as_c_str Ok payload / foreign parameter): one
+            // word, no drop, never freed by Cat.
+            info.element_type = "UInt8";
+            return scalar(DirectTypeKind::Ref, 8, 8);
+        }
         if (base == "String") {
             info.owned_drop = true;
             return scalar(DirectTypeKind::String, 24, 8);
+        }
+        if (base == "CStrError" && find_direct_choice(program, base) == nullptr) {
+            // Builtin failure choice of as_c_str when the
+            // frontend emits no declaration for it: two
+            // payload-less cases, tag only. A declared
+            // CStrError resolves through resolve_choice.
+            info.kind = DirectTypeKind::Choice;
+            info.tag_size_bytes = 4;
+            info.payload_offset_bytes = 4;
+            info.payload_size_bytes = 0;
+            info.size_bytes = 4;
+            info.align_bytes = 4;
+            for (const char* name : {"InteriorNul", "NotTerminated"}) {
+                DirectCaseInfo item;
+                item.name = name;
+                info.cases.push_back(std::move(item));
+            }
+            return finish(info);
         }
         if (base == "ArenaError" && find_direct_choice(program, base) == nullptr) {
             // Builtin error choice when the frontend emits no
@@ -1319,14 +1370,22 @@ bool is_direct_ref_mut_scalar_type(
          inner->kind == DirectTypeKind::Float);
 }
 
-bool direct_ref_array_is_address(
+bool direct_ref_inline_is_address(
     const DirectProgram& program, std::string_view type_text) {
     const std::string normalized = normalize_direct_type(type_text);
     if (!is_direct_ref_type(normalized)) {
         return false;
     }
     const auto inner = resolve_direct_type(program, strip_direct_ref(normalized));
-    return inner.has_value() && inner->kind == DirectTypeKind::Array;
+    // Array and Pool are inline storage: a `ref`/`ref mut`
+    // return of either carries the owner's address, never an
+    // aggregate copy detached from the owner (a static
+    // Pool `take()` handle returned from a closure is the
+    // Pool form; returning the struct value there was an
+    // LLVM verification failure, not a staged rejection).
+    return inner.has_value() &&
+        (inner->kind == DirectTypeKind::Array ||
+         inner->kind == DirectTypeKind::Pool);
 }
 
 frontend::AbiPassKind direct_type_pass_kind(

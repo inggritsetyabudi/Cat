@@ -785,7 +785,7 @@ int main(int argc, char** argv) {
                     ? claw::driver::defaultNativeOutputPath(project, buildProfile)
                     : resolveOutputPath(outputArg);
                 buildProgress.setContext(buildUnitContext(project, project.units[project.entryIndex], projectName));
-                const auto builtPath = claw::driver::buildNativeExecutable(
+                const auto buildResult = claw::driver::buildNativeExecutable(
                     project,
                     project.units[project.entryIndex].ast->name,
                     units,
@@ -801,8 +801,10 @@ int main(int argc, char** argv) {
                 // friends) are guarded like the .cat.o: never
                 // followed through a symlink, never truncating
                 // a user file. See writeStructuredAuxiliary.
+                const auto& builtPath = buildResult.outputPath;
                 claw::driver::writeStructuredAuxiliary(
-                    project, builtPath, buildProfile, projectName);
+                    project, builtPath, buildProfile, projectName,
+                    buildResult.buildInfoIdentities);
                 // Debug warnings surface here, after a successful
                 // build and before Completed: a failed build reports
                 // its error first (see the catch blocks below).

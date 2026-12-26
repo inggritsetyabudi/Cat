@@ -25,11 +25,13 @@ std::string diagnosticCode(const Diagnostic& d) {
     if (d.stage == "workspace") return "CAT0004";
     if (d.stage == "config") return "CAT0005";
     if (d.stage == "ownership") {
-        // A borrow-capture closure escape is a borrow conflict
-        // (CAT0202, the code the MIR gate gives the same escape
-        // at build), even though its tutor hint names the
-        // `move` spelling that would make it legal.
-        if (d.message.find("borrow-capture closure escapes") != std::string::npos) return "CAT0202";
+        // A closure escape is a borrow conflict (CAT0202, the
+        // code the MIR gate gives the same escape at build),
+        // even though its tutor hint names the `move`
+        // spelling that would make it legal -- and a `move`
+        // capture of a view, whose wording says so honestly,
+        // keeps the same code.
+        if (d.message.find("closure escapes its owner") != std::string::npos) return "CAT0202";
         if (d.message.find("mov") != std::string::npos || d.message.find("Move") != std::string::npos) return "CAT0201";
         if (d.message.find("borrow") != std::string::npos) return "CAT0202";
         return "CAT0200";
@@ -94,17 +96,22 @@ std::string clippedCaretLine(const SourceSpan& span, std::string_view line) {
 // A diagnostic message can embed a giant identifier or literal from
 // damaged source; bound what is printed so one diagnostic stays
 // readable. Tutor text is far shorter than this in practice.
+std::string sanitizeUtf8ForEcho(std::string_view line);
+
 std::string boundedMessage(std::string_view message) {
     constexpr size_t kMaxMessage = 1000;
     if (message.size() <= kMaxMessage) {
-        return std::string(message);
+        // A message can embed a raw identifier/literal from
+        // damaged source; it gets the same terminal-safe
+        // echo as the source snippet.
+        return sanitizeUtf8ForEcho(message);
     }
     size_t cut = kMaxMessage;
     while (cut > 0 &&
            (static_cast<unsigned char>(message[cut]) & 0xC0) == 0x80) {
         --cut; // do not split a UTF-8 sequence
     }
-    return std::string(message.substr(0, cut)) + "...";
+    return sanitizeUtf8ForEcho(message.substr(0, cut)) + "...";
 }
 
 struct Snippet {
@@ -115,11 +122,14 @@ struct Snippet {
 // The source line echoed under a diagnostic, windowed around the
 // span when the line is long: echoing a whole generated/minified
 // line per diagnostic makes output quadratic in the line length.
-// The echoed source line must itself be valid UTF-8: a config or
-// source file with invalid bytes (the very error being reported)
-// must not leak raw bytes into stderr. Each invalid byte becomes
-// '?' -- one byte, so byte-column caret alignment is unchanged;
-// valid UTF-8 sequences pass through untouched.
+// The echoed text must itself be safe to print: a source or
+// config file carrying terminal escapes (ESC/OSC sequences in a
+// comment, say) or invalid UTF-8 bytes -- often the very error
+// being reported -- must not inject raw control bytes into
+// stderr. Each unsafe byte becomes '?' -- one byte, so
+// byte-column caret alignment is unchanged; valid UTF-8
+// sequences (strict: no overlong forms, no surrogates, nothing
+// above U+10FFFF, no C1 controls) and tab pass through.
 std::string sanitizeUtf8ForEcho(std::string_view line) {
     std::string out;
     out.reserve(line.size());
@@ -127,7 +137,10 @@ std::string sanitizeUtf8ForEcho(std::string_view line) {
     while (i < line.size()) {
         const unsigned char lead = static_cast<unsigned char>(line[i]);
         if (lead < 0x80) {
-            out += line[i++];
+            const bool printable =
+                lead == '\t' || (lead >= 0x20 && lead != 0x7f);
+            out += printable ? line[i] : '?';
+            ++i;
             continue;
         }
         size_t length = 0;
@@ -137,6 +150,18 @@ std::string sanitizeUtf8ForEcho(std::string_view line) {
         bool valid = length != 0 && i + length <= line.size();
         for (size_t k = 1; valid && k < length; ++k) {
             valid = (static_cast<unsigned char>(line[i + k]) & 0xC0) == 0x80;
+        }
+        if (valid && length >= 2) {
+            const unsigned char second =
+                static_cast<unsigned char>(line[i + 1]);
+            // C1 controls (U+0080..U+009F) are terminal
+            // controls too; overlong forms and surrogates are
+            // not valid UTF-8 at all.
+            valid = !(lead == 0xC2 && second < 0xA0) &&
+                    !(lead == 0xE0 && second < 0xA0) &&
+                    !(lead == 0xED && second > 0x9F) &&
+                    !(lead == 0xF0 && second < 0x90) &&
+                    !(lead == 0xF4 && second > 0x8F);
         }
         if (valid) {
             out.append(line.substr(i, length));
@@ -226,7 +251,7 @@ std::string formatDiagnostic(
     std::string_view path,
     std::string_view source) {
     std::ostringstream out;
-    const std::string effectivePath = diagnostic.path.empty() ? std::string(path) : diagnostic.path;
+    const std::string effectivePath = sanitizeUtf8ForEcho(diagnostic.path.empty() ? path : std::string_view(diagnostic.path));
 
     out << severityName(diagnostic.severity) << "[" << diagnosticCode(diagnostic) << "]: ";
     std::string message = boundedMessage(diagnostic.message);
@@ -265,20 +290,20 @@ std::string formatBuildDiagnostic(
     std::string_view path,
     std::string_view source) {
     std::ostringstream out;
-    const std::string effectivePath = diagnostic.path.empty() ? std::string(path) : diagnostic.path;
+    const std::string effectivePath = sanitizeUtf8ForEcho(diagnostic.path.empty() ? path : std::string_view(diagnostic.path));
     std::string message = boundedMessage(diagnostic.message); std::string help;
     if (const size_t pos = message.find(" Hint: "); pos != std::string::npos) { help = message.substr(pos + 7); message = message.substr(0, pos); }
     out << severityName(diagnostic.severity) << "[" << diagnosticCode(diagnostic) << "]: " << message;
 
     auto render = [&](const SourceSpan& span, std::string_view label,
                       std::string_view labelPath, bool primary) {
-        const std::string shownPath = labelPath.empty() ? effectivePath : std::string(labelPath);
+        const std::string shownPath = labelPath.empty() ? effectivePath : sanitizeUtf8ForEcho(labelPath);
         if (!span.isValid()) {
             return;
         }
         if (!primary && !labelPath.empty() && labelPath != effectivePath) {
             out << "\n = note: " << shownPath << ":" << span.line << ":" << span.column;
-            if (!label.empty()) out << " " << label;
+            if (!label.empty()) out << " " << sanitizeUtf8ForEcho(label);
             return;
         }
         const std::string lineText = lineAt(source, span.line);
@@ -289,7 +314,7 @@ std::string formatBuildDiagnostic(
             out << "\n " << lineNumber << " | " << snippet.text;
             if (!snippet.caret.empty()) {
                 out << "\n " << std::string(lineNumber.size(), ' ') << " | " << snippet.caret;
-                if (!label.empty()) out << " " << label;
+                if (!label.empty()) out << " " << sanitizeUtf8ForEcho(label);
             }
         }
     };

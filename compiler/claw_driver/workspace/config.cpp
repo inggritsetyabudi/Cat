@@ -1,5 +1,6 @@
 #include "claw_driver/workspace/workspace.h"
 
+#include "claw_backend/linker/link_library_name.h"
 #include "claw_frontend/diagnostics/diagnostics.h"
 
 #include <algorithm>
@@ -19,18 +20,21 @@ enum class ConfigSection {
     None,
     Project,
     Dependencies,
-    // A guessed linking section (`[link]` and friends): diagnosed
-    // once by name, its entries swallowed so the one staged
+    // `[link]` (Setya, 2026-12-26): the one pinned linking
+    // section, holding exactly `libraries = [...]`.
+    Link,
+    // A guessed linking section (`[linking]` and friends):
+    // diagnosed once by name, its entries swallowed so the one
     // boundary is the error, not a cascade of generic ones.
     LinkStaged,
 };
 
-// `claw.toml` keeps linking options only (PRD section 22.6), but
-// the linking keys themselves are not pinned yet: only the default
-// libc resolves, so non-libc libraries (libm included) cannot be
-// linked. A guessed linking key/section is therefore rejected by
-// name with that boundary instead of a generic unknown-key error;
-// no link syntax is invented here.
+// `claw.toml` keeps linking options only (PRD section 22.6):
+// foreign signatures live in code, and the one pinned linking
+// form is `[link] libraries = [...]` with bare library names
+// (Setya, 2026-12-26). Guessed spellings and the still-undecided
+// search-path keys are rejected by name with that boundary
+// instead of a generic unknown-key error.
 bool isLinkingKey(std::string_view key) {
     return key == "link" || key == "linking" || key == "libraries" ||
         key == "library" || key == "link_libraries" ||
@@ -38,16 +42,25 @@ bool isLinkingKey(std::string_view key) {
         key == "native_libraries";
 }
 
+bool isSearchPathKey(std::string_view key) {
+    return key == "search_paths" || key == "link_search_paths";
+}
+
 std::string linkingKeysStagedMessage(const std::string& spelled) {
+    if (isSearchPathKey(spelled)) {
+        return "Linking option '" + spelled +
+            "' is not supported yet: library search paths are "
+            "not decided, so libraries resolve only from the "
+            "system library directories. Hint: name the library "
+            "in `[link] libraries = [...]` and remove the "
+            "search-path option.";
+    }
     return "Linking option '" + spelled +
-        "' is not supported yet: claw.toml keeps linking options "
-        "only (foreign signatures belong in code, in "
-        "`foreign c { ... }`), but the linking keys are not pinned "
-        "yet, so only the default libc resolves and non-libc "
-        "libraries (libm included) cannot be linked today. Hint: "
-        "remove the linking option and call only default-libc "
-        "symbols through `foreign c` until the linking keys are "
-        "decided.";
+        "' is not the pinned linking form: claw.toml keeps "
+        "linking options only (foreign signatures belong in "
+        "code, in `foreign c { ... }`), and the one form is "
+        "`[link] libraries = [\"m\"]` with bare library names. "
+        "Hint: move the library names there.";
 }
 
 std::string trim(std::string_view text) {
@@ -432,6 +445,79 @@ bool parseTomlDependencyInlineSpec(
     return true;
 }
 
+// `[link] libraries = ["m", "pthread"]`: a single-line TOML
+// array of quoted bare library names. Every name passes the
+// shared link-name validator (no flags, paths or
+// metacharacters); duplicates are removed keeping the first
+// occurrence, so the link order is exactly the written order
+// of first appearance. An empty array is legal and links only
+// the default libc.
+bool parseLinkLibraries(
+    const std::filesystem::path& path,
+    size_t lineNumber,
+    size_t valueColumn,
+    std::string_view value,
+    std::vector<Diagnostic>* diagnostics,
+    std::vector<std::string>* libraries) {
+    const auto fail = [&](const std::string& message) {
+        pushConfigDiagnostic(
+            diagnostics, path, lineNumber, valueColumn,
+            std::max<size_t>(1, value.size()), message);
+        return false;
+    };
+    if (value.size() < 2 || value.front() != '[' || value.back() != ']') {
+        return fail(
+            "`[link] libraries` must be an array of quoted bare "
+            "library names. Hint: write libraries = [\"m\"] "
+            "under [link].");
+    }
+    const std::string inner = trim(value.substr(1, value.size() - 2));
+    std::vector<std::string> parsed;
+    if (!inner.empty()) {
+        const auto entries = splitInlineTableEntries(inner);
+        for (size_t i = 0; i < entries.size(); ++i) {
+            const std::string& entry = entries[i];
+            if (entry.empty()) {
+                // One trailing comma is valid TOML array syntax;
+                // a leading or doubled comma is not.
+                if (i + 1 == entries.size() && entries.size() > 1) {
+                    continue;
+                }
+                return fail(
+                    "`[link] libraries` entries must be separated "
+                    "by single commas. Hint: write libraries = "
+                    "[\"m\", \"pthread\"].");
+            }
+            std::string name;
+            std::string stringError;
+            if (!parseTomlString(entry, &name, &stringError)) {
+                return fail(
+                    "`[link] libraries` entry " + stringError +
+                    ". Hint: every entry is one quoted bare "
+                    "library name, for example libraries = "
+                    "[\"m\"].");
+            }
+            if (!claw::native::link::isValidLinkLibraryName(name)) {
+                return fail(
+                    "Invalid library name '" + name +
+                    "' in `[link] libraries`: a library entry is "
+                    "a bare name like \"m\" or \"pthread\" "
+                    "(letters, digits, '_', '+', '-' and single "
+                    "'.' separators), never a flag (-l/-L/--...), "
+                    "a path, an empty name, or a name with "
+                    "metacharacters. Hint: remove the flag or "
+                    "path and keep the bare library name.");
+            }
+            if (std::find(parsed.begin(), parsed.end(), name) ==
+                parsed.end()) {
+                parsed.push_back(name);
+            }
+        }
+    }
+    *libraries = std::move(parsed);
+    return true;
+}
+
 ProjectConfig parseTomlConfig(
     const std::filesystem::path& path,
     const std::string& source,
@@ -459,6 +545,8 @@ ProjectConfig parseTomlConfig(
     ConfigSection currentSection = ConfigSection::None;
     bool sawProjectSection = false;
     bool sawDependenciesSection = false;
+    bool sawLinkSection = false;
+    bool sawLinkLibraries = false;
     std::unordered_set<std::string> seenProjectKeys;
     std::unordered_set<std::string> seenDependencies;
 
@@ -474,7 +562,7 @@ ProjectConfig parseTomlConfig(
 
         if (line.front() == '[') {
             if (line.back() != ']') {
-                pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), "Invalid TOML section header. Hint: write [project] or [dependencies] on its own line.");
+                pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), "Invalid TOML section header. Hint: write [project], [link] or [dependencies] on its own line.");
                 continue;
             }
 
@@ -491,11 +579,17 @@ ProjectConfig parseTomlConfig(
                 }
                 sawDependenciesSection = true;
                 currentSection = ConfigSection::Dependencies;
+            } else if (sectionName == "link") {
+                if (sawLinkSection) {
+                    pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), "Duplicate [link] section. Hint: merge both [link] sections into one libraries list.");
+                }
+                sawLinkSection = true;
+                currentSection = ConfigSection::Link;
             } else if (isLinkingKey(sectionName)) {
                 pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), linkingKeysStagedMessage("[" + sectionName + "]"));
                 currentSection = ConfigSection::LinkStaged;
             } else {
-                pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), "Unsupported config section '[" + sectionName + "]'. Hint: claw.toml has [project] and [dependencies] sections only; remove this section or move its entries there.");
+                pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), "Unsupported config section '[" + sectionName + "]'. Hint: claw.toml has [project], [link] and [dependencies] sections only; remove this section or move its entries there.");
                 currentSection = ConfigSection::None;
             }
             continue;
@@ -515,7 +609,27 @@ ProjectConfig parseTomlConfig(
             continue;
         }
         if (currentSection == ConfigSection::None) {
-            pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), "Config entries must be placed inside [project] or [dependencies]. Hint: move this line under the [project] or [dependencies] header it belongs to.");
+            pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), "Config entries must be placed inside [project], [link] or [dependencies]. Hint: move this line under the section header it belongs to.");
+            continue;
+        }
+
+        if (currentSection == ConfigSection::Link) {
+            if (key == "libraries") {
+                if (sawLinkLibraries) {
+                    pushConfigDiagnostic(diagnostics, path, lineNumber, 1, std::max<size_t>(1, equalPos), "Duplicate [link] key: 'libraries'. Hint: keep one libraries list and remove the other.");
+                    continue;
+                }
+                sawLinkLibraries = true;
+                parseLinkLibraries(
+                    path, lineNumber, valueColumn, value,
+                    diagnostics, &config.linkLibraries);
+                continue;
+            }
+            if (isLinkingKey(key)) {
+                pushConfigDiagnostic(diagnostics, path, lineNumber, 1, std::max<size_t>(1, equalPos), linkingKeysStagedMessage(key));
+            } else {
+                pushConfigDiagnostic(diagnostics, path, lineNumber, 1, std::max<size_t>(1, equalPos), "Unknown [link] config key: '" + key + "'. Hint: [link] holds exactly libraries = [\"m\"]; foreign signatures belong in code, in a `foreign c { ... }` block.");
+            }
             continue;
         }
 

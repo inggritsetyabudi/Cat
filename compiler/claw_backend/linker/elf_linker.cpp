@@ -1,6 +1,7 @@
 #include "claw_backend/linker/elf_linker.h"
 
 #include "claw_backend/linker/crt_discovery.h"
+#include "claw_backend/linker/link_library_name.h"
 
 #include "lld/Common/Driver.h"
 #include "llvm/Support/raw_ostream.h"
@@ -16,7 +17,23 @@ namespace claw::native::link {
 void linkElfExecutable(const std::filesystem::path& catObject,
                        const std::optional<std::filesystem::path>& runtimeObject,
                        const std::filesystem::path& stagingOutput,
-                       bool garbageCollectSections) {
+                       bool garbageCollectSections,
+                       const std::vector<std::string>& linkLibraries) {
+    // Defense in depth: the claw.toml parser already validated
+    // every name, but the linker never trusts its caller with
+    // the link line. An invalid name is refused before LLD
+    // runs, so no flag, path or metacharacter can be smuggled
+    // through a library entry.
+    for (const std::string& library : linkLibraries) {
+        if (!isValidLinkLibraryName(library)) {
+            throw std::runtime_error(
+                "Refusing to link invalid library name '" + library +
+                "' from [link] libraries: a library entry is a bare "
+                "name like \"m\" or \"pthread\", never a flag "
+                "(-l/-L/--...), a path, or a name with "
+                "metacharacters.");
+        }
+    }
     const ElfCrtLayout crt = discoverElfCrtLayout();
 
     // Argument order mirrors the link line the clang driver produced for
@@ -62,6 +79,13 @@ void linkElfExecutable(const std::filesystem::path& catObject,
     args.push_back(catObject.string());
     if (runtimeObject.has_value()) {
         args.push_back(runtimeObject->string());
+    }
+    // `[link] libraries` in written order (duplicates already
+    // removed by the config parser): after the program and
+    // runtime objects so their undefined symbols resolve here,
+    // before libc so a library may itself depend on libc.
+    for (const std::string& library : linkLibraries) {
+        args.push_back("-l" + library);
     }
     for (const char* arg : {"-lgcc", "--as-needed", "-lgcc_s", "--no-as-needed",
                             "-lc", "-lgcc", "--as-needed", "-lgcc_s",

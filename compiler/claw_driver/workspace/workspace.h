@@ -37,10 +37,15 @@ struct ProjectConfig {
     std::string license;
     std::string entry;
     // Dependency name -> version. claw.toml holds project and
-    // dependency configuration (plus linking options once those
-    // keys are pinned); foreign signatures live only in code, in
-    // `foreign c { ... }` blocks (PRD section 22.6).
+    // dependency configuration plus linking options; foreign
+    // signatures live only in code, in `foreign c { ... }`
+    // blocks (PRD section 22.6).
     std::unordered_map<std::string, std::string> dependencies;
+    // `[link] libraries = [...]` (Setya, 2026-12-26): bare
+    // library names in written order, duplicates removed
+    // keeping the first occurrence. Each becomes one `-l<name>`
+    // argv entry after the program object on the LLD link line.
+    std::vector<std::string> linkLibraries;
 };
 
 struct LoadedProject {

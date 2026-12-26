@@ -1250,6 +1250,7 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         method == "contains";
     const bool is_known_receiver_method = tag == "Anchor.get" || tag == "String.as_str" ||
         tag == "String.clone" || tag == "Str.as_str" || tag == "Str.to_string" ||
+        tag == "Str.as_c_str" || tag == "String.as_c_str" ||
         tag == "Array.span" || tag == "Vec.span" ||
         tag == "Array.try_span" || tag == "Vec.try_span" ||
         is_sized_method ||
@@ -1257,7 +1258,7 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
     if (!is_known_receiver_method) {
         reject_admission(context.where() + ": builtin '" + tag +
             "' is not supported by the native backend yet (only Char.from, String.as_str, "
-            "String.clone, Str.as_str, Str.to_string, "
+            "String.clone, Str.as_str, Str.to_string, Str.as_c_str, String.as_c_str, "
             "String.len, String.is_empty, String.capacity, "
             "Vec.literal, Vec.len, Vec.is_empty, Vec.capacity, Vec.span, Vec.try_span, "
             "Vec.push, Vec.try_push, Vec.pop, Array.len, Array.is_empty, "
@@ -1387,7 +1388,11 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
     }
     validate_value(context, receiver, receiver.type, "builtin receiver");
     require_result_type(
-        tag == "String.as_str" || tag == "Str.as_str" ? "ref Str" : "String");
+        tag == "String.as_str" || tag == "Str.as_str"
+            ? "ref Str"
+            : tag == "Str.as_c_str" || tag == "String.as_c_str"
+                  ? "Result[CStr, CStrError]"
+                  : "String");
 }
 
 } // namespace admission_detail

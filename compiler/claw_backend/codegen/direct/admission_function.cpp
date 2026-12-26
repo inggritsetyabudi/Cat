@@ -57,7 +57,7 @@ void validate_function(const DirectProgram& program, const LirFunction& function
             "' collides with the direct native entry/runtime symbols.");
     }
     // A `ref Array[T, N]` return is admitted: it carries the
-    // owner's address (direct_ref_array_is_address), exactly like
+    // owner's address (direct_ref_inline_is_address), exactly like
     // a `ref Array` parameter, so the caller's view reaches the
     // owner's elements and owned elements drop once, with the
     // owner. Sema/ownership prove the view derives from a
@@ -387,7 +387,7 @@ void validate_function(const DirectProgram& program, const LirFunction& function
                         // result reaches the owner, not a copy.
                         result_is_address = callee != nullptr &&
                             (callee->returnPassKind == AbiPassKind::Indirect ||
-                             direct_ref_array_is_address(
+                             direct_ref_inline_is_address(
                                  program, callee->returnType));
                     } else if (call->kind == LirCallKind::Builtin) {
                         const std::string builtin_tag =

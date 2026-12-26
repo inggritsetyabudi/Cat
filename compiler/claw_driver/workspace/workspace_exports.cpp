@@ -212,6 +212,15 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
             return resolved;
         };
     for (const auto& decl : unit.ast->declarations) {
+        if (const auto* stat =
+                dynamic_cast<const StaticDecl*>(decl.get())) {
+            if (stat->type) {
+                walkContext.staticPatterns[stat->name] =
+                    patternOf(stat->type.get(), {}, std::nullopt);
+            }
+        }
+    }
+    for (const auto& decl : unit.ast->declarations) {
         if (const auto* shape =
                 dynamic_cast<const ShapeDecl*>(decl.get())) {
             BorrowShapeInfo info;
@@ -226,6 +235,28 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
             }
             walkContext.shapes[shape->name] = info;
             walkContext.shapes[info.nominalIdentity] = info;
+        } else if (const auto* choice =
+                       dynamic_cast<const ChoiceDecl*>(decl.get())) {
+            if (!isBuiltinChoiceTemplateDecl(*choice)) {
+                BorrowChoiceInfo info;
+                info.typeParams = choice->typeParams;
+                info.nominalIdentity =
+                    nominalTypeIdentity(moduleName, choice->name);
+                const std::unordered_set<std::string> params(
+                    choice->typeParams.begin(),
+                    choice->typeParams.end());
+                for (const auto& variant : choice->variants) {
+                    std::vector<ResolvedType> payloads;
+                    for (const auto& payload : variant.payloads) {
+                        payloads.push_back(patternOf(
+                            payload.type.get(), params,
+                            std::nullopt));
+                    }
+                    info.variants.push_back(std::move(payloads));
+                }
+                walkContext.choices[choice->name] = info;
+                walkContext.choices[info.nominalIdentity] = info;
+            }
         } else if (const auto* contract =
                        dynamic_cast<const ContractDecl*>(decl.get())) {
             BorrowContract info;
@@ -275,6 +306,24 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
             walkContext.shapes[binding.name] = info;
             if (!binding.nominalIdentity.empty()) {
                 walkContext.shapes[binding.nominalIdentity] = info;
+            }
+        }
+        if (binding.choiceInfo.has_value()) {
+            BorrowChoiceInfo info;
+            info.typeParams = binding.choiceInfo->typeParams;
+            info.nominalIdentity = binding.nominalIdentity;
+            for (const std::string& variantName :
+                 binding.choiceInfo->variantOrder) {
+                const auto found =
+                    binding.choiceInfo->variants.find(variantName);
+                if (found != binding.choiceInfo->variants.end()) {
+                    info.variants.push_back(
+                        found->second.payloadTypes);
+                }
+            }
+            walkContext.choices[binding.name] = info;
+            if (!binding.nominalIdentity.empty()) {
+                walkContext.choices[binding.nominalIdentity] = info;
             }
         }
         if (binding.contractInfo.has_value()) {

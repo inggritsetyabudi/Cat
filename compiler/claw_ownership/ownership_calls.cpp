@@ -317,6 +317,12 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
                         !rootIt->second.backendBindingKey.empty()) {
                         duplicateClosureCaptureTokens(
                             arg, rootIt->second.backendBindingKey);
+                        if (!dynamic_cast<IdentExpr*>(arg)) {
+                            acquireCarrierCandidateTokens(
+                                arg, typeOfExpr(arg),
+                                rootIt->second.backendBindingKey,
+                                call, 0, false);
+                        }
                         tagPendingClosureCaptures(
                             rootIt->second.backendBindingKey,
                             closureFrameDepth);
@@ -332,6 +338,208 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
             }
         }
     }
+
+    const auto adoptStoreEffects = [&]() {
+        // Implicit fn provenance store effects: a callee
+        // that stores a closure/carrier through a parameter
+        // place binds the source owners to the target place
+        // in this frame, so mutating/moving/dropping a
+        // source while the target lives conflicts. Proven
+        // effects name exactly the sources; an unknown
+        // callee conservatively may store any fn/carrier
+        // argument into any `ref mut` fn-container place.
+        const bool isMethodCall = methodSignature.has_value();
+        const auto inputExpr =
+            [&](size_t paramIndex) -> Expr* {
+            if (isMethodCall && paramIndex == 0) {
+                if (auto* member = dynamic_cast<MemberExpr*>(
+                        call->callee.get())) {
+                    return member->object.get();
+                }
+                return nullptr;
+            }
+            const size_t argIndex =
+                isMethodCall ? paramIndex - 1 : paramIndex;
+            return argIndex < call->args.size()
+                ? call->args[argIndex].get()
+                : nullptr;
+        };
+        const auto adoptIntoTarget =
+            [&](Expr* target, Expr* source) {
+            if (!target || !source || target == source) {
+                return;
+            }
+            const Expr* root = target;
+            while (root) {
+                if (const auto* innerMember =
+                        dynamic_cast<const MemberExpr*>(root)) {
+                    root = innerMember->object.get();
+                } else if (const auto* innerIndex =
+                               dynamic_cast<const IndexExpr*>(
+                                   root)) {
+                    root = innerIndex->object.get();
+                } else if (const auto* borrow =
+                               dynamic_cast<const BorrowExpr*>(
+                                   root)) {
+                    root = borrow->target.get();
+                } else {
+                    break;
+                }
+            }
+            const auto* rootIdent =
+                dynamic_cast<const IdentExpr*>(root);
+            if (!rootIdent) {
+                return;
+            }
+            const auto rootIt = varStates.find(rootIdent->name);
+            if (rootIt == varStates.end() ||
+                rootIt->second.backendBindingKey.empty()) {
+                return;
+            }
+            const std::string targetKey =
+                rootIt->second.backendBindingKey;
+            duplicateClosureCaptureTokens(source, targetKey);
+            if (!dynamic_cast<IdentExpr*>(source) &&
+                (typeContainsFnDeep(typeOfExpr(source)) ||
+                 isBorrowCarrierType(typeOfExpr(source)))) {
+                acquireCarrierCandidateTokens(
+                    source, typeOfExpr(source), targetKey, call,
+                    0, false);
+            }
+            tagPendingClosureCaptures(targetKey,
+                                      closureFrameDepth);
+            if (const auto rootPosition = findBindingPosition(
+                    rootIt->second.bindingIdentity)) {
+                checkClosureCarrierScope(
+                    call, targetKey, rootPosition->first,
+                    rootIdent->name,
+                    rootIt->second.isParameter);
+            }
+        };
+        if (signature && signature->storeEffectsProven &&
+            !signature->externalInfo.has_value()) {
+            const std::function<bool(const ResolvedType&)>
+                typeHasGeneric =
+                    [&](const ResolvedType& type) {
+                        if (type.isGeneric) return true;
+                        for (const ResolvedType& param :
+                             type.params) {
+                            if (typeHasGeneric(param)) {
+                                return true;
+                            }
+                        }
+                        return false;
+                    };
+            for (const auto& [targetParam, effect] :
+                 signature->storeEffects) {
+                Expr* target = inputExpr(targetParam);
+                // A proven effect over a generic target
+                // (`run_bound[T](v: ref mut T, f)` dispatching
+                // to a contract that may store) narrows at a
+                // concrete instantiation whose target type
+                // cannot hold an fn at all (`Caller { n }`):
+                // nothing can be stored into it, so the
+                // source owners stay unbound. A generic or
+                // fn-containing target keeps the effect.
+                if (target) {
+                    const ResolvedType targetType =
+                        typeOfExpr(target);
+                    if (!typeHasGeneric(targetType) &&
+                        !typeContainsFnDeep(targetType)) {
+                        continue;
+                    }
+                }
+                for (const size_t sourceParam : effect.sources) {
+                    adoptIntoTarget(target,
+                                    inputExpr(sourceParam));
+                }
+                // Static claims stored through the target
+                // guard the root while the target lives.
+                for (const std::string& claim :
+                     effect.staticClaims) {
+                    BorrowToken token;
+                    token.rootName = claim;
+                    token.viewKind = "ref mut";
+                    token.rootBindingIdentity =
+                        "static:" + claim;
+                    if (!varStates.contains(claim)) {
+                        TrackedVar rootState;
+                        rootState.type.name = "Pool";
+                        rootState.type.category =
+                            TypeCategory::Owned;
+                        rootState.storageState =
+                            StorageState::Initialized;
+                        rootState.bindingIdentity =
+                            token.rootBindingIdentity;
+                        varStates[claim] = std::move(rootState);
+                    }
+                    const Expr* root = target;
+                    while (root) {
+                        if (const auto* innerMember =
+                                dynamic_cast<const MemberExpr*>(
+                                    root)) {
+                            root = innerMember->object.get();
+                        } else if (const auto* innerIndex =
+                                       dynamic_cast<
+                                           const IndexExpr*>(
+                                           root)) {
+                            root = innerIndex->object.get();
+                        } else if (const auto* borrow =
+                                       dynamic_cast<
+                                           const BorrowExpr*>(
+                                           root)) {
+                            root = borrow->target.get();
+                        } else {
+                            break;
+                        }
+                    }
+                    if (const auto* rootIdent =
+                            dynamic_cast<const IdentExpr*>(root)) {
+                        const auto rootIt =
+                            varStates.find(rootIdent->name);
+                        if (rootIt != varStates.end()) {
+                            token.carrierBindingKey =
+                                rootIt->second.backendBindingKey;
+                            token.borrowId = nextBorrowId++;
+                            acquireBorrowToken(token, call);
+                        }
+                    }
+                }
+            }
+        } else if (!storingBuiltinMethod) {
+            std::vector<Expr*> targets;
+            std::vector<Expr*> values;
+            const size_t inputCount =
+                (isMethodCall ? 1 : 0) + call->args.size();
+            for (size_t i = 0; i < inputCount; ++i) {
+                Expr* input = inputExpr(i);
+                if (!input) {
+                    continue;
+                }
+                const ResolvedType inputType = typeOfExpr(input);
+                if (inputType.viewKind == "ref mut" &&
+                    typeContainsFnDeep(inputType)) {
+                    targets.push_back(input);
+                }
+                if (isBorrowCarrierType(inputType) ||
+                    typeContainsFnDeep(inputType)) {
+                    values.push_back(input);
+                }
+            }
+            if (auto* calleeIdent = dynamic_cast<IdentExpr*>(
+                    call->callee.get())) {
+                if (typeContainsFnDeep(
+                        typeOfExpr(calleeIdent))) {
+                    values.push_back(calleeIdent);
+                }
+            }
+            for (Expr* target : targets) {
+                for (Expr* value : values) {
+                    adoptIntoTarget(target, value);
+                }
+            }
+        }
+    };
 
     if (deferredReceiver) {
         // The arguments ran before the receiver borrow was
@@ -362,6 +570,17 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
             releaseReceiverView(it->expr, it->type);
         }
     }
+    // Adopt store-effect provenance only after the call's
+    // transient argument borrows are released: releasing a
+    // carrier argument (`a.as_str()`) must not kill the
+    // guard token the stored closure keeps on `a`.
+    adoptStoreEffects();
+    // A proven claiming closure handed through a `fn`
+    // parameter: recheck the callee body with the summary
+    // seeded, so two live claims through the parameter
+    // conflict here instead of panicking at runtime.
+    maybeRecheckClaimInstantiation(call, signature, methodSignature);
+    checkClaimEffects(call, signature, methodSignature);
     finishTransient();
 }
 

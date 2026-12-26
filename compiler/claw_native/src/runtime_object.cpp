@@ -72,6 +72,15 @@ void emitRuntimeObject(const std::filesystem::path& path,
         buildRuntimeModule(context, expectedTargetTriple), path, optimize);
 }
 
+void emitRuntimeObjectFd(int outputFd,
+                         std::string_view expectedTargetTriple,
+                         bool optimize) {
+    llvm::LLVMContext context;
+    claw::codegen::finishNativeModuleFd(
+        buildRuntimeModule(context, expectedTargetTriple), outputFd,
+        optimize);
+}
+
 std::string emitRuntimeIrText(std::string_view expectedTargetTriple) {
     llvm::LLVMContext context;
     auto module = buildRuntimeModule(context, expectedTargetTriple);
