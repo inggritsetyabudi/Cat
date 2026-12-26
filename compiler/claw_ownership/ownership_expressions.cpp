@@ -18,9 +18,14 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
         checkExpr(ifExpr->condition.get(), false);
         const auto baseline = varStates;
         const bool baselineReachable = pathReachable;
-        const auto checkBranch = [&](BlockStmt* block) {
+        const auto literalCondition =
+            literalBoolCondition(ifExpr->condition.get());
+        const auto checkBranch = [&](BlockStmt* block, bool dead) {
             varStates = baseline;
             pathReachable = baselineReachable;
+            if (dead) {
+                ++deadBranchDepth;
+            }
             enterScope(block, ScopeKind::Normal);
             if (block) {
                 for (size_t i = 0; i < block->statements.size(); ++i) {
@@ -51,12 +56,19 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
             }
             const bool branchReachable = pathReachable;
             exitScope();
+            if (dead) {
+                --deadBranchDepth;
+            }
             return std::pair{retainExistingStates(baseline, varStates), branchReachable};
         };
 
-        const auto thenResult = checkBranch(ifExpr->thenBlock.get());
+        const auto thenResult = checkBranch(
+            ifExpr->thenBlock.get(),
+            literalCondition == std::optional<bool>(false));
         const auto elseResult = ifExpr->elseBlock
-            ? checkBranch(ifExpr->elseBlock.get())
+            ? checkBranch(
+                  ifExpr->elseBlock.get(),
+                  literalCondition == std::optional<bool>(true))
             : std::pair{baseline, baselineReachable};
 
         const auto branchTail = [](const BlockStmt* block) -> Expr* {
@@ -246,6 +258,17 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                 const auto it = varStates.find(ident->name);
                 if (it != varStates.end()) {
                     carrierBorrow = it->second.lexicalBorrow;
+                    if (!carrierBorrow.has_value() &&
+                        it->second.isParameter) {
+                        BorrowToken token;
+                        token.rootName = ident->name;
+                        token.viewKind = "ref";
+                        token.rootBindingIdentity =
+                            it->second.bindingIdentity;
+                        token.carrierBindingKey =
+                            ident->backendBindingKey;
+                        carrierBorrow = token;
+                    }
                 }
                 scrutineeCarrierKey = ident->backendBindingKey;
                 if (pickBindsBorrowedPayload(
@@ -370,10 +393,12 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
             });
         std::optional<std::unordered_map<std::string, TrackedVar>> mergedState;
         std::vector<Expr*> reachableTails;
-        for (const auto& branch : pickExpr->branches) {
+        for (size_t branchIndex = 0; branchIndex < pickExpr->branches.size(); ++branchIndex) {
+            const auto& branch = pickExpr->branches[branchIndex];
             varStates = baseline;
             if (prePickScrutinee.has_value() &&
-                !pickBranchConsumesScrutinee(branch, pickedType)) {
+                !pickBranchConsumesScrutinee(
+                    pickExpr->branches, branchIndex, pickedType)) {
                 varStates[prePickScrutinee->first] =
                     prePickScrutinee->second;
             }
@@ -650,6 +675,7 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                         BorrowToken clone = sourceToken;
                         clone.borrowId = nextBorrowId++;
                         clone.carrierBindingKey.clear();
+                        clone.moveCarrierCapture = true;
                         clone.originSpan = closure->span;
                         if (std::find(
                                 clone.reborrowAncestorIds.begin(),
@@ -727,6 +753,7 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                     token.rootBindingIdentity =
                         synthesizeRootIdentity;
                     token.borrowId = nextBorrowId++;
+                    token.moveCarrierCapture = true;
                     token.originSpan = closure->span;
                     pendingClosureCaptureFrames.back()
                         .borrowIds.push_back(token.borrowId);
@@ -995,10 +1022,10 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                 if (const auto* borrow = firstActiveBorrow(state)) {
                     const auto origin = borrowOrigin(*borrow);
                     if (origin.has_value()) {
-                        reportError(ident->span, ownerMutationConflictMessage(ident->name, *borrow, "move"),
+                        reportError(ident->span, ownerConflictMessage(ident->name, *borrow, "move"),
                             "move occurs here", {DiagnosticLabel{*origin, "borrow starts here", {}}});
                     } else {
-                        reportError(ident, ownerMutationConflictMessage(ident->name, *borrow, "move"));
+                        reportError(ident, ownerConflictMessage(ident->name, *borrow, "move"));
                     }
                 } else {
                     reportError(ident, "Cannot move `" + ident->name + "` while a view of it is still in use. Hint: finish using the view first, move a `clone()` instead, or restructure so the move happens after the view's scope ends.");

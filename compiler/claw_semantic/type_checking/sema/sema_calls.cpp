@@ -639,6 +639,12 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         ResolvedType effectivePayloadType = makeUnknownType();
         if (!call->args.empty()) {
             payloadType = analyzeExpr(call->args.front().get(), expectedPayloadType);
+            if (containsCStrType(payloadType)) {
+                reportError(
+                    call->args.front().get(),
+                    cStrConfinementMessage("be stored in an Anchor"),
+                    "CAT0115");
+            }
             if (payloadType.isOpaqueExternal()) {
                 reportError(call->args.front().get(), opaqueExternalValueUseMessage(payloadType, "Anchor payload"), "CAT0115");
             }
@@ -757,6 +763,13 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                             ? &variantInfo->payloadTypes[i]
                             : nullptr;
                         const ResolvedType argType = analyzeExpr(call->args[i].get(), payloadType);
+                        if (containsCStrType(argType)) {
+                            reportError(
+                                call->args[i].get(),
+                                cStrConfinementMessage(
+                                    "be stored in a choice payload"),
+                                "CAT0115");
+                        }
                         reportBorrowClosureStore(
                             call->args[i].get(), argType,
                             "in a choice payload");
@@ -1036,7 +1049,13 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 analysisResult.exprTypes[call] = type;
                 return true;
             }
-            if (receiverType.isOpaqueExternal()) {
+            if (containsCStrType(receiverType)) {
+                reportError(
+                    member->object.get(),
+                    cStrConfinementMessage("be used as a method receiver"),
+                    "CAT0115");
+                skipCalleeAnalysis = true;
+            } else if (receiverType.isOpaqueExternal()) {
                 reportError(member->object.get(), opaqueExternalValueUseMessage(receiverType, "method receiver"), "CAT0115");
                 skipCalleeAnalysis = true;
             } else if (const std::optional<ResolvedType> fieldFnType =
@@ -1689,6 +1708,23 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 reportError(call->args[i].get(), opaqueExternalValueUseMessage(argType, "call argument"), "CAT0115");
                 continue;
             }
+            // The one legal sink for a `raw CStr` borrow: the
+            // matching `foreign c` parameter inside `raw { }`.
+            // Every other call argument -- Cat functions, builtin
+            // storing methods, print -- is a store or an escape.
+            const bool foreignCStrArg =
+                signature->externalInfo.has_value() && rawDepth > 0 &&
+                paramType && paramType->name == "CStr" &&
+                argType.name == "CStr";
+            if (containsCStrType(argType) && !foreignCStrArg) {
+                reportError(
+                    call->args[i].get(),
+                    cStrConfinementMessage(
+                        "be passed to a Cat function, builtin or "
+                        "storing call"),
+                    "CAT0115");
+                continue;
+            }
             if (isBuiltinPrint && !isRuntimePrintableType(argType)) {
                 // Name the one legal way to print this type
                 // (integrasi28): a bare "cannot print" leaves a
@@ -1894,20 +1930,22 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                                  : "."),
                         "CAT0101");
                 } else if (instantiatedParam.name == "CStr") {
-                    // No Cat value converts to `raw CStr` yet: text
-                    // production (`as_c_str`) is staged pending the
-                    // NUL/ownership decisions, so name that boundary
-                    // instead of a bare mismatch (PRD section 15
-                    // example is not ratified semantics).
+                    // Cat text never converts implicitly: the one
+                    // producer is `text.as_c_str()`, whose must-use
+                    // Result must be discriminated first, so the
+                    // argument is its Ok payload (Setya,
+                    // 2026-12-26).
                     reportError(
                         call->args[i].get(),
                         "Call argument type mismatch: expected `raw CStr`, got " +
                             argType.describeDiagnosticWithOrigin() +
                             ". Hint: Cat text does not convert to `raw CStr` "
-                            "implicitly, and `as_c_str()` is staged until "
-                            "NUL termination, interior-NUL handling and "
-                            "result ownership are decided; pass scalars "
-                            "across the `foreign c` boundary today.", "CAT0101");
+                            "implicitly; call `text.as_c_str()` and pass "
+                            "its Ok payload, for example `pick "
+                            "text.as_c_str() { Ok(c) { raw { strlen(c) } } "
+                            "Fail(error) { ... } }`, or `val c = try "
+                            "text.as_c_str()` in a function returning "
+                            "`Result[T, CStrError]`.", "CAT0101");
                 } else {
                     reportError(
                         call->args[i].get(),

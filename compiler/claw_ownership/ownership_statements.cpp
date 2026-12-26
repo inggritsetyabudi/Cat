@@ -265,10 +265,10 @@ void OwnershipChecker::checkStmt(Stmt* stmt) {
                             if (const auto* borrow = firstActiveBorrow(sourceState)) {
                                 const auto origin = borrowOrigin(*borrow);
                                 if (origin.has_value() && origin->isValid()) {
-                                    reportError(source->span, ownerMutationConflictMessage(source->name, *borrow, "move"),
+                                    reportError(source->span, ownerConflictMessage(source->name, *borrow, "move"),
                                         "move occurs here", {DiagnosticLabel{*origin, "borrow starts here", {}}});
                                 } else {
-                                    reportError(source, ownerMutationConflictMessage(source->name, *borrow, "move"));
+                                    reportError(source, ownerConflictMessage(source->name, *borrow, "move"));
                                 }
                             } else {
                                 reportError(source, "Cannot move `" + source->name + "` while a view of it is still in use. Hint: finish using the view first, move a `clone()` instead, or restructure so the move happens after the view's scope ends.");
@@ -311,7 +311,8 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             // the owner drops, the escape the MIR gate rejects
             // at build.
             adoptClosureValue(bind->value.get(),
-                              bind->backendBindingKey, closureFrameDepth);
+                              bind->backendBindingKey, closureFrameDepth,
+                              bind->name);
             if (!scopeStack.empty()) {
                 checkClosureCarrierScope(
                     bind, bind->backendBindingKey,
@@ -439,7 +440,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 auto& state = it->second;
                 if (hasActiveBorrow(state)) {
                     if (const auto* borrow = firstActiveBorrow(state)) {
-                        reportError(assign, ownerMutationConflictMessage(ident->name, *borrow, "assign to"));
+                        reportError(assign, ownerConflictMessage(ident->name, *borrow, "assign to"));
                     } else {
                         reportError(assign, "Cannot assign to `" + ident->name + "` while a view of it is still in use. Hint: end the view's scope before assigning, or assign through `ref mut` instead.");
                     }
@@ -581,7 +582,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                             adoptClosureValue(
                                 assign->value.get(),
                                 state.backendBindingKey,
-                                closureFrameDepth);
+                                closureFrameDepth, ident->name);
                             if (const auto targetPosition =
                                     findBindingPosition(
                                         state.bindingIdentity)) {
@@ -622,7 +623,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                     if (typeContainsFnDeep(state.type) && assign->value) {
                         adoptClosureValue(assign->value.get(),
                                           state.backendBindingKey,
-                                          closureFrameDepth);
+                                          closureFrameDepth, ident->name);
                         // The receiving binding may not sit in an
                         // outer scope than a captured owner, or
                         // the closure could be called after the
@@ -710,8 +711,74 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
         }
 
         const size_t closureFrameDepth = pendingClosureCaptureFrames.size();
+        // Reserve the destination place across the value:
+        // the store address (`bags[0].value = ...`, a field
+        // of a `get_mut` temporary) is materialized before
+        // the value exists, so mutating its owner in any
+        // branch of the value (`bags.push(...)` reallocating
+        // under the address, `pool.reset()` dropping the
+        // payload the store then drops again) conflicts
+        // exactly as the same mutation under a live carrier
+        // does. A destination rooted at a carrier binding
+        // (`cell.value = ...`, `view[0] = ...`) needs no
+        // reservation: the carrier's own token already
+        // guards the owner, and the last-use walker records
+        // the target use after the value. The reservation
+        // is two-phase (see BorrowToken::reservedPlace): a
+        // shared transient read in the value and a disjoint
+        // field mutation stay legal.
+        std::optional<BorrowToken> placeGuard;
+        // Compound assignment is two-phase by contract
+        // (`growing[0] += grow(ref mut growing)` reloads
+        // the element after the value), so only a plain
+        // store reserves its destination place.
+        if (assign->value && assign->op == "=") {
+            if (const auto targetPath =
+                    resolveBorrowPath(assign->target.get());
+                targetPath.has_value() &&
+                !targetPath->rootBindingIdentity.empty()) {
+                const auto rootIt =
+                    varStates.find(targetPath->rootName);
+                if (rootIt != varStates.end() &&
+                    rootIt->second.bindingIdentity ==
+                        targetPath->rootBindingIdentity &&
+                    !rootIt->second.type.isView() &&
+                    !isBorrowCarrierType(rootIt->second.type)) {
+                    BorrowToken guard = *targetPath;
+                    guard.viewKind = "ref mut";
+                    guard.reservedPlace = true;
+                    guard.borrowId = nextBorrowId++;
+                    guard.carrierBindingKey =
+                        "$place-guard-" +
+                        std::to_string(guard.borrowId);
+                    guard.reborrowAncestorIds.clear();
+                    // Pushed without the acquire conflict
+                    // check: a view already live over the
+                    // place is reported by the path-mutation
+                    // check after the value, exactly as
+                    // before; the reservation only adds the
+                    // conflicts the value itself creates.
+                    rootIt->second.activeBorrows.push_back(guard);
+                    placeGuard = guard;
+                }
+            }
+        }
         if (assign->value) {
             checkExpr(assign->value.get(), typeOfExpr(assign->value.get()).isOwned());
+        }
+        if (placeGuard.has_value()) {
+            const auto rootIt = varStates.find(placeGuard->rootName);
+            if (rootIt != varStates.end()) {
+                auto& borrows = rootIt->second.activeBorrows;
+                borrows.erase(
+                    std::remove_if(
+                        borrows.begin(), borrows.end(),
+                        [&](const BorrowToken& active) {
+                            return active.borrowId ==
+                                placeGuard->borrowId;
+                        }),
+                    borrows.end());
+            }
         }
         if (!pathReachable) {
             return;
@@ -726,12 +793,15 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             // closure store is already rejected by sema; a
             // container payload is the route that slipped.)
             const Expr* root = assign->target.get();
+            std::string placePath;
             while (root) {
                 if (const auto* member =
                         dynamic_cast<const MemberExpr*>(root)) {
+                    placePath = "." + member->member + placePath;
                     root = member->object.get();
                 } else if (const auto* index =
                                dynamic_cast<const IndexExpr*>(root)) {
+                    placePath = "[]" + placePath;
                     root = index->object.get();
                 } else {
                     break;
@@ -742,9 +812,25 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 const auto rootIt = varStates.find(rootIdent->name);
                 if (rootIt != varStates.end() &&
                     !rootIt->second.backendBindingKey.empty()) {
+                    // The stored closure's claim summary
+                    // travels to the place, so calling
+                    // `holder.f()` stamps the root exactly
+                    // as calling the maker result did.
+                    recordClaimSummary(
+                        rootIt->second.backendBindingKey + "|" +
+                            placePath,
+                        {}, claimSummaryOf(assign->value.get()));
                     duplicateClosureCaptureTokens(
                         assign->value.get(),
                         rootIt->second.backendBindingKey);
+                    if (!dynamic_cast<IdentExpr*>(
+                            assign->value.get())) {
+                        acquireCarrierCandidateTokens(
+                            assign->value.get(),
+                            typeOfExpr(assign->value.get()),
+                            rootIt->second.backendBindingKey,
+                            assign, 0, false);
+                    }
                     tagPendingClosureCaptures(
                         rootIt->second.backendBindingKey, closureFrameDepth);
                     if (const auto rootPosition = findBindingPosition(
@@ -917,7 +1003,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                     continue;
                 }
                 if (borrowTokensConflict(active, mutationTarget)) {
-                    reportError(assign, pathMutationConflictMessage(formatBorrowTarget(mutationTarget), active));
+                    reportError(assign, pathConflictMessage(formatBorrowTarget(mutationTarget), active));
                     reported = true;
                     break;
                 }
@@ -965,14 +1051,22 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
     if (auto* ifStmt = dynamic_cast<IfStmt*>(stmt)) {
         checkExpr(ifStmt->condition.get(), false);
 
+        const auto literalCondition =
+            literalBoolCondition(ifStmt->condition.get());
         const auto baseline = varStates;
         const bool baselineReachable = pathReachable;
         pathReachable = baselineReachable;
+        if (literalCondition == std::optional<bool>(false)) {
+            ++deadBranchDepth;
+        }
         enterScope(ifStmt->thenBlock.get(), ScopeKind::Normal);
         for (auto& stmtInBlock : ifStmt->thenBlock->statements) {
             checkStmt(stmtInBlock.get());
         }
         exitScope();
+        if (literalCondition == std::optional<bool>(false)) {
+            --deadBranchDepth;
+        }
         const auto thenState = retainExistingStates(baseline, varStates);
         const bool thenReachable = pathReachable;
 
@@ -981,11 +1075,17 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
         if (ifStmt->elseBlock) {
             varStates = baseline;
             pathReachable = baselineReachable;
+            if (literalCondition == std::optional<bool>(true)) {
+                ++deadBranchDepth;
+            }
             enterScope(ifStmt->elseBlock.get(), ScopeKind::Normal);
             for (auto& stmtInBlock : ifStmt->elseBlock->statements) {
                 checkStmt(stmtInBlock.get());
             }
             exitScope();
+            if (literalCondition == std::optional<bool>(true)) {
+                --deadBranchDepth;
+            }
             elseState = retainExistingStates(baseline, varStates);
             elseReachable = pathReachable;
         }
@@ -1028,11 +1128,17 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             if (loop->condition) {
                 checkExpr(loop->condition.get(), false);
             }
+            if (entry == LoopEntry::NeverEnter) {
+                ++deadBranchDepth;
+            }
             enterScope(loop->body.get(), ScopeKind::LoopBoundary);
             for (auto& stmtInBlock : loop->body->statements) {
                 checkStmt(stmtInBlock.get());
             }
             exitScope();
+            if (entry == LoopEntry::NeverEnter) {
+                --deadBranchDepth;
+            }
         }, entry);
         return;
     }
@@ -1257,6 +1363,22 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 const auto it = varStates.find(ident->name);
                 if (it != varStates.end()) {
                     carrierBorrow = it->second.lexicalBorrow;
+                    if (!carrierBorrow.has_value() &&
+                        it->second.isParameter) {
+                        // A parameter carrier has no lexical
+                        // token; name it as the payload's
+                        // provenance root so a closure
+                        // capturing the payload carries the
+                        // parameter's implicit provenance.
+                        BorrowToken token;
+                        token.rootName = ident->name;
+                        token.viewKind = "ref";
+                        token.rootBindingIdentity =
+                            it->second.bindingIdentity;
+                        token.carrierBindingKey =
+                            ident->backendBindingKey;
+                        carrierBorrow = token;
+                    }
                 }
                 scrutineeCarrierKey = ident->backendBindingKey;
                 if (pickBindsBorrowedPayload(pick->branches, pickedType)) {
@@ -1390,10 +1512,12 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                      pickTypeContainsOwned(pickedType, ownedVisiting));
             });
         std::optional<std::unordered_map<std::string, TrackedVar>> mergedState;
-        for (const auto& branch : pick->branches) {
+        for (size_t branchIndex = 0; branchIndex < pick->branches.size(); ++branchIndex) {
+            const auto& branch = pick->branches[branchIndex];
             varStates = baseline;
             if (prePickScrutinee.has_value() &&
-                !pickBranchConsumesScrutinee(branch, pickedType)) {
+                !pickBranchConsumesScrutinee(
+                    pick->branches, branchIndex, pickedType)) {
                 varStates[prePickScrutinee->first] =
                     prePickScrutinee->second;
             }
@@ -1508,7 +1632,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
         if (typeContainsFnDeep(okType)) {
             adoptClosureValue(tryStmt->expr.get(),
                               tryStmt->backendBindingKey,
-                              tryClosureFrameDepth);
+                              tryClosureFrameDepth, tryStmt->name);
         } else if (isBorrowCarrierType(okType)) {
             // Carrier payload of a closure literal call: its
             // capture clone guards the owner until this
@@ -1539,6 +1663,16 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                 const auto it = varStates.find(ident->name);
                 if (it != varStates.end() && it->second.lexicalBorrow.has_value()) {
                     tryState.lexicalBorrow = it->second.lexicalBorrow;
+                } else if (it != varStates.end() &&
+                           it->second.isParameter) {
+                    BorrowToken token;
+                    token.rootName = ident->name;
+                    token.viewKind = "ref";
+                    token.rootBindingIdentity =
+                        it->second.bindingIdentity;
+                    token.carrierBindingKey =
+                        tryStmt->backendBindingKey;
+                    tryState.lexicalBorrow = token;
                 }
             } else if (auto token = resolveBorrowToken(tryStmt->expr.get(), outcomeType)) {
                 token->borrowId = nextBorrowId++;

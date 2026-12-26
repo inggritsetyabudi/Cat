@@ -61,11 +61,13 @@ void SemanticAnalyzer::analyze(ModuleDecl* module) {
     bool hasMaybe = false;
     bool hasResult = false;
     bool hasArenaError = false;
+    bool hasCStrError = false;
     for (const auto& decl : module->declarations) {
         if (auto* choice = dynamic_cast<ChoiceDecl*>(decl.get())) {
             if (choice->name == "Maybe") hasMaybe = true;
             if (choice->name == "Result") hasResult = true;
             if (choice->name == "ArenaError") hasArenaError = true;
+            if (choice->name == "CStrError") hasCStrError = true;
         }
     }
 
@@ -124,6 +126,24 @@ void SemanticAnalyzer::analyze(ModuleDecl* module) {
         }
         module->declarations.insert(
             module->declarations.begin(), std::move(arenaErrorChoice));
+    }
+
+    if (!hasCStrError) {
+        // CStrError is the payload-less failure choice of
+        // `Str.as_c_str()` / `String.as_c_str()` (Setya,
+        // 2026-12-26): `pick text.as_c_str() { Ok(c) { ... }
+        // Fail(error) { ... } }` discriminates InteriorNul (a NUL
+        // byte inside the text) from NotTerminated (a Str view
+        // whose following byte is not the terminator).
+        auto cStrErrorChoice = std::make_unique<ChoiceDecl>();
+        cStrErrorChoice->name = "CStrError";
+        for (const char* tag : {"InteriorNul", "NotTerminated"}) {
+            ChoiceVariant variant;
+            variant.tag = tag;
+            cStrErrorChoice->variants.push_back(std::move(variant));
+        }
+        module->declarations.insert(
+            module->declarations.begin(), std::move(cStrErrorChoice));
     }
 
     validateNameCasing(module);

@@ -1068,6 +1068,133 @@ def run_artifact_guard_tests(root: Path) -> None:
             fail(f"forged {label} default output must be refused", refused)
         if fake_default.read_bytes() != forged_elf(elf_type):
             fail(f"forged {label} refusal modified the sentinel", refused)
+    # A minimal forged legacy symtab is not proof either
+    # (integrasi32): FILE `claw` + defined `main` symbols
+    # without a genuine artifact's structure (sized global
+    # FUNC main in executable code; entry + program headers
+    # for an executable) are refused byte-identical at both
+    # implicit paths.
+    def forged_symtab_elf(elf_type: int) -> bytes:
+        import struct
+        strtab = b"\x00claw\x00main\x00"
+        shstr = b"\x00.symtab\x00.strtab\x00.shstrtab\x00"
+        def sym(name, info, shndx):
+            return struct.pack("<IBBHQQ", name, info, 0, shndx, 0, 0)
+        symtab = (sym(0, 0, 0) + sym(1, 0x04, 0xfff1)
+                  + sym(6, 0x12, 1))
+        symoff = 64
+        stroff = symoff + len(symtab)
+        shstroff = stroff + len(strtab)
+        shoff = (shstroff + len(shstr) + 7) & ~7
+        header = bytearray(64)
+        header[0:4] = b"\x7fELF"
+        header[4] = 2
+        header[5] = 1
+        header[6] = 1
+        struct.pack_into("<HHIQQQIHHHHHH", header, 16, elf_type,
+                         62, 1, 0, 0, shoff, 0, 64, 0, 0, 64, 4, 3)
+        def section(name, typ, offset, size, link, info, align,
+                    entsize):
+            return struct.pack("<IIQQQQIIQQ", name, typ, 0, 0,
+                               offset, size, link, info, align,
+                               entsize)
+        sections = b"".join([
+            section(0, 0, 0, 0, 0, 0, 0, 0),
+            section(1, 2, symoff, len(symtab), 2, 1, 8, 24),
+            section(9, 3, stroff, len(strtab), 0, 0, 1, 0),
+            section(17, 3, shstroff, len(shstr), 0, 0, 1, 0),
+        ])
+        data = bytes(header) + symtab + strtab + shstr
+        data += b"\x00" * (shoff - len(data)) + sections
+        return data + b"SENTINEL-USER-DATA\n"
+    forged_obj = collide / "forged-symtab.cat.o"
+    forged_obj.write_bytes(forged_symtab_elf(1))
+    refused = run("build", hello, collide / "forged-symtab")
+    if refused.returncode != 1 \
+            or "not a prior Claw build artifact" not in refused.stderr:
+        fail("forged legacy symtab .cat.o must be refused", refused)
+    if forged_obj.read_bytes() != forged_symtab_elf(1) \
+            or (collide / "forged-symtab").exists():
+        fail("forged symtab refusal modified the sentinel", refused)
+    forged_project = collide / "forged-symtab-project"
+    (forged_project / "build").mkdir(parents=True)
+    (forged_project / "app.cat").write_text(
+        'fn main() -> Int32 { println("app") return 0 }\n',
+        encoding="utf-8")
+    forged_default = forged_project / "build" / f"app{EXE_SUFFIX}"
+    forged_default.write_bytes(forged_symtab_elf(3))
+    refused = run("build", forged_project / "app.cat",
+                  cwd=forged_project)
+    if refused.returncode != 1 \
+            or "not a prior Claw build artifact" not in refused.stderr:
+        fail("forged legacy symtab default output must be refused",
+             refused)
+    if forged_default.read_bytes() != forged_symtab_elf(3):
+        fail("forged symtab default refusal modified the sentinel",
+             refused)
+    # A genuine pre-marker artifact still rebuilds: zero the
+    # marker magic in a real build's executable and .cat.o
+    # and the structural legacy proof accepts both.
+    legacy_out = collide / "legacy-genuine"
+    assert_build(run("build", hello, legacy_out), legacy_out,
+                 "debug + unoptimized")
+    for artifact in (legacy_out, Path(str(legacy_out) + ".cat.o")):
+        data = artifact.read_bytes().replace(
+            b"claw-artifact-v1\n", b"\x00" * 17)
+        artifact.write_bytes(data)
+    assert_build(run("build", hello, legacy_out), legacy_out,
+                 "debug + unoptimized")
+    # One lone legacy-shaped build-info file proves nothing;
+    # the complete exact-form trio a structured build writes
+    # together rebuilds (integrasi32).
+    for label, files in (
+            ("lone-version",
+             {"compiler-version": b"0.3.0\n"}),
+            ("lone-json",
+             {"build.json": b'{"name":"p","profile":"debug",'
+                            b'"entry":"main.cat"}\n'}),
+            ("lone-deps", {"dependency-info": b""})):
+        lone_project = collide / label
+        lone_project.mkdir()
+        (lone_project / "claw.toml").write_text(
+            '[project]\nname = "p"\nversion = "0.1.0"\n'
+            'edition = "2025"\nentry = "main.cat"\n\n'
+            '[dependencies]\n', encoding="utf-8")
+        (lone_project / "main.cat").write_text(
+            'fn main() -> Int32 { println("lone") return 0 }\n',
+            encoding="utf-8")
+        lone_info = (lone_project / "target" / "debug"
+                     / "build-info")
+        lone_info.mkdir(parents=True)
+        for name, content in files.items():
+            (lone_info / name).write_bytes(content)
+        refused = run("build", lone_project, cwd=collide)
+        if refused.returncode != 1 \
+                or "implicit build-info path" not in refused.stderr:
+            fail(f"lone legacy build-info {label} must be refused",
+                 refused)
+        for name, content in files.items():
+            if (lone_info / name).read_bytes() != content:
+                fail(f"lone legacy {label} refusal modified the "
+                     "sentinel", refused)
+    trio_project = collide / "legacy-trio"
+    trio_project.mkdir()
+    (trio_project / "claw.toml").write_text(
+        '[project]\nname = "p"\nversion = "0.1.0"\n'
+        'edition = "2025"\nentry = "main.cat"\n\n'
+        '[dependencies]\n', encoding="utf-8")
+    (trio_project / "main.cat").write_text(
+        'fn main() -> Int32 { println("trio") return 0 }\n',
+        encoding="utf-8")
+    trio_info = trio_project / "target" / "debug" / "build-info"
+    trio_info.mkdir(parents=True)
+    (trio_info / "build.json").write_bytes(
+        b'{"name":"p","profile":"debug","entry":"main.cat"}\n')
+    (trio_info / "compiler-version").write_bytes(b"0.2.0\n")
+    (trio_info / "dependency-info").write_bytes(b"")
+    built = run("build", trio_project, cwd=collide)
+    if built.returncode != 0:
+        fail("genuine legacy build-info trio must rebuild", built)
     # Explicit output symlink (Setya, 26 Dec 2026): followed to
     # its regular-file target, target replaced, link preserved;
     # the .cat.o lands beside the named output. A symlink (or
@@ -1206,6 +1333,23 @@ def run_artifact_guard_tests(root: Path) -> None:
         if refused.returncode != 1 \
                 or "symlink loop" not in refused.stderr:
             fail("output symlink loop must be refused by name",
+                 refused)
+        # A chain longer than the 40-hop limit is refused
+        # naming the limit, not mislabeled a loop.
+        long_dir = collide / "long-chain"
+        long_dir.mkdir()
+        for i in range(46, 0, -1):
+            (long_dir / f"link{i}").symlink_to(
+                long_dir / f"link{i + 1}")
+        refused = run("build", hello, long_dir / "link1")
+        if refused.returncode != 1 \
+                or "symlink chain longer than 40 hops" \
+                not in refused.stderr \
+                or "symlink loop" in refused.stderr:
+            fail("over-long output symlink chain must name "
+                 "the hop limit", refused)
+        if (long_dir / "link47").exists():
+            fail("over-long chain refusal created its target",
                  refused)
         os.mkfifo(chain_dir / "pipe")
         (chain_dir / "fifo-out").symlink_to(chain_dir / "pipe")

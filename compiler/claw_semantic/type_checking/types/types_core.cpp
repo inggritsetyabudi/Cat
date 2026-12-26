@@ -76,6 +76,14 @@ bool isBuiltinChoiceTemplateDecl(const ChoiceDecl& choice) {
             caseIs(0, "StaleId", {}) && caseIs(1, "ForeignId", {}) &&
             caseIs(2, "OutOfBounds", {});
     }
+    if (choice.name == "CStrError") {
+        // Builtin failure choice of Str/String.as_c_str (Setya,
+        // 2026-12-26): InteriorNul for a NUL byte inside the text,
+        // NotTerminated for a Str view whose following byte is not
+        // the terminator. Discriminated with an ordinary `pick`.
+        return choice.typeParams.empty() && choice.variants.size() == 2 &&
+            caseIs(0, "InteriorNul", {}) && caseIs(1, "NotTerminated", {});
+    }
     return false;
 }
 
@@ -166,7 +174,12 @@ std::string describeImpl(
         type.viewKind == "ref" && type.viewScope.empty() &&
         type.scopeName.empty() &&
         (type.name == "Str" || type.name == "Span");
-    if (!type.viewKind.empty() && !redundantViewPrefix) {
+    // `raw CStr` is the surface/diagnostic spelling; the IR
+    // spelling is plain `CStr` so backend type parsing sees one
+    // pointer type, exactly like `ref Str` folds to `Str`.
+    const bool rawCStrPrefix = type.name == "CStr" &&
+        type.viewKind == "raw" && !diagnostic;
+    if (!type.viewKind.empty() && !redundantViewPrefix && !rawCStrPrefix) {
         out << surfaceViewPrefix(type.viewKind);
         if (!type.viewScope.empty()) {
             out << "[" << type.viewScope << "]";
@@ -557,6 +570,24 @@ bool typeMayCarryBorrow(const ResolvedType& type) {
         });
 }
 
+bool typeContainsFnValue(const ResolvedType& type) {
+    if (type.name == "Fn") {
+        return true;
+    }
+    if (type.name == "Id") {
+        return false;
+    }
+    return std::any_of(
+        type.params.begin(), type.params.end(),
+        [](const ResolvedType& param) {
+            return typeContainsFnValue(param);
+        });
+}
+
+bool typeMayCarryProvenance(const ResolvedType& type) {
+    return typeMayCarryBorrow(type) || typeContainsFnValue(type);
+}
+
 ViewSourceExpr unionViewSources(ViewSourceExpr left,
                                 const ViewSourceExpr& right) {
     left.unknown = left.unknown || right.unknown;
@@ -702,7 +733,8 @@ void deriveConservativeViewReturnSource(FunctionSignature& signature) {
     // ...)` returning `Set[String]`), while a carrier
     // instantiation of an unproven equation is already
     // guarded by the caller's candidate set.
-    if (!typeCarriesBorrow(signature.returnType) ||
+    if ((!typeCarriesBorrow(signature.returnType) &&
+         !typeContainsFnValue(signature.returnType)) ||
         signature.hasViewReturnSourceSummary()) {
         return;
     }

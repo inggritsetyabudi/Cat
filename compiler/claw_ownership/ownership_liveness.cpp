@@ -60,7 +60,14 @@
 // and writing through a `ref mut` carrier (`cell = 5`,
 // `cell = Some(...)`)
 // is a use, never a kill, exactly as in
-// ownership_statements.cpp. Defining a carrier binding is a
+// ownership_statements.cpp. That use is recorded after the
+// right-hand side, because the store through the carrier
+// happens only once the value exists: recording it first
+// made the borrow dead inside every branch of the value
+// (`cell = if flag { pool.reset(); None } else { ... }`
+// released the carrier in the branch, reset dropped the
+// payload, and the store then dropped it again). Defining
+// a carrier binding is a
 // kill of that binding, so a loop-local carrier reborn each
 // iteration does not keep the previous iteration's borrow
 // alive; a shadowed same-name define or rebind has a
@@ -755,9 +762,19 @@ struct LastUseWalker {
                 noteKill(target->name, target->backendBindingKey);
             } else {
                 // The target is a use too: writing through a
-                // carrier (`cell = 5`) reads the carrier binding.
-                expr(assign->target.get());
+                // carrier (`cell = 5`) reads the carrier
+                // binding, and a place target (`bags[0].value
+                // = ...`) reads its root place. Both reads
+                // happen at the store, after the right-hand
+                // side has evaluated, so they are recorded
+                // after it: an owner mutation in any branch
+                // of the value (`cell = if flag {
+                // pool.reset(); None } else { ... }`) then
+                // still sees the carrier borrow live, exactly
+                // as the same mutation in a preceding
+                // statement does.
                 expr(assign->value.get());
+                expr(assign->target.get());
             }
         } else if (const auto* binding = dynamic_cast<const BindingStmt*>(node)) {
             adoptedValue(binding->value.get());
@@ -1012,7 +1029,29 @@ void OwnershipChecker::releaseDeadLexicalBorrows(const Stmt* stmt) {
             continue;
         }
         const auto lastUse = lastUseByName.find(name);
-        if (!outerCarrierInLoop &&
+        // The textual shortcut is only sound when no use
+        // event sits after this statement in walker order:
+        // a write-through target use is recorded after the
+        // value it stores, so its span (`cell = if flag {
+        // pool.reset(); None } else { ... }`, the target on
+        // an earlier line than the branch) is textually
+        // before the branch statement while the use itself
+        // runs after it. Such a carrier falls through to
+        // the flow proof, which sees the deferred use.
+        bool useEventAfterStmt = false;
+        if (stmtSeq != stmtSequence.end()) {
+            if (const auto events = carrierEventsByName.find(name);
+                events != carrierEventsByName.end()) {
+                useEventAfterStmt = std::any_of(
+                    events->second.begin(), events->second.end(),
+                    [&](const CarrierLivenessEvent& event) {
+                        return event.kind ==
+                                CarrierEventKind::Use &&
+                            event.sequence > stmtSeq->second;
+                    });
+            }
+        }
+        if (!outerCarrierInLoop && !useEventAfterStmt &&
             (lastUse == lastUseByName.end() ||
              spanBefore(lastUse->second, stmt->span))) {
             dead.push_back(DeadCarrier{name, borrowIds, state.lexicalBorrow});

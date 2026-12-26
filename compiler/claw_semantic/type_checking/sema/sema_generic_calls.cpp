@@ -185,6 +185,16 @@ bool SemanticAnalyzer::analyzeGenericCall(
             reportError(call->args[i].get(),
                         opaqueExternalValueUseMessage(argType, "call argument"), "CAT0115");
         }
+        if (containsCStrType(argType)) {
+            // A generic parameter is still Cat storage: a
+            // `raw CStr` borrow cannot cross into generic code,
+            // where it could be stored or returned untracked.
+            reportError(
+                call->args[i].get(),
+                cStrConfinementMessage(
+                    "be passed through a generic type parameter"),
+                "CAT0115");
+        }
         argTypes.push_back(argType);
     }
 
@@ -260,6 +270,16 @@ bool SemanticAnalyzer::analyzeGenericCall(
         if (argType.isOpaqueExternal()) {
             reportError(call->args[i].get(),
                         opaqueExternalValueUseMessage(argType, "call argument"), "CAT0115");
+        }
+        if (containsCStrType(argType)) {
+            // A generic parameter is still Cat storage: a
+            // `raw CStr` borrow cannot cross into generic code,
+            // where it could be stored or returned untracked.
+            reportError(
+                call->args[i].get(),
+                cStrConfinementMessage(
+                    "be passed through a generic type parameter"),
+                "CAT0115");
         }
         argTypes[i] = argType;
         if (!argType.isUnknown()) {

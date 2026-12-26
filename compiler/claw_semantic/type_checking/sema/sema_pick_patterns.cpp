@@ -822,7 +822,7 @@ std::vector<ResolvedType> SemanticAnalyzer::analyzePickBranches(
                 false,
                 "Duplicate pick binding: " + node->name,
                 node->span,
-                patternValid && typeCarriesBorrow(bindingType)
+                patternValid && typeMayCarryFnProvenance(bindingType)
                     ? resolveViewSources(scrutinee)
                     : std::nullopt,
                 nullptr,

@@ -225,7 +225,7 @@ bool isScalarShowDefaultType(const std::string& name) {
     static const std::unordered_set<std::string> scalars = {
         "Bool", "Char", "Int8", "Int16", "Int32", "Int64", "Int128",
         "UInt8", "UInt16", "UInt32", "UInt64", "UInt128", "USize",
-        "Float32", "Float64", "Unit", "ArenaError"};
+        "Float32", "Float64", "Unit", "ArenaError", "CStrError"};
     return scalars.contains(name);
 }
 

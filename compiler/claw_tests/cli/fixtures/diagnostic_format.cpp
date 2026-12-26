@@ -36,5 +36,24 @@ int main() {
     Diagnostic unavailable("parse", "source unavailable", {1, 1, 1});
     require(formatBuildDiagnostic(unavailable, "missing.cat", {}).find('^') == std::string::npos,
         "unavailable source must not get invented caret");
+    // Terminal-injection guard: ESC/OSC bytes and invalid
+    // UTF-8 (a surrogate) in the echoed source line and in
+    // the message become '?', never raw control bytes.
+    Diagnostic hostile("parse",
+        std::string("bad \x1b[31mname\x07"),
+        {1, 1, 1});
+    const std::string hostileSource =
+        std::string("x // \x1b]8;;http://evil\x07click\x1b]8;;\x07 ")
+        + "\xed\xa0\x80\n";
+    const auto hostileOut =
+        formatBuildDiagnostic(hostile, "evil.cat", hostileSource);
+    require(hostileOut.find('\x1b') == std::string::npos,
+            "no ESC byte in diagnostic echo");
+    require(hostileOut.find('\x07') == std::string::npos,
+            "no BEL byte in diagnostic echo");
+    require(hostileOut.find("\xed\xa0\x80") == std::string::npos,
+            "no raw surrogate bytes in diagnostic echo");
+    require(hostileOut.find("???") != std::string::npos,
+            "surrogate bytes echoed as question marks");
     std::cout << "[diagnostic-format/pass] compact spans, tabs, labels and legacy contract\n";
 }

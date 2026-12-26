@@ -1,0 +1,50 @@
+// Static claim through a stored closure (integrasi32):
+// `Vec[fn() -> ref mut Pool[T, N]]` inferred and annotated,
+// a direct closure binding, an if-merge of two claim
+// closures, and a Maybe payload all claim their static
+// Pool exactly once through `take()`, and mutation through
+// the returned handle reaches the static storage. The
+// signature's `ref mut` result is a view passed at call
+// time, not stored storage; Pool is inline storage, so
+// the return carries the owner's address like `ref Array`.
+static vec_pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+static direct_pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+static merge_pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+static maybe_pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+
+fn ready() -> Bool {
+    return true
+}
+
+fn main() -> Int32 {
+    var fs: Vec[fn() -> ref mut Pool[Int32, 4]] =
+        vec[|| vec_pool.take()]
+    var claimed = fs[0]()
+    val first = claimed.alloc(41)
+    println(claimed.get(first))
+    println(claimed.len())
+
+    val claim = || direct_pool.take()
+    var direct = claim()
+    val second = direct.alloc(42)
+    println(direct.get(second))
+
+    val merged = if ready() {
+        || merge_pool.take()
+    } else {
+        || merge_pool.take()
+    }
+    var merged_claim = merged()
+    println(merged_claim.len())
+
+    var slot: Maybe[fn() -> ref mut Pool[Int32, 4]] =
+        Some(|| maybe_pool.take())
+    pick slot {
+        Some(f) {
+            var taken = f()
+            println(taken.len())
+        }
+        None { println(9) }
+    }
+    return 0
+}

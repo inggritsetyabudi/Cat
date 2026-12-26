@@ -1773,9 +1773,14 @@ bool inferredChoiceStoresBorrow(const ResolvedType& type) {
         type.name == "Result" && type.params.size() == 2 &&
         type.params.front().isView() &&
         type.params.front().viewScope.empty() &&
-        type.params[1].name == "ArenaError" &&
-        type.params[1].params.empty() &&
-        type.params[1].viewKind.empty();
+        ((type.params[1].name == "ArenaError" &&
+          type.params[1].params.empty() &&
+          type.params[1].viewKind.empty()) ||
+         (type.params.front().name == "CStr" &&
+          type.params.front().viewKind == "raw" &&
+          type.params[1].name == "CStrError" &&
+          type.params[1].params.empty() &&
+          type.params[1].viewKind.empty()));
     if (trackedMaybeRef || trackedMaybeSpan || trackedArenaResult) {
         return false;
     }

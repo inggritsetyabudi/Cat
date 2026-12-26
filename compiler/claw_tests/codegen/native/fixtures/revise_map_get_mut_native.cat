@@ -65,6 +65,10 @@ fn lookup_mut(table: ref mut Map[Int32, Int32], key: ref Int32) -> Maybe[ref mut
     return table.get_mut(key)
 }
 
+fn wrap_mut[T](table: ref mut Map[Int32, T], key: ref Int32) -> Maybe[ref mut T] {
+    return table.get_mut(key)
+}
+
 fn main() -> Int32 {
     // Scalar value: mutate in place, absent key is None, the
     // order and the other entries are untouched.
@@ -280,6 +284,19 @@ fn main() -> Int32 {
     }
     pick returned.get(ref one) {
         Some(value) { println(value) }
+        None { println("missing") }
+    }
+
+    // Write-only payload through a generic wrapper return:
+    // the assignment through the carrier is the use, so no
+    // CAT0301 in debug and no release rejection.
+    var wrapped = map{1: "alpha".to_string()}
+    pick wrap_mut(ref mut wrapped, ref one) {
+        Some(value) { value = "beta-longer".to_string() }
+        None { println("missing") }
+    }
+    pick wrapped.get(ref one) {
+        Some(value) { println(value.clone()) }
         None { println("missing") }
     }
     return 0

@@ -1,0 +1,12 @@
+// Implicit fn provenance across modules (Setya,
+// 2026-12-26): the `share` functions return/store a
+// `move` closure capturing a carrier parameter; the
+// provenance is derived deterministically from the
+// parameters, with no surface syntax in either module.
+share fn make_len(text: ref String) -> fn() -> USize {
+    return move || text.len()
+}
+
+share fn stash_len(text: ref String, box: ref mut Vec[fn() -> USize]) {
+    box.push(move || text.len())
+}

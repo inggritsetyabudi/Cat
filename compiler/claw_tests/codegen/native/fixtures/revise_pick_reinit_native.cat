@@ -1,4 +1,13 @@
+// Pick reinitialization, including the wildcard form
+// (integrasi32): a `_` branch left with only payload-less
+// variants never moved the holder, exactly like spelling
+// `None`, so a write-back in the consuming branch makes
+// the holder readable again after the pick. A wildcard
+// that may still match an owned payload stays consumed
+// (frontend fixtures).
 shape Wrap[T] { inner: T }
+
+choice Slot { full(String), empty, blank }
 
 fn main() -> Int32 {
     var holder: Maybe[Wrap[Pool[Int32, 4]]] =
@@ -32,6 +41,48 @@ fn main() -> Int32 {
     println(n)
     pick nested {
         Some(w) { println(w.inner.inner.len()) }
+        None { println(9) }
+    }
+
+    var text: Maybe[String] = Some("hi".to_string())
+    pick text {
+        Some(s) {
+            println(s.len())
+            text = Some(s)
+        }
+        _ { println(0) }
+    }
+    pick text {
+        Some(s) { println(s.len()) }
+        None { println(9) }
+    }
+
+    var slot: Slot = full("cat".to_string())
+    val m: Int32 = pick slot {
+        full(s) {
+            println(s.len())
+            slot = full(s)
+            3
+        }
+        _ { 0 }
+    }
+    println(m)
+    pick slot {
+        full(s) { println(s.len()) }
+        empty { println(8) }
+        blank { println(9) }
+    }
+
+    var absent: Maybe[String] = None
+    pick absent {
+        Some(s) {
+            println(s.len())
+            absent = Some(s)
+        }
+        _ { absent = Some("new".to_string()) }
+    }
+    pick absent {
+        Some(s) { println(s.len()) }
         None { println(9) }
     }
     return 0

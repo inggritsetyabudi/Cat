@@ -704,7 +704,8 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         type = analyzePickExpr(pickExpr, expectedType, valueRequired);
     } else if (auto* shapeInit = dynamic_cast<ShapeInitExpr*>(expr)) {
         if (shapeInit->name == "Arena" || shapeInit->name == "Pool" ||
-            shapeInit->name == "Id" || shapeInit->name == "ArenaError") {
+            shapeInit->name == "Id" || shapeInit->name == "ArenaError" ||
+            shapeInit->name == "CStrError") {
             reportError(
                 shapeInit,
                 shapeInit->name == "Arena"
@@ -716,6 +717,9 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                     : shapeInit->name == "ArenaError"
                           ? "`ArenaError` is a choice, not a shape; its cases are "
                             "`StaleId`, `ForeignId` and `OutOfBounds`, handled with `pick`."
+                    : shapeInit->name == "CStrError"
+                          ? "`CStrError` is a choice, not a shape; its cases are "
+                            "`InteriorNul` and `NotTerminated`, handled with `pick`."
                           : "`" + shapeInit->name +
                                 "` cannot be constructed directly; handles only come from "
                                 "`arena.alloc(...)` or `arena.try_alloc(...)`.", "CAT0104");
@@ -1016,15 +1020,21 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             return type;
         }
         const auto sym = identSymbol;
-        if (canonicalTypeName(ident->name) == "ArenaError" &&
+        if ((canonicalTypeName(ident->name) == "ArenaError" ||
+             canonicalTypeName(ident->name) == "CStrError") &&
             (!sym || sym->kind == SymbolKind::Choice)) {
             // The injected builtin choice declaration makes the name
             // resolve; as a value it is still a type, not a case.
             reportError(
                 ident,
-                "`ArenaError` is a type, not a value; it only appears as the "
-                "failure payload of `try_get` / `try_get_mut`, and its cases "
-                "(`StaleId`, `ForeignId`, `OutOfBounds`) are handled with `pick`.", "CAT0116");
+                canonicalTypeName(ident->name) == "ArenaError"
+                    ? "`ArenaError` is a type, not a value; it only appears as the "
+                      "failure payload of `try_get` / `try_get_mut`, and its cases "
+                      "(`StaleId`, `ForeignId`, `OutOfBounds`) are handled with `pick`."
+                    : "`CStrError` is a type, not a value; it only appears as the "
+                      "failure payload of `as_c_str()`, and its cases "
+                      "(`InteriorNul`, `NotTerminated`) are handled with `pick`.",
+                "CAT0116");
             type = makeUnknownType(ident->name);
         } else if (!sym && (canonicalTypeName(ident->name) == "Arena" ||
                             canonicalTypeName(ident->name) == "Pool" ||
@@ -2625,6 +2635,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
         }
     } else if (auto* call = dynamic_cast<CallExpr*>(expr)) {
         if (analyzeCallExpr(call, expectedType, type)) {
+            recordCallStoreEffects(call);
             return type;
         }
     } else if (auto* member = dynamic_cast<MemberExpr*>(expr)) {
@@ -2758,7 +2769,8 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
             }
         }
         if (!objectType.isUnknown()) {
-            if (objectType.name == "Id" || objectType.name == "ArenaError") {
+            if (objectType.name == "Id" || objectType.name == "ArenaError" ||
+                objectType.name == "CStrError") {
                 reportError(
                     spanOr(member->memberSpan, member->span),
                     "`" + objectType.describeDiagnostic() +
@@ -2766,7 +2778,10 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                         (objectType.name == "Id"
                              ? "pass the handle to `arena.get(id)`, `arena.get_mut(id)`, "
                                "`arena.try_get(id)` or `arena.try_get_mut(id)`."
-                             : "discriminate it with `pick` (`StaleId`, `ForeignId`, `OutOfBounds`)."), "CAT0103");
+                             : objectType.name == "ArenaError"
+                                   ? "discriminate it with `pick` (`StaleId`, `ForeignId`, `OutOfBounds`)."
+                                   : "discriminate it with `pick` (`InteriorNul`, `NotTerminated`)."),
+                    "CAT0103");
                 type = makeUnknownType(member->member);
             } else if (objectType.isOpaqueExternal()) {
                 reportError(member->object.get(), opaqueExternalValueUseMessage(objectType, "member access"), "CAT0115");
@@ -2902,6 +2917,68 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                         }
                         type = adaptMemberType(objectType, fieldType);
                     }
+                }
+            }
+        }
+    }
+
+    if (auto* call = dynamic_cast<CallExpr*>(expr)) {
+        // Calls analyzeCallExpr does not claim (builtin
+        // container methods among them) fall through to the
+        // generic call path above; their store effects are
+        // recorded here, once their arguments are analyzed.
+        recordCallStoreEffects(call);
+    }
+    // `raw CStr` confinement for the consuming expression
+    // forms: operators, indexing, member access, borrowing,
+    // tuple/collection literals and shape fields all store or
+    // read the borrow outside its one legal sink (a `foreign c`
+    // argument inside `raw { }`, checked at the call site).
+    // Binding, `pick` scrutinee and `try` operand are the legal
+    // local forms and never reach this check as children.
+    {
+        std::vector<const Expr*> consumed;
+        const char* action = nullptr;
+        if (const auto* binary = dynamic_cast<const BinaryExpr*>(expr)) {
+            consumed = {binary->left.get(), binary->right.get()};
+            action = "be used in an operator or comparison";
+        } else if (const auto* unary = dynamic_cast<const UnaryExpr*>(expr)) {
+            consumed = {unary->operand.get()};
+            action = "be used in an operator or cast";
+        } else if (const auto* index = dynamic_cast<const IndexExpr*>(expr)) {
+            consumed = {index->object.get(), index->index.get()};
+            action = "be indexed or used as an index";
+        } else if (const auto* member = dynamic_cast<const MemberExpr*>(expr)) {
+            consumed = {member->object.get()};
+            action = "be read through a field or method";
+        } else if (const auto* borrow = dynamic_cast<const BorrowExpr*>(expr)) {
+            consumed = {borrow->target.get()};
+            action = "be borrowed again";
+        } else if (const auto* tuple = dynamic_cast<const TupleExpr*>(expr)) {
+            for (const auto& element : tuple->elements) {
+                consumed.push_back(element.get());
+            }
+            action = "be stored in a tuple";
+        } else if (const auto* array = dynamic_cast<const ArrayExpr*>(expr)) {
+            for (const auto& element : array->elements) {
+                consumed.push_back(element.get());
+            }
+            action = "be stored in a collection";
+        } else if (const auto* shapeInit =
+                       dynamic_cast<const ShapeInitExpr*>(expr)) {
+            for (const auto& field : shapeInit->fields) {
+                consumed.push_back(field.value.get());
+            }
+            action = "be stored in a shape field";
+        }
+        if (action != nullptr) {
+            for (const Expr* child : consumed) {
+                const auto childIt = analysisResult.exprTypes.find(child);
+                if (childIt != analysisResult.exprTypes.end() &&
+                    containsCStrType(childIt->second)) {
+                    reportError(
+                        child, cStrConfinementMessage(action),
+                        "CAT0115");
                 }
             }
         }

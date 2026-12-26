@@ -54,14 +54,17 @@ VEC_OWNED_TRY = (
     "stored\n5\n10\nstored\n6\n5\n",
     "5\n4\n10\nstored\n5\n5\n",
 )
-VEC_OWNED_REPORT = "alloc-report size=5 allocations=2 frees=2 overflow=0\n"
-ARENA_REPORT = "alloc-report size=3 allocations=2 frees=2 overflow=0\n"
+# String allocation is capacity + 1 (NUL terminator invariant,
+# as_c_str 2026-12-26), so the 5-byte "eeeee" buffers report
+# at size 6 and the 3-byte "cat" buffers at size 4.
+VEC_OWNED_REPORT = "alloc-report size=6 allocations=2 frees=2 overflow=0\n"
+ARENA_REPORT = "alloc-report size=4 allocations=2 frees=2 overflow=0\n"
 QUEUE_OWNED_TRY = (
     FIXTURES / "revise_queue_try_push_oom.cat",
     "stored\n5\n15\nstored\n6\n20\n",
     "5\n4\n10\nstored\n5\n15\n",
 )
-QUEUE_OWNED_REPORT = "alloc-report size=5 allocations=2 frees=2 overflow=0\n"
+QUEUE_OWNED_REPORT = "alloc-report size=6 allocations=2 frees=2 overflow=0\n"
 # Zero-size elements (Setya, 2026-12-25): cap 4 -> 8 at the
 # one-byte dummy stride is an 8-byte realloc; the report pins
 # that buffer allocated and freed exactly once.
@@ -277,7 +280,7 @@ def main() -> int:
     build(claw, owned_source, owned_output, artifacts)
     expect_exact(
         "default vec owned control",
-        execute(owned_output, artifacts, interposer, report_size=5),
+        execute(owned_output, artifacts, interposer, report_size=6),
         owned_control,
         VEC_OWNED_REPORT,
     )
@@ -285,7 +288,7 @@ def main() -> int:
     expect_exact(
         "default vec owned try_push OOM",
         execute(owned_output, artifacts, interposer, "realloc:192",
-                report_size=5),
+                report_size=6),
         owned_failed,
         VEC_OWNED_REPORT,
     )
@@ -296,7 +299,7 @@ def main() -> int:
     build(claw, queue_source, queue_output, artifacts)
     expect_exact(
         "default queue owned control",
-        execute(queue_output, artifacts, interposer, report_size=5),
+        execute(queue_output, artifacts, interposer, report_size=6),
         queue_control,
         QUEUE_OWNED_REPORT,
     )
@@ -304,7 +307,7 @@ def main() -> int:
     expect_exact(
         "default queue owned try_push OOM",
         execute(queue_output, artifacts, interposer, "realloc:192",
-                report_size=5),
+                report_size=6),
         queue_failed,
         QUEUE_OWNED_REPORT,
     )
@@ -345,7 +348,7 @@ def main() -> int:
         expect_exact(
             f"default arena try_alloc {label} OOM",
             execute(arena_output, artifacts, interposer, spec,
-                    report_size=3),
+                    report_size=4),
             arena_failed,
             ARENA_REPORT,
         )

@@ -251,11 +251,23 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             }
         }
 
-        const std::optional<ViewSourceExpr> viewSources =
-            ((typeCarriesBorrow(finalType) ||
-              typeContainsScopeName(finalType)) && bind->value)
-            ? resolveViewSources(bind->value.get())
-            : std::nullopt;
+        std::optional<ViewSourceExpr> viewSources;
+        if (bind->value) {
+            const auto resolved =
+                resolveViewSources(bind->value.get());
+            if (typeMayCarryFnProvenance(finalType) ||
+                typeContainsScopeName(finalType)) {
+                viewSources = resolved;
+            } else if (resolved.has_value() &&
+                       (!resolved->staticClaims.empty() ||
+                        !resolved->params.empty() ||
+                        !resolved->calls.empty())) {
+                // A static Pool claim handle (`var handle =
+                // pool.take()`) carries the claim even though
+                // its type is an owned container spelling.
+                viewSources = resolved;
+            }
+        }
 
         analysisResult.bindingTypes[bind] = finalType;
         defineVariable(
@@ -388,7 +400,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             false,
             "Duplicate variable declaration: " + tryStmt->name,
             spanOr(tryStmt->nameSpan, tryStmt->span),
-            typeCarriesBorrow(finalType)
+            typeMayCarryFnProvenance(finalType)
                 ? resolveViewSources(tryStmt->expr.get())
                 : std::nullopt,
             nullptr,
@@ -464,6 +476,16 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             }
         }
         const ResolvedType valueType = assign->value ? analyzeExpr(assign->value.get(), &expectedValueType) : makeUnknownType();
+        if (assign->value && containsCStrType(valueType) &&
+            (assign->op != "=" ||
+             dynamic_cast<MemberExpr*>(assign->target.get()) ||
+             dynamic_cast<IndexExpr*>(assign->target.get()))) {
+            reportError(
+                assign->value.get(),
+                cStrConfinementMessage(
+                    "be stored in a field or element"),
+                "CAT0115");
+        }
         if (valueType.name == "Fn" && valueType.isView() &&
             (dynamic_cast<MemberExpr*>(assign->target.get()) ||
              dynamic_cast<IndexExpr*>(assign->target.get()) ||
@@ -474,6 +496,16 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 "This closure captures by borrow, so it cannot be stored "
                 "where it may outlive the captured variables. Hint: write "
                 "`move |...| ...` to take ownership of the captures.", "CAT0114");
+        }
+
+        if (assign->op == "=" && assign->value &&
+            (dynamic_cast<MemberExpr*>(assign->target.get()) ||
+             dynamic_cast<IndexExpr*>(assign->target.get()) ||
+             (dynamic_cast<IdentExpr*>(assign->target.get()) &&
+              targetType.viewKind == "ref mut"))) {
+            recordProvenanceStore(
+                assign->target.get(), assign->value.get(),
+                assign);
         }
 
         if (assign->op != "=") {
@@ -790,7 +822,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                             if (isNumericLiteralType(valueType)) {
                                 analysisResult.exprTypes[assign->value.get()] = inferredType;
                             }
-                            if (typeCarriesBorrow(inferredType) ||
+                            if (typeMayCarryFnProvenance(inferredType) ||
                                 typeContainsScopeName(inferredType)) {
                                 updateViewSource(*sym, assign->value.get());
                             } else {
@@ -892,7 +924,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                     }
 
                     if (!writeThroughRefMut && assign->op == "=" &&
-                        (typeCarriesBorrow(sym->type) ||
+                        (typeMayCarryFnProvenance(sym->type) ||
                          typeContainsScopeName(sym->type))) {
                         updateViewSource(*sym, assign->value.get());
                     }
@@ -1210,6 +1242,12 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
         const ResolvedType valueType = returnStmt->value
             ? analyzeExpr(returnStmt->value.get(), currentSignature ? &currentSignature->returnType : nullptr)
             : makePlainType("Unit");
+        if (returnStmt->value && containsCStrType(valueType)) {
+            reportError(
+                returnStmt->value.get(),
+                cStrConfinementMessage("be returned from a function"),
+                "CAT0115");
+        }
         if (valueType.name == "Fn" && valueType.isView()) {
             reportError(
                 returnStmt->value.get(),
@@ -1237,7 +1275,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             // proven non-source temporary stays legal and a
             // proven source reports exactly once.
             if (currentSignature &&
-                typeMayCarryBorrow(currentSignature->returnType)) {
+                typeMayCarryFnProvenance(currentSignature->returnType)) {
                 recordViewReturnSources(returnStmt->value.get(),
                                         returnStmt);
             }
@@ -1265,7 +1303,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                         "` because it contains a view that is only valid inside `scope " + scopeName + "`.", "CAT0114");
             }
         } else if (currentSignature &&
-                   typeMayCarryBorrow(currentSignature->returnType)) {
+                   typeMayCarryFnProvenance(currentSignature->returnType)) {
             const bool returnTypeMatches = valueType.isUnknown() ||
                 (currentSignature->returnType.isView()
                      ? canBorrowAsView(valueType, currentSignature->returnType)
@@ -1346,6 +1384,13 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             if (rawDepth == 0 && isRawAddressType(exprType)) {
                 reportError(exprStmt, "Raw address values may only appear inside raw blocks.", "CAT0115");
             }
+            if (valueTail && containsCStrType(exprType)) {
+                reportError(
+                    exprStmt->expr.get(),
+                    cStrConfinementMessage(
+                        "be returned from a function"),
+                    "CAT0115");
+            }
             if (!isImplicitTailExpr(exprStmt) && typeIsMustUse(exprType)) {
                 std::string arenaMustUse;
                 if (const auto* call = dynamic_cast<const CallExpr*>(exprStmt->expr.get())) {
@@ -1382,6 +1427,17 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                                     "stale or foreign id with `pick` or `try`, or bind "
                                     "it to `_` explicitly if you intend to ignore it.";
                             }
+                        }
+                        if (receiverType &&
+                            (receiverType->name == "Str" ||
+                             receiverType->name == "String") &&
+                            member->member == "as_c_str") {
+                            arenaMustUse =
+                                "the `Result` from `as_c_str` must be used; "
+                                "handle `Fail(CStrError)` for an interior "
+                                "NUL or an unterminated view with `pick` "
+                                "or `try`, or bind it to `_` explicitly "
+                                "if you intend to ignore it.";
                         }
                         if (receiverType &&
                             (receiverType->name == "Vec" ||
@@ -1552,6 +1608,12 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
         if (iterableType.isOpaqueExternal()) {
             reportError(scan->iterable.get(), opaqueExternalValueUseMessage(iterableType, "scan iterable"), "CAT0115");
         }
+        if (containsCStrType(iterableType)) {
+            reportError(
+                scan->iterable.get(),
+                cStrConfinementMessage("be scanned"),
+                "CAT0115");
+        }
         const bool supportedFixedArray = isSupportedFixedArrayType(iterableType);
         // Scan whitelist: Range, Str, and the collections
         // Array[T, N] / Vec[T] / Span[T] / Set[T] / Map[K, V] /
@@ -1629,7 +1691,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
         // A scan item borrows from the iterable, so
         // returning it forwards the iterable's sources.
         defineVariable(scan->itemName, itemType, false, "Duplicate scan variable: " + scan->itemName, spanOr(scan->itemSpan, scan->span),
-                       typeCarriesBorrow(itemType)
+                       typeMayCarryFnProvenance(itemType)
                            ? resolveViewSources(scan->iterable.get())
                            : std::nullopt,
                        nullptr,

@@ -83,16 +83,61 @@ bool isBorrowedSpanMaybeType(const ResolvedType& type) {
 bool isBorrowedArenaResultType(const ResolvedType& type) {
     // try_get / try_get_mut result: the borrow lives in the Ok
     // payload, so provenance and must-use handling treat the whole
-    // Result as a borrow carrier, like Maybe[Str].
+    // Result as a borrow carrier, like Maybe[Str]. The as_c_str
+    // result `Result[raw CStr, CStrError]` is the same carrier
+    // shape: the Ok payload borrows the receiver text.
     return type.name == "Result" && type.params.size() == 2 &&
         type.params.front().isView() && type.params.front().viewScope.empty() &&
-        type.params[1].name == "ArenaError" && type.params[1].params.empty() &&
-        type.params[1].viewKind.empty();
+        ((type.params[1].name == "ArenaError" &&
+          type.params[1].params.empty() &&
+          type.params[1].viewKind.empty()) ||
+         (type.params.front().name == "CStr" &&
+          type.params.front().viewKind == "raw" &&
+          type.params[1].name == "CStrError" &&
+          type.params[1].params.empty() &&
+          type.params[1].viewKind.empty()));
+}
+
+// A type that carries a `raw CStr` borrow anywhere inside it:
+// the payload itself, or the as_c_str Result carrier. Such a
+// value is confined to a `foreign c` argument inside `raw { }`;
+// it cannot be stored, returned, captured or passed to Cat code.
+bool containsCStrType(const ResolvedType& type) {
+    if (type.name == "CStr") {
+        return true;
+    }
+    if (type.name == "Fn") {
+        return false; // a signature, not stored storage
+    }
+    for (const ResolvedType& param : type.params) {
+        if (containsCStrType(param)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::string cStrConfinementMessage(const std::string& action) {
+    return "A `raw CStr` borrow cannot " + action +
+        ": it points into the source text and exists only as the "
+        "Ok payload of `text.as_c_str()`, passed directly to a "
+        "`foreign c` parameter inside `raw { }` while the owner "
+        "stays unmutated in scope. Hint: `pick` or `try` the "
+        "`as_c_str()` result at the foreign call site and pass "
+        "the payload there; keep the text itself as `Str` / "
+        "`String` everywhere else.";
 }
 
 bool hasBorrowedStorageType(const ResolvedType& type) {
     if (type.isView() || !type.scopeName.empty() || !type.viewScope.empty() || type.name == "Span") {
         return true;
+    }
+    if (canonicalTypeName(type.name) == "Fn") {
+        // A closure signature is not stored storage (see
+        // typeContainsBorrowedStorage): a `ref` parameter or
+        // result is a view passed at call time, the stored
+        // value is the owned fat pointer.
+        return false;
     }
     return std::any_of(type.params.begin(), type.params.end(), hasBorrowedStorageType);
 }

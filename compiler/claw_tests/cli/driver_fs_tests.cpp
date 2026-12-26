@@ -263,6 +263,7 @@ int main() {
         writeFile(proj / "sentinel.txt", "sentinel\n");
         Fd projFd = pinDir(proj);
         const auto onlyPriorArtifact = [](int dirFd, const char* name,
+                                          FileIdentity& validated,
                                           int& err) -> int {
             Fd file = openFileAtNoFollow(dirFd, name, err);
             if (!file) {
@@ -278,11 +279,25 @@ int main() {
                 err = errno;
                 return -1;
             }
+            struct stat st {};
+            if (::fstat(file.get(), &st) != 0) {
+                err = errno;
+                return -1;
+            }
+            validated = identityOfStat(st);
             err = 0;
             return std::string(buffer, static_cast<size_t>(got)) ==
                            "prior-artifact\n"
                        ? 1
                        : 0;
+        };
+        const auto stagingIdentityOf = [](const fs::path& path) {
+            struct stat st {};
+            FileIdentity identity;
+            if (::stat(path.c_str(), &st) == 0) {
+                identity = identityOfStat(st);
+            }
+            return identity;
         };
         int err = 0;
         bool refused = false;
@@ -293,6 +308,7 @@ int main() {
                "write staging content");
         staging.reset();
         expect(publishStagingAt(projFd.get(), stagingName.c_str(), "app",
+                                stagingIdentityOf(proj / stagingName),
                                 onlyPriorArtifact, err, refused) &&
                    !refused,
                "publish over a validated prior artifact");
@@ -312,9 +328,10 @@ int main() {
         staging2.reset();
         fs::remove(proj / "app.cat.o");
         fs::create_symlink(proj / "sentinel.txt", proj / "app.cat.o");
-        expect(!publishStagingAt(projFd.get(), staging2Name.c_str(),
-                                 "app.cat.o", onlyPriorArtifact, err,
-                                 refused) &&
+        expect(!publishStagingAt(
+                   projFd.get(), staging2Name.c_str(), "app.cat.o",
+                   stagingIdentityOf(proj / staging2Name),
+                   onlyPriorArtifact, err, refused) &&
                    refused,
                "publish refuses a swapped-in symlink destination");
         expect(fs::is_symlink(proj / "app.cat.o") &&
@@ -333,9 +350,10 @@ int main() {
         expect(writeAll(staging3.get(), "new-object\n", err),
                "write third staging");
         staging3.reset();
-        expect(!publishStagingAt(projFd.get(), staging3Name.c_str(),
-                                 "fake.cat.o", onlyPriorArtifact, err,
-                                 refused) &&
+        expect(!publishStagingAt(
+                   projFd.get(), staging3Name.c_str(), "fake.cat.o",
+                   stagingIdentityOf(proj / staging3Name),
+                   onlyPriorArtifact, err, refused) &&
                    refused &&
                    readFile(proj / "fake.cat.o") == "user data\n",
                "publish refuses a fake prior artifact, sentinel intact");
@@ -354,9 +372,10 @@ int main() {
         staging4.reset();
         staging5.reset();
         fs::remove(proj / staging5Name);
-        expect(publishStagingAt(projFd.get(), staging4Name.c_str(),
-                                "fresh-out", onlyPriorArtifact, err,
-                                refused),
+        expect(publishStagingAt(
+                   projFd.get(), staging4Name.c_str(), "fresh-out",
+                   stagingIdentityOf(proj / staging4Name),
+                   onlyPriorArtifact, err, refused),
                "publish to an absent destination");
         expect(readFile(proj / "fresh-out") == "fresh\n",
                "fresh publish content exact");
@@ -374,6 +393,237 @@ int main() {
                "rollback unlink leaves a swapped-in file alone");
         staging6.reset();
         fs::remove(proj / staging6Name);
+    }
+
+    // 9. Identity-pinned publish (integrasi32): the race
+    //    swaps are performed inside the validator, at exactly
+    //    the points a concurrent swap would land -- after
+    //    validating the destination, after re-validating the
+    //    exchanged old file, and onto the staging name
+    //    itself. The any-regular-file validator mirrors the
+    //    explicit-output/fmt contract (the approved file may
+    //    be replaced whatever it contains); identity, not
+    //    content, is what must refuse the swapped sentinel.
+    {
+        const fs::path proj = root / "proj9";
+        fs::create_directories(proj);
+        Fd projFd = pinDir(proj);
+        int err = 0;
+        bool refused = false;
+        const auto anyRegular = [](int dirFd, const char* name,
+                                   FileIdentity& validated,
+                                   int& validateErr) -> int {
+            struct stat st {};
+            if (!statAtNoFollow(dirFd, name, st, validateErr)) {
+                validateErr = 0;
+                return 0;
+            }
+            validated = identityOfStat(st);
+            validateErr = 0;
+            return S_ISREG(st.st_mode) ? 1 : 0;
+        };
+        const auto makeStaging = [&](const std::string& stem,
+                                     const std::string& content,
+                                     std::string& name,
+                                     FileIdentity& identity) {
+            Fd staging = createStagingAt(projFd.get(), stem, name, err);
+            expect(static_cast<bool>(staging), "proj9 staging created");
+            expect(writeAll(staging.get(), content, err),
+                   "proj9 staging written");
+            expect(identityOfFd(staging.get(), identity, err),
+                   "proj9 staging identity");
+            staging.reset();
+        };
+
+        // 9a. Destination swapped for a sentinel after
+        // validation, before the exchange: refused, sentinel
+        // and approved file intact, nothing published.
+        writeFile(proj / "app", "approved\n");
+        writeFile(proj / "sentinel.txt", "sentinel\n");
+        std::string stagingName;
+        FileIdentity stagingIdentity;
+        makeStaging("app", "new\n", stagingName, stagingIdentity);
+        int calls = 0;
+        const auto swapDestAfterValidate =
+            [&](int dirFd, const char* name, FileIdentity& validated,
+                int& validateErr) -> int {
+            const int verdict =
+                anyRegular(dirFd, name, validated, validateErr);
+            if (++calls == 1 && verdict == 1) {
+                fs::rename(proj / "app", proj / "app.orig");
+                fs::rename(proj / "sentinel.txt", proj / "app");
+            }
+            return verdict;
+        };
+        expect(!publishStagingAt(projFd.get(), stagingName.c_str(),
+                                 "app", stagingIdentity,
+                                 swapDestAfterValidate, err, refused) &&
+                   refused,
+               "publish refuses destination swapped after validation");
+        expect(readFile(proj / "app") == "sentinel\n" &&
+                   readFile(proj / "app.orig") == "approved\n" &&
+                   readFile(proj / stagingName) == "new\n",
+               "sentinel, approved file, staging intact after 9a");
+        fs::remove(proj / stagingName);
+        fs::rename(proj / "app", proj / "sentinel.txt");
+        fs::rename(proj / "app.orig", proj / "app");
+
+        // 9b. Old file swapped for a sentinel after
+        // re-validation, before the unlink: refused, sentinel
+        // not deleted, new artifact not left published over
+        // a moved sentinel.
+        writeFile(proj / "app2", "approved2\n");
+        writeFile(proj / "sentinel2.txt", "sentinel2\n");
+        makeStaging("app2", "new2\n", stagingName, stagingIdentity);
+        calls = 0;
+        const auto swapStagingAfterRevalidate =
+            [&](int dirFd, const char* name, FileIdentity& validated,
+                int& validateErr) -> int {
+            const int verdict =
+                anyRegular(dirFd, name, validated, validateErr);
+            if (++calls == 2 && verdict == 1) {
+                fs::rename(proj / stagingName, proj / "old.orig");
+                fs::rename(proj / "sentinel2.txt", proj / stagingName);
+            }
+            return verdict;
+        };
+        expect(!publishStagingAt(projFd.get(), stagingName.c_str(),
+                                 "app2", stagingIdentity,
+                                 swapStagingAfterRevalidate, err,
+                                 refused) &&
+                   refused,
+               "publish refuses old file swapped before unlink");
+        expect(readFile(proj / stagingName) == "sentinel2\n" &&
+                   readFile(proj / "old.orig") == "approved2\n",
+               "sentinel not deleted by publish unlink (9b)");
+        fs::remove(proj / stagingName);
+        fs::remove(proj / "old.orig");
+        fs::remove(proj / "app2");
+
+        // 9c. Swap-back must not move a sentinel swapped onto
+        // the destination during re-validation: refused,
+        // sentinel stays where the swap put it, old file
+        // stays at the staging name, nothing deleted.
+        writeFile(proj / "app3", "approved3\n");
+        writeFile(proj / "sentinel3.txt", "sentinel3\n");
+        makeStaging("app3", "new3\n", stagingName, stagingIdentity);
+        calls = 0;
+        const auto swapDestDuringRefusal =
+            [&](int dirFd, const char* name, FileIdentity& validated,
+                int& validateErr) -> int {
+            const int verdict =
+                anyRegular(dirFd, name, validated, validateErr);
+            if (++calls == 2) {
+                fs::rename(proj / "app3", proj / "new.orig");
+                fs::rename(proj / "sentinel3.txt", proj / "app3");
+                validateErr = 0;
+                return 0;
+            }
+            return verdict;
+        };
+        expect(!publishStagingAt(projFd.get(), stagingName.c_str(),
+                                 "app3", stagingIdentity,
+                                 swapDestDuringRefusal, err, refused) &&
+                   refused,
+               "publish refuses with swapped destination (9c)");
+        expect(readFile(proj / "app3") == "sentinel3\n" &&
+                   readFile(proj / stagingName) == "approved3\n" &&
+                   readFile(proj / "new.orig") == "new3\n",
+               "swap-back moved nothing after identity mismatch (9c)");
+        fs::remove(proj / stagingName);
+        fs::remove(proj / "new.orig");
+        fs::remove(proj / "app3");
+
+        // 9d. Staging name swapped for a sentinel before
+        // publish to an absent destination: refused, the
+        // sentinel is not renamed over the destination.
+        writeFile(proj / "sentinel4.txt", "sentinel4\n");
+        makeStaging("app4", "new4\n", stagingName, stagingIdentity);
+        fs::rename(proj / stagingName, proj / "staging.orig");
+        fs::rename(proj / "sentinel4.txt", proj / stagingName);
+        expect(!publishStagingAt(projFd.get(), stagingName.c_str(),
+                                 "app4", stagingIdentity, anyRegular,
+                                 err, refused) &&
+                   refused && !fs::exists(proj / "app4") &&
+                   readFile(proj / stagingName) == "sentinel4\n",
+               "publish refuses swapped staging name (9d)");
+        fs::remove(proj / stagingName);
+        fs::remove(proj / "staging.orig");
+    }
+
+    // 10. removeTreeAt identity: a different entry swapped
+    //     onto the preflighted name (clean's linkOnly and
+    //     artifact-folder cases) is refused ESTALE and left
+    //     intact; the judged entry removes exactly.
+    {
+        const fs::path proj = root / "proj10";
+        fs::create_directories(proj / "target" / "debug");
+        writeFile(proj / "target" / "debug" / "a", "a\n");
+        writeFile(proj / "sentinel.txt", "sentinel\n");
+        fs::create_symlink(proj / "sentinel.txt",
+                           proj / "target" / "link");
+        Fd targetFd = pinDir(proj / "target");
+        int err = 0;
+        FileIdentity linkIdentity;
+        expect(identityAt(targetFd.get(), "link", linkIdentity, err) &&
+                   linkIdentity.present,
+               "preflight link identity captured");
+        // Regular sentinel swapped onto the symlink name.
+        fs::remove(proj / "target" / "link");
+        fs::rename(proj / "sentinel.txt", proj / "target" / "link");
+        size_t removed = 0;
+        expect(!removeTreeAt(targetFd.get(), "link", removed, err,
+                             false, 0, &linkIdentity) &&
+                   err == ESTALE && removed == 0 &&
+                   readFile(proj / "target" / "link") == "sentinel\n",
+               "removeTreeAt refuses sentinel on preflighted link name");
+        // Judged folder removes; a swapped folder refuses.
+        FileIdentity debugIdentity;
+        expect(identityAt(targetFd.get(), "debug", debugIdentity,
+                          err),
+               "preflight folder identity captured");
+        fs::rename(proj / "target" / "debug", proj / "target" / "debug-real");
+        fs::create_directories(proj / "target" / "debug");
+        writeFile(proj / "target" / "debug" / "keep", "keep\n");
+        expect(!removeTreeAt(targetFd.get(), "debug", removed, err,
+                             true, 0, &debugIdentity) &&
+                   err == ESTALE &&
+                   readFile(proj / "target" / "debug" / "keep") ==
+                       "keep\n",
+               "removeTreeAt refuses swapped folder");
+        fs::remove_all(proj / "target" / "debug");
+        fs::rename(proj / "target" / "debug-real",
+                   proj / "target" / "debug");
+        expect(removeTreeAt(targetFd.get(), "debug", removed, err,
+                            true, 0, &debugIdentity) &&
+                   removed == 2,
+               "removeTreeAt removes the judged folder exactly");
+    }
+
+    // 11. ensureDirAt: creates when absent, adopts a real
+    //     folder, refuses a symlink/file swapped in.
+    {
+        const fs::path proj = root / "proj11";
+        fs::create_directories(proj);
+        Fd projFd = pinDir(proj);
+        int err = 0;
+        Fd made = ensureDirAt(projFd.get(), "build-info", err);
+        expect(static_cast<bool>(made) &&
+                   fs::is_directory(proj / "build-info"),
+               "ensureDirAt creates a missing folder");
+        Fd again = ensureDirAt(projFd.get(), "build-info", err);
+        expect(static_cast<bool>(again),
+               "ensureDirAt adopts the real folder");
+        fs::create_directory_symlink(outside, proj / "deps");
+        Fd viaLink = ensureDirAt(projFd.get(), "deps", err);
+        expect(!viaLink && (err == ELOOP || err == ENOTDIR),
+               "ensureDirAt refuses a symlink folder");
+        writeFile(proj / "examples", "not a folder\n");
+        Fd viaFile = ensureDirAt(projFd.get(), "examples", err);
+        expect(!viaFile && err == ENOTDIR,
+               "ensureDirAt refuses a regular file");
+        expect(readFile(outside / "keep.txt") == "outside-keep\n",
+               "outside untouched by ensureDirAt refusals");
     }
 
     std::error_code ec;

@@ -143,8 +143,9 @@ EXTRA_REJECTED = {
                               "`Set[Int32]` does not implement `Show`"),
     "closure-borrow-escape-staged": (
         FIXTURES / "revise_closure_borrow_escape_rejected.cat",
-        "error[CAT0202]: This borrow-capture closure escapes "
-        "its owner"),
+        "error[CAT0202]: This closure escapes its owner: "
+        "it holds a view of a source the compiler cannot "
+        "prove which parameter it borrows from"),
     "arena-unknown-constructor": (
         ARENA_FINAL / "revise_bad_arena_final_unknown_constructor.cat",
         "has no constructor"),

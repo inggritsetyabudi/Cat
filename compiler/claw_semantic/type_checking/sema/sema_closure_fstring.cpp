@@ -543,6 +543,12 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
             // local symbol and captures normally.
             continue;
         }
+        if (containsCStrType(symbol->type)) {
+            reportError(
+                closure,
+                cStrConfinementMessage("be captured by a closure"),
+                "CAT0115");
+        }
         ClosureCapture capture;
         capture.name = name;
         capture.type = symbol->type.describeQualified();
@@ -873,6 +879,14 @@ ResolvedType SemanticAnalyzer::analyzeFStringExpr(FStringExpr* fstring) {
             reportError(
                 part.expr.get(),
                 opaqueExternalValueUseMessage(partType, "f-string interpolation"), "CAT0115");
+            continue;
+        }
+        if (containsCStrType(partType)) {
+            reportError(
+                part.expr.get(),
+                cStrConfinementMessage(
+                    "be interpolated into an f-string"),
+                "CAT0115");
             continue;
         }
         if (!partType.isUnknown() && !typeHasShow(partType)) {

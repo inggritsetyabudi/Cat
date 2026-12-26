@@ -61,10 +61,19 @@ bool isBorrowedSpanMaybeType(const ResolvedType& type) {
 }
 
 bool isBorrowedArenaResultType(const ResolvedType& type) {
+    // Arena/Pool try_get carrier and the as_c_str carrier
+    // `Result[raw CStr, CStrError]`: the Ok payload borrows its
+    // owner, so the whole Result is tracked as a borrow.
     return type.name == "Result" && type.params.size() == 2 &&
         type.params.front().isView() && type.params.front().viewScope.empty() &&
-        type.params[1].name == "ArenaError" && type.params[1].params.empty() &&
-        type.params[1].viewKind.empty();
+        ((type.params[1].name == "ArenaError" &&
+          type.params[1].params.empty() &&
+          type.params[1].viewKind.empty()) ||
+         (type.params.front().name == "CStr" &&
+          type.params.front().viewKind == "raw" &&
+          type.params[1].name == "CStrError" &&
+          type.params[1].params.empty() &&
+          type.params[1].viewKind.empty()));
 }
 
 bool isBorrowCarrierType(const ResolvedType& type) {
@@ -221,7 +230,22 @@ bool borrowPathIsPrefix(const BorrowToken& prefix, const BorrowToken& value) {
 }
 
 bool borrowTokensConflict(const BorrowToken& left, const BorrowToken& right) {
-    return borrowPathsOverlap(left, right) && (left.viewKind == "ref mut" || right.viewKind == "ref mut");
+    if (!borrowPathsOverlap(left, right)) {
+        return false;
+    }
+    // A reserved destination place (held across an
+    // assignment's right-hand side) conflicts only with a
+    // genuine `ref mut` borrow or mutation of the place:
+    // a shared transient read that ends before the store
+    // and a nested reservation of the same place are the
+    // two-phase borrow the store itself performs.
+    if (left.reservedPlace || right.reservedPlace) {
+        const BorrowToken& other =
+            left.reservedPlace ? right : left;
+        return !other.reservedPlace &&
+            other.viewKind == "ref mut";
+    }
+    return left.viewKind == "ref mut" || right.viewKind == "ref mut";
 }
 
 const BorrowToken* firstActiveBorrow(const TrackedVar& state) {
@@ -237,6 +261,16 @@ std::string borrowKindLabel(std::string_view viewKind) {
 }
 
 std::string borrowConflictMessage(const BorrowToken& requested, const BorrowToken& existing) {
+    if (existing.reservedPlace) {
+        return "Cannot create " + borrowKindLabel(requested.viewKind) +
+            " of `" + formatBorrowTarget(requested) +
+            "` while the assignment to `" +
+            formatBorrowTarget(existing) +
+            "` is still evaluating its value. Hint: finish "
+            "computing the value first, then assign it; the "
+            "destination place is already borrowed for the "
+            "store, so its owner cannot change underneath it.";
+    }
     return "Cannot create " + borrowKindLabel(requested.viewKind) + " of `" +
         formatBorrowTarget(requested) + "` while `" + formatBorrowTarget(existing) +
         "` is still borrowed. Hint: end the existing view's scope before "

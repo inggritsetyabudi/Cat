@@ -1,0 +1,27 @@
+// [link] libraries = ["m"] (Setya, 2026-12-26): libm fabs and
+// fabsf exact in debug and release; the duplicate "m" entry is
+// removed deterministically, keeping the first occurrence.
+foreign c {
+    fn fabs(value: Float64) -> Float64
+    fn fabsf(value: Float32) -> Float32
+    fn strlen(s: raw CStr) -> USize
+    fn puts(s: raw CStr) -> Int32
+}
+
+fn main() {
+    raw {
+        println(fabs(0.0 - 2.5))
+        println(fabs(3.25))
+        println(fabsf(0.0 - 1.5))
+        println(fabsf(0.5))
+    }
+    pick "libm".as_c_str() {
+        Ok(c) {
+            raw {
+                println(strlen(c))
+                println(puts(c))
+            }
+        }
+        Fail(e) { println(e.show()) }
+    }
+}

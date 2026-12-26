@@ -49,6 +49,14 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
         currentViewReturnSources;
     const bool previousViewReturnSeen = currentViewReturnSeen;
     const AstNode* previousViewReturnNode = currentViewReturnNode;
+    const auto previousStoreEffects = currentStoreEffectEquations;
+    const auto previousLocalStoreSources = currentLocalStoreSources;
+    const auto previousLocalStoreSourceKeys =
+        currentLocalStoreSourceKeys;
+    const auto previousLocalStoreForwards =
+        currentLocalStoreForwards;
+    const auto previousReturnedLocalKeys =
+        currentReturnedLocalKeys;
     const int previousRawDepth = rawDepth;
     const size_t previousNamedScopeCount = namedBorrowScopes.size();
     const size_t previousActiveNamedScopeCount = activeNamedScopes.size();
@@ -65,6 +73,11 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
     currentViewReturnSources = ViewSourceExpr{};
     currentViewReturnSeen = false;
     currentViewReturnNode = nullptr;
+    currentStoreEffectEquations.clear();
+    currentLocalStoreSources.clear();
+    currentLocalStoreSourceKeys.clear();
+    currentLocalStoreForwards.clear();
+    currentReturnedLocalKeys.clear();
     rawDepth = 0;
     // Generic definition checking (PRD section 22 point 1): the
     // body is checked once against the declared bounds, so method
@@ -140,8 +153,8 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
         // parameter is not, so returning a view of it stays
         // CAT0114 in this body.
         std::optional<ViewSourceExpr> paramSources;
-        if (typeMayCarryBorrow(type) || typeContainsScopeName(type) ||
-            type.name == "Fn") {
+        if (typeMayCarryFnProvenance(type) ||
+            typeContainsScopeName(type)) {
             ViewSourceExpr source;
             source.params.insert(i);
             // The parameter itself is the root path; a field
@@ -187,7 +200,7 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                         tailExprStmt);
                 if (temporaryBorrow) {
                     if (currentSignature &&
-                        typeMayCarryBorrow(
+                        typeMayCarryFnProvenance(
                             currentSignature->returnType)) {
                         recordViewReturnSources(
                             tailExprStmt->expr.get(), tailExprStmt);
@@ -216,7 +229,7 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                                 "` leave that scope because it contains a view tied to `scope " + scopeName + "`.", "CAT0114");
                     }
                 } else if (valueType.name != "Never" && currentSignature &&
-                           typeMayCarryBorrow(currentSignature->returnType)) {
+                           typeMayCarryFnProvenance(currentSignature->returnType)) {
                     const bool returnTypeMatches = valueType.isUnknown() ||
                         (currentSignature->returnType.isView()
                              ? canBorrowAsView(valueType, currentSignature->returnType)
@@ -250,8 +263,23 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
         currentSignature->returnType.viewKind.empty() &&
         currentSignature->returnType.name == "Unit";
 
+    if (currentSignature) {
+        if (auto signatureIt =
+                analysisResult.functionSignatures.find(fn);
+            signatureIt != analysisResult.functionSignatures.end() &&
+            !signatureIt->second.identity.empty()) {
+            StoreEffectRecord record;
+            record.effects = currentStoreEffectEquations;
+            record.localSources = currentLocalStoreSources;
+            record.localSourceKeys = currentLocalStoreSourceKeys;
+            record.localForwards = currentLocalStoreForwards;
+            record.returnedLocalKeys = currentReturnedLocalKeys;
+            storeEffectEquations[signatureIt->second.identity] =
+                std::move(record);
+        }
+    }
     if (currentSignature &&
-        typeMayCarryBorrow(currentSignature->returnType)) {
+        typeMayCarryFnProvenance(currentSignature->returnType)) {
         auto signatureIt = analysisResult.functionSignatures.find(fn);
         if (signatureIt != analysisResult.functionSignatures.end()) {
             // Store the return equation for the module
@@ -300,6 +328,11 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
     currentViewReturnSources = previousViewReturnSources;
     currentViewReturnSeen = previousViewReturnSeen;
     currentViewReturnNode = previousViewReturnNode;
+    currentStoreEffectEquations = previousStoreEffects;
+    currentLocalStoreSources = previousLocalStoreSources;
+    currentLocalStoreSourceKeys = previousLocalStoreSourceKeys;
+    currentLocalStoreForwards = previousLocalStoreForwards;
+    currentReturnedLocalKeys = previousReturnedLocalKeys;
     rawDepth = previousRawDepth;
     exitSemanticScope();
 }
@@ -381,7 +414,10 @@ void SemanticAnalyzer::analyzeChoiceDecl(ChoiceDecl* choice) {
             (choice->name == "Maybe" && (variant.tag == "Some" || variant.tag == "None")) ||
             (choice->name == "ArenaError" &&
              (variant.tag == "StaleId" || variant.tag == "ForeignId" ||
-              variant.tag == "OutOfBounds"));
+              variant.tag == "OutOfBounds")) ||
+            (choice->name == "CStrError" &&
+             (variant.tag == "InteriorNul" ||
+              variant.tag == "NotTerminated"));
         if (!reservedCapitalizedVariant && !startsWithLowercase(variant.tag)) {
             std::string lowercaseSuggestion = variant.tag;
             lowercaseSuggestion.front() = static_cast<char>(
