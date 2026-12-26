@@ -756,7 +756,7 @@ std::optional<ViewSourceExpr> SemanticAnalyzer::resolveViewSources(
         if (ident->name == "None") {
             const auto ctor = analysisResult.choiceConstructors.find(expr);
             if (ctor != analysisResult.choiceConstructors.end() &&
-                typeCarriesBorrow(ctor->second.resultType)) {
+                typeMayCarryBorrow(ctor->second.resultType)) {
                 return ViewSourceExpr{};
             }
         }
@@ -1052,7 +1052,7 @@ std::optional<ViewSourceExpr> SemanticAnalyzer::resolveViewSources(
         // may not store a borrowed payload at all.
         const auto ctor = analysisResult.choiceConstructors.find(expr);
         if (ctor != analysisResult.choiceConstructors.end() &&
-            typeCarriesBorrow(ctor->second.resultType)) {
+            typeMayCarryBorrow(ctor->second.resultType)) {
             if ((ctor->second.variantName == "Some" ||
                  ctor->second.variantName == "Ok") &&
                 call->args.size() == 1) {
@@ -1121,16 +1121,26 @@ std::optional<ViewSourceExpr> SemanticAnalyzer::resolveViewSources(
         }
 
         if (!signature || signature->externalInfo.has_value() ||
-            !typeCarriesBorrow(signature->returnType)) {
+            !typeMayCarryBorrow(signature->returnType)) {
             // A closure call (captures unknown here), a
             // foreign result, or a non-carrier return: no
             // proven source expression.
             return std::nullopt;
         }
         if (!signature->hasViewReturnSourceSummary() &&
-            !signature->scopeReturnSourceParam.has_value()) {
+            !signature->scopeReturnSourceParam.has_value() &&
+            signature->identity.empty() &&
+            !(methodSignature.has_value() &&
+              !methodSignature->contractName.empty())) {
             return std::nullopt;
         }
+        // A may-carry return (`T`) seeds no conservative
+        // summary (see deriveConservativeViewReturnSource),
+        // but the call term still names the callee identity
+        // so evaluation applies its proven body equation;
+        // the fixed fallback below is every may-carry input,
+        // the complete conservative set if that equation is
+        // unproven.
 
         // One input expression per callee parameter index:
         // a method's receiver is index 0 and explicit
@@ -1171,6 +1181,19 @@ std::optional<ViewSourceExpr> SemanticAnalyzer::resolveViewSources(
         if (signature->hasViewReturnSourceSummary()) {
             const auto sources = signature->viewReturnSources();
             term.fixedSources.assign(sources.begin(), sources.end());
+        } else if (!signature->scopeReturnSourceParam.has_value()) {
+            const size_t offset =
+                signature->receiverType.has_value() ? 1 : 0;
+            if (signature->receiverType.has_value() &&
+                typeMayCarryBorrow(*signature->receiverType)) {
+                term.fixedSources.push_back(0);
+            }
+            for (size_t i = 0; i < signature->paramTypes.size();
+                 ++i) {
+                if (typeMayCarryBorrow(signature->paramTypes[i])) {
+                    term.fixedSources.push_back(offset + i);
+                }
+            }
         } else if (signature->scopeReturnSourceParam.has_value() &&
                    *signature->scopeReturnSourceParam != SIZE_MAX) {
             // Scoped-view return with no carrier summary:
@@ -1227,7 +1250,7 @@ std::optional<ViewSourceExpr> SemanticAnalyzer::resolveViewSources(
         const FunctionSignature* signature =
             lookupOperatorSignature(expr);
         if (!signature || signature->externalInfo.has_value() ||
-            !typeCarriesBorrow(signature->returnType) ||
+            !typeMayCarryBorrow(signature->returnType) ||
             !signature->hasViewReturnSourceSummary()) {
             return std::nullopt;
         }
@@ -1295,10 +1318,18 @@ void SemanticAnalyzer::recordViewReturnSources(const Expr* value,
         return;
     }
     if (!sources.has_value()) {
-        reportError(
-            node,
-            "Returned ref value must come from one of the function's ref parameters. Hint: return a view derived from a ref parameter, or return an owned `String` copy (`view.to_string()`) instead.",
-            "CAT0114");
+        // A return type that only may carry a borrow (a
+        // generic `T`) is not an escape in the definition:
+        // `T` may be owned, and an unproven equation simply
+        // keeps the conservative caller summary. Only a
+        // definite carrier return owes CAT0114 here.
+        if (!currentSignature ||
+            typeCarriesBorrow(currentSignature->returnType)) {
+            reportError(
+                node,
+                "Returned ref value must come from one of the function's ref parameters. Hint: return a view derived from a ref parameter, or return an owned `String` copy (`view.to_string()`) instead.",
+                "CAT0114");
+        }
         currentViewReturnSources.unknown = true;
         currentViewReturnSeen = true;
         return;
@@ -1404,11 +1435,61 @@ void SemanticAnalyzer::refineViewReturnSummaries() {
                     return pending.suppressNode == equation.node ||
                         pending.node == equation.node;
                 });
-            if (!pendingHere) {
+            if (!pendingHere && declaration &&
+                typeCarriesBorrow(declaration->returnType)) {
                 reportError(
                     equation.node,
                     "Returned ref value must come from one of the function's ref parameters. Hint: return a view derived from a ref parameter, or return an owned `String` copy (`view.to_string()`) instead.",
                     "CAT0114");
+            }
+            if (declaration &&
+                !typeCarriesBorrow(declaration->returnType)) {
+                // A may-carry return (`Set[T]`, `Maybe[T]`)
+                // whose equation is unproven keeps no summary:
+                // the conservative signature derivation would
+                // guard every generic input at the call site,
+                // rejecting owned instantiations whose result
+                // borrows nothing (`collect("a".to_string(),
+                // ...)`), while a carrier instantiation is
+                // already guarded by the caller's candidate
+                // set (and container storage of a carrier is
+                // rejected at the instantiation). A proven
+                // equation still narrows exactly above.
+                const auto clearCopy = [&](FunctionSignature& signature) {
+                    if (signature.identity == identity) {
+                        signature.viewReturnSourceParams.clear();
+                        signature.viewReturnSourceProven = false;
+                        signature.viewReturnSourceParam.reset();
+                        signature.viewReturnSourceExpr.reset();
+                        signature.viewReturnStaticClaims.clear();
+                        signature.viewReturnSourcePaths.clear();
+                    }
+                };
+                for (auto& [fn, signature] :
+                     analysisResult.functionSignatures) {
+                    (void)fn;
+                    clearCopy(signature);
+                }
+                for (auto& [name, signature] :
+                     analysisResult.functionsByName) {
+                    (void)name;
+                    clearCopy(signature);
+                }
+                for (auto& [callee, method] :
+                     analysisResult.callMethodSignatures) {
+                    (void)callee;
+                    clearCopy(method.function);
+                }
+                for (auto& [expr, signature] :
+                     analysisResult.callOperatorSignatures) {
+                    (void)expr;
+                    clearCopy(signature);
+                }
+                for (auto& [callee, signature] :
+                     analysisResult.callFunctionSignatures) {
+                    (void)callee;
+                    clearCopy(signature);
+                }
             }
             continue;
         }
@@ -1471,7 +1552,7 @@ void SemanticAnalyzer::specializeCallReturnSources() {
                const std::vector<BoundInfo>& enclosingBounds = {})
         -> std::optional<ViewSourceEvaluation> {
         if (!base.viewReturnSourceExpr.has_value() ||
-            !typeCarriesBorrow(base.returnType)) {
+            !typeMayCarryBorrow(base.returnType)) {
             return std::nullopt;
         }
         std::vector<BoundInfo> assumedBounds = enclosingBounds;

@@ -1,0 +1,8 @@
+// The Maybe from get_mut is must-use: the absent-key case
+// must be handled, not dropped silently.
+fn main() {
+    var table = map{1: 10}
+    val key: Int32 = 1
+    table.get_mut(ref key)
+    println(table.len())
+}

@@ -582,6 +582,32 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
                     "', but '" + name + "' is declared with `val`. Hint: "
                     "declare it with `var` before capturing it by `move`.", "CAT0112");
         }
+        // A mutated carrier capture (`cell: ref mut
+        // Maybe[String]` from `pool.get_mut(id)`, assigned
+        // inside a `move` closure) cannot write through: the
+        // environment holds a snapshot of the pointee bits,
+        // not the owner's slot, so the assignment would land
+        // in the snapshot (dropping the owner's value a
+        // second time) and never reach the owner. This used
+        // to pass `check` and fail native admission on the
+        // doubled `ref mut ref mut` spelling; it is one
+        // coded frontend error instead. Reading the carrier
+        // inside the closure stays exact.
+        if (closure->isMove && symbol->type.isView() &&
+            std::find(collector.mutations.begin(), collector.mutations.end(), name) !=
+                collector.mutations.end()) {
+            reportError(
+                closure,
+                "Closure assigns through captured '" + name +
+                    "', but '" + name + "' is a borrowed view (`" +
+                    symbol->type.describeDiagnostic() +
+                    "`), so the closure environment holds a copy of "
+                    "the viewed bits and the assignment cannot reach "
+                    "the owner. Hint: assign through '" + name +
+                    "' outside the closure, capture the owning value "
+                    "by `move`, or return the new value and assign it "
+                    "outside.", "CAT0114");
+        }
     }
 
     const ResolvedType expectedReturn = expectedFn
@@ -786,6 +812,25 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
                         "', but '" + root +
                         "' is declared with `val`. Hint: declare it with "
                         "`var` before capturing it by `move`.", "CAT0112");
+            } else if (
+                capture.type.rfind("ref ", 0) == 0 ||
+                capture.type.rfind("ref mut ", 0) == 0 ||
+                capture.type.rfind("ref[", 0) == 0 ||
+                capture.type.rfind("ref mut[", 0) == 0) {
+                // Mutating method on a carrier capture: the
+                // environment snapshot cannot write through to
+                // the owner (see the assignment form above).
+                reportError(
+                    closure,
+                    "Closure mutates captured '" + root +
+                        "' through a method call, but '" + root +
+                        "' is a borrowed view (`" + capture.type +
+                        "`), so the closure environment holds a copy "
+                        "of the viewed bits and the mutation cannot "
+                        "reach the owner. Hint: mutate through '" +
+                        root +
+                        "' outside the closure, or capture the owning "
+                        "value by `move`.", "CAT0114");
             }
         }
     }

@@ -965,6 +965,22 @@ ADMITTED = {
         "2\n1\n99\n2\n20\n2\na\nnew\nb\nbee\n"
         "none\n2\na\nbb\n1\nnone\ndeep\n1\n1\n"
         "none\nin-pool\n1\ntrue\nfalse\n1\n1\n2\n1\n2\n"),
+    # Map.get_mut (Setya, 2026-12-26): Maybe[ref mut V] on a
+    # ref mut receiver, key read-only, absent None, order and
+    # stored keys untouched, owned/carrier/choice/Pool values
+    # replaced in place, constant manual Hash with Equal
+    # deciding, generic bound key, shape method, returned
+    # borrow, closure capture. Exact debug+release.
+    "map-get-mut-native": (
+        FIXTURES / "revise_map_get_mut_native.cat",
+        "none\n3\nana\n15\nbudi\n20\ncitra\n30\nnew\n42\n30\n3\n"
+        "new\nkeep\na\n100\nb\nnew\n2\na\nbb\n"
+        "1\nnone\n2\nsecond\n42\nnew\n1\nin-map\n"
+        "1\n10\n2\n99\n3\n30\ntrue\nfalse\n42\ntrue\nfalse\n7\n"
+        "1\n5\n2\n60\n105\n6\n"),
+    "map-get-mut-workspace": (
+        FIXTURES / "revise_map_get_mut_workspace" / "main.cat",
+        "true\nfalse\nana\n13\nbudi\n4\n1\n5\n2\n66\n"),
     # Stored-hash slots: the key hash is computed once at
     # insertion and kept beside the element/pair, so the Noisy
     # hand-written Hash prints exactly once per operation (the
@@ -1137,6 +1153,28 @@ ADMITTED = {
     "closure-nested-mutated-native": (
         FIXTURES / "revise_closure_nested_mutated_native.cat",
         "11\n12\n2\n3\n1\n3\n4\n2\n"),
+    # Move capture of a ref carrier with an owned pointee:
+    # the environment slot is a pointee snapshot that never
+    # drops the pointee (local/Map.get/Pool/Maybe/parameter/
+    # scan/generic families, stored Vec/Maybe/field/Queue
+    # forms guarding the owner until the container drops).
+    # Exact debug and release; pick-store owner mutation
+    # rejects in the frontend suite.
+    "closure-ref-owned-pointee-native": (
+        FIXTURES / "revise_closure_ref_owned_pointee_native.cat",
+        "5\n5\n5\n5\n5\n5\n5\n1\n5\n5\n0\n9\n2\n5\n5\n5\n5\n11\n"),
+    # Owned closure as a tuple field: environment drops
+    # exactly once with the tuple, mutated capture persists,
+    # return and destructure forms exact debug and release.
+    "closure-tuple-field-native": (
+        FIXTURES / "revise_closure_tuple_field_native.cat",
+        "1\n2\n7\n5\n41\n3\n7\n"),
+    # Generic return-carrier provenance: first/wrap/forward
+    # prove source {0} exactly, so the non-source owner may
+    # change while the carrier lives. Exact debug/release.
+    "borrow-generic-return-exact-native": (
+        FIXTURES / "revise_borrow_generic_return_exact_native.cat",
+        "5\n8\n5\n14\n5\n5\n7\n"),
     # Field-disjoint borrow provenance: a carrier proven to
     # borrow `self.values` (direct, forwarded, either-branch,
     # bound-contract dispatch) leaves `name`/`other` and the

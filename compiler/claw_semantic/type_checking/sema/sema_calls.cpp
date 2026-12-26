@@ -29,6 +29,12 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
     // Vec growth method context, same purpose.
     std::string vecMethodName;
     std::optional<ResolvedType> vecReceiverType;
+    // Set/Map key-lookup method context (`get`/`get_mut`/
+    // `contains`/`remove`): the key argument is exactly
+    // `ref K`, read-only, so tutor argument diagnostics name
+    // that form instead of a bare type mismatch.
+    std::string keyLookupMethodName;
+    std::optional<ResolvedType> keyLookupReceiverType;
 
     // Associated `Type.default()` through the Default contract
     // (PRD section 22 point 3); a hand-written default method keeps
@@ -1068,13 +1074,26 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         ((receiverType.name == "Set" ||
                           receiverType.name == "Map") &&
                          (member->member == "insert" ||
-                          member->member == "remove")) ||
+                          member->member == "remove" ||
+                          (receiverType.name == "Map" &&
+                           member->member == "get_mut"))) ||
                         (receiverType.name == "Queue" &&
                          (member->member == "push" ||
                           member->member == "try_push" ||
                           member->member == "pop"))) {
                         vecMethodName = member->member;
                         vecReceiverType = receiverType;
+                    }
+                    if ((receiverType.name == "Set" ||
+                         receiverType.name == "Map") &&
+                        !receiverType.params.empty() &&
+                        methodSignature->isBuiltin &&
+                        (member->member == "get" ||
+                         member->member == "get_mut" ||
+                         member->member == "contains" ||
+                         member->member == "remove")) {
+                        keyLookupMethodName = member->member;
+                        keyLookupReceiverType = receiverType;
                     }
                     // A mutating method on a Vec element
                     // (`outer[0].push(...)`, `pools[0].alloc(...)`)
@@ -1746,6 +1765,61 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
             const ResolvedType instantiatedParam = paramType
                 ? instantiateSignatureType(*paramType, scopeBindings)
                 : makeUnknownType();
+            if (!keyLookupMethodName.empty() && i == 0 && paramType &&
+                argType.viewKind == "ref mut") {
+                // The lookup key is read-only by contract
+                // (`get(ref K)`, `get_mut(ref K)`, `contains`,
+                // `remove`): a `ref mut` key would suggest the
+                // stored key can be changed through the lookup,
+                // which would corrupt its stored hash. The
+                // ordinary downgrade of a `ref mut` argument to
+                // a `ref` parameter does not apply here; the
+                // one form is `ref key`. For `get_mut` only the
+                // value borrow is mutable, never the key.
+                reportError(
+                    call->args[i].get(),
+                    "`" + keyLookupMethodName +
+                        "` takes the key as `ref " +
+                        keyLookupReceiverType->params.front()
+                            .describeDiagnostic() +
+                        "`, not `ref mut`: the key is only read "
+                        "for the lookup, and a stored key must "
+                        "never change under its hash. Hint: pass "
+                        "`" + keyLookupMethodName + "(ref key)`" +
+                        (keyLookupMethodName == "get_mut"
+                             ? "; only the returned value borrow "
+                               "is `ref mut`, the key stays "
+                               "read-only."
+                             : "."),
+                    "CAT0101");
+            } else if (!keyLookupMethodName.empty() && i == 0 &&
+                       paramType && argType.viewKind.empty() &&
+                       !argType.isUnknown() &&
+                       canPassArgumentType(call->args[i].get(), argType,
+                                           instantiatedParam)) {
+                // An owned key that would silently auto-borrow
+                // (a `String` key passed by value): the lookup
+                // form is exactly `ref K`, so name it instead
+                // of accepting a second spelling. The key is
+                // only read for the search, never moved into
+                // the container or changed under its hash.
+                reportError(
+                    call->args[i].get(),
+                    "`" + keyLookupMethodName + "` takes the key "
+                    "as `" +
+                        instantiatedParam.describeDiagnostic() +
+                        "`, but got `" +
+                        argType.describeDiagnostic() +
+                        "`. Hint: pass `" + keyLookupMethodName +
+                        "(ref key)`; the key is only read for the "
+                        "lookup, so it is borrowed, never moved or "
+                        "changed" +
+                        (keyLookupMethodName == "get_mut"
+                             ? ", and only the returned value "
+                               "borrow is `ref mut`."
+                             : "."),
+                    "CAT0101");
+            }
             if (paramType && scopesBound && !canPassArgumentType(call->args[i].get(), argType, instantiatedParam)) {
                 if (!arenaMethodName.empty() && arenaReceiverType.has_value() &&
                     !arenaReceiverType->params.empty()) {
@@ -1797,6 +1871,28 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                             "` elements; convert the value first or use a `" +
                             vecReceiverType->name + "[" + got +
                             (vecReceiverType->name == "Array" ? ", N]`." : "]`."), "CAT0101");
+                } else if (!keyLookupMethodName.empty() && i == 0) {
+                    // Owned key (or a wrong key type): name the
+                    // one lookup form. The key is borrowed for
+                    // the search only -- never moved, stored, or
+                    // mutated -- so an owned argument is not
+                    // consumed by a lookup.
+                    reportError(
+                        call->args[i].get(),
+                        "`" + keyLookupMethodName + "` takes the "
+                        "key as `" +
+                            instantiatedParam.describeDiagnostic() +
+                            "`, but got `" +
+                            argType.describeDiagnostic() +
+                            "`. Hint: pass `" + keyLookupMethodName +
+                            "(ref key)`; the key is only read for "
+                            "the lookup, so it is borrowed, never "
+                            "moved or changed" +
+                            (keyLookupMethodName == "get_mut"
+                                 ? ", and only the returned value "
+                                   "borrow is `ref mut`."
+                                 : "."),
+                        "CAT0101");
                 } else if (instantiatedParam.name == "CStr") {
                     // No Cat value converts to `raw CStr` yet: text
                     // production (`as_c_str`) is staged pending the

@@ -52,6 +52,21 @@ struct BorrowToken {
     // for the same join reason as borrowId.
     std::string carrierBindingKey;
 
+    // Closure-capture source: when this token guards a closure
+    // capture, the binding the capture was taken from. The
+    // token root is the ultimate owner (a Map/Pool/Arena whose
+    // stored value a pick pattern bound), but the capture
+    // itself dies with the pattern/carrier binding, which can
+    // be nested deeper than the owner: storing the closure
+    // into a container declared at the owner's depth still
+    // escapes the capture (the owner may be mutated or the
+    // entry removed once the pick branch ends). The escape
+    // scope check therefore measures this binding's depth
+    // when it is deeper. Excluded from operator== like
+    // carrierBindingKey.
+    std::string captureSourceName;
+    std::string captureSourceBindingIdentity;
+
     // Diagnostic metadata travels with the active token through branch snapshots.
     // It is deliberately excluded from semantic borrow identity.
     SourceSpan originSpan;

@@ -162,7 +162,7 @@
       "id": "G2-PRD-2-MAP",
       "source": "PRD:2",
       "source_anchor": "docs/design/prd/PRD.md#2-literal-koleksi-dan-panjang-array",
-      "requirement_description": "`map{k: v, ...}` literal Map dan `Map[K, V].default()` kosong (kontrak `Default` kontainer, tanpa konstruktor `new`/`from`; `map{}` butuh konteks `Map[K, V]`), dievaluasi insert berurutan: duplikat pertahankan kunci+posisi pertama, value terakhir menang. Permukaan: `insert(K, V) -> Maybe[V]` (value lama kembali, must-use), `get(ref K) -> Maybe[ref V]`, `contains(ref K)`, `remove(ref K) -> Maybe[V]`, `len/is_empty`, `scan entry` dengan `entry: ref (K, V)`; tanpa `get_mut`/indeks/`in`.",
+      "requirement_description": "`map{k: v, ...}` literal Map dan `Map[K, V].default()` kosong (kontrak `Default` kontainer, tanpa konstruktor `new`/`from`; `map{}` butuh konteks `Map[K, V]`), dievaluasi insert berurutan: duplikat pertahankan kunci+posisi pertama, value terakhir menang. Permukaan: `insert(K, V) -> Maybe[V]` (value lama kembali, must-use), `get(ref K) -> Maybe[ref V]`, `get_mut(ref K) -> Maybe[ref mut V]` receiver `ref mut` (keputusan Setya 26 Des 2026: kunci read-only, borrow value eksklusif terikat owner, absent `None` must-use, `Set` tetap tanpa `get_mut`), `contains(ref K)`, `remove(ref K) -> Maybe[V]`, `len/is_empty`, `scan entry` dengan `entry: ref (K, V)`; tanpa indeks/`in`.",
       "source_excerpt": "| `map{1: 10, 2: 20}` | `Map[Int32, Int32]` |"
     },
     {

@@ -1,0 +1,8 @@
+// Set has no get_mut by design: the element is the key, so
+// mutating it in place would corrupt its stored hash. The
+// diagnostic names that reason and the remove+insert way.
+fn main() {
+    var values = set(1, 2)
+    val one: Int32 = 1
+    println(values.get_mut(ref one))
+}

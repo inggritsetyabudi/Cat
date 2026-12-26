@@ -36,10 +36,15 @@ bool isBorrowedStrMaybeType(const ResolvedType& type) {
         return false;
     }
     const ResolvedType& payload = type.params.front();
-    if (payload.isView() && payload.viewKind == "ref") {
-        // Maybe[ref Str] (range view) and Maybe[ref V]
-        // (Map.get, 2026-12-24): the payload borrow is rooted
-        // in the owner the Maybe came from.
+    if (payload.isView() &&
+        (payload.viewKind == "ref" || payload.viewKind == "ref mut")) {
+        // Maybe[ref Str] (range view), Maybe[ref V]
+        // (Map.get, 2026-12-24), and Maybe[ref mut V]
+        // (Map.get_mut, 2026-12-26): the payload borrow is
+        // rooted in the owner the Maybe came from, so the
+        // carrier can be bound, picked, and returned from a
+        // `ref mut` parameter exactly like its shared mirror,
+        // with the exclusive borrow tracked on the owner.
         return payload.scopeName.empty() && payload.viewScope.empty();
     }
     return payload.name == "Span" && payload.params.size() == 1 &&

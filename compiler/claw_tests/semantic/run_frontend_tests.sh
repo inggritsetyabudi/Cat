@@ -377,7 +377,7 @@ run_check_fail "concrete Unit parameters retain branch expected-type checking" "
 python3 "$SCRIPT_DIR/run_inline_value_errors.py" "$CLAW_EXE"
 run_check_fail "nested tuple projection assignment remains unsupported" "$FIXTURE_DIR/revise_bad_nested_tuple_assignment.cat" "Nested field assignment is not supported yet."
 run_check_fail "tuple projection index out of range" "$FIXTURE_DIR/revise_bad_tuple_projection.cat" "Tuple projection index 2 is out of range"
-run_check_fail "tuple fields without a safe destructor remain rejected" "$FIXTURE_DIR/revise_bad_tuple_owned_field.cat" "Tuple fields must be concrete plain values or Anchor[T] with concrete plain T"
+run_check_fail "tuple fields without a safe destructor remain rejected" "$FIXTURE_DIR/revise_bad_tuple_owned_field.cat" "Tuple fields must be concrete plain values, Anchor[T] with concrete plain T"
 run_check_fail "tuple literal does not match expected arity" "$FIXTURE_DIR/revise_bad_tuple_arity.cat" "Tuple literal has 1 element, but the expected tuple type has 2."
 run_check_pass "plain tuple destructuring with wildcard and singleton patterns" "$SCRIPT_DIR/../codegen/native/fixtures/revise_tuple_destructuring.cat"
 run_check_pass "nested plain tuple destructuring with wildcard and singleton patterns" "$SCRIPT_DIR/../codegen/native/fixtures/revise_tuple_nested_destructuring.cat"
@@ -388,12 +388,12 @@ run_check_fail "tuple destructuring pattern arity mismatch" "$FIXTURE_DIR/revise
 run_check_fail "tuple destructuring requires a tuple value" "$FIXTURE_DIR/revise_bad_tuple_destructuring_non_tuple.cat" "Tuple destructuring requires a tuple value"
 run_check_fail "tuple destructuring consumes the source tuple" "$FIXTURE_DIR/revise_bad_tuple_destructuring_reuse.cat" "Use of moved value -> pair"
 run_check_fail "tuple destructuring of a view tuple remains unsupported" "$FIXTURE_DIR/revise_bad_tuple_destructuring_view.cat" "cannot destructure a view tuple"
-run_check_fail "tuple view fields remain unsupported" "$FIXTURE_DIR/revise_bad_tuple_view_field.cat" "Tuple fields must be concrete plain values or Anchor[T] with concrete plain T"
-run_check_fail "generic tuple fields remain unsupported" "$FIXTURE_DIR/revise_bad_tuple_destructuring_generic.cat" "Tuple fields must be concrete plain values or Anchor[T] with concrete plain T"
+run_check_fail "tuple view fields remain unsupported" "$FIXTURE_DIR/revise_bad_tuple_view_field.cat" "Tuple fields must be concrete plain values, Anchor[T] with concrete plain T"
+run_check_fail "generic tuple fields remain unsupported" "$FIXTURE_DIR/revise_bad_tuple_destructuring_generic.cat" "Tuple fields must be concrete plain values, Anchor[T] with concrete plain T"
 run_check_fail "Span borrow-carrier tuple fields remain unsupported" "$FIXTURE_DIR/revise_bad_tuple_destructuring_span.cat" "Tuple destructuring currently supports plain fields and Anchor[T] fields with plain T; element 0 has type Span[Int32]."
 run_check_fail "mutable tuple destructuring remains unsupported" "$FIXTURE_DIR/revise_bad_tuple_destructuring_mutable.cat" 'Tuple destructuring is currently supported only for `val` bindings.'
 run_check_pass "owned Anchor tuple destructuring and recursive cleanup" "$SCRIPT_DIR/../codegen/native/fixtures/revise_tuple_owned_destructuring.cat"
-run_check_fail "tuple Anchor payload without a destructor remains unsupported" "$FIXTURE_DIR/revise_bad_tuple_anchor_owned_payload.cat" "Tuple fields must be concrete plain values or Anchor[T] with concrete plain T"
+run_check_fail "tuple Anchor payload without a destructor remains unsupported" "$FIXTURE_DIR/revise_bad_tuple_anchor_owned_payload.cat" "Tuple fields must be concrete plain values, Anchor[T] with concrete plain T"
 run_check_fail "owned tuple alias cannot reuse moved source" "$FIXTURE_DIR/revise_bad_tuple_owned_alias.cat" "Use of moved value -> pair"
 run_check_fail "owned tuple field cannot be moved through projection" "$FIXTURE_DIR/revise_bad_tuple_owned_projection_move.cat" "Cannot move an owned tuple field through numeric projection"
 run_check_fail "owned tuple field cannot be replaced directly" "$FIXTURE_DIR/revise_bad_tuple_owned_field_replace.cat" "Replacing an owned tuple field directly is unsupported"
@@ -592,6 +592,14 @@ run_check_fail "move-capture carrier closure cannot forward to a storing helper"
 run_check_fail "local carrier closure cannot store through a parameter container" "$FIXTURE_DIR/revise_bad_borrow_closure_carrier_store_local_param.cat" "CAT0202"
 run_check_fail "owner cannot change while a move-capture carrier closure lives" "$FIXTURE_DIR/revise_bad_borrow_closure_carrier_move_mutate_live.cat" "CAT0201"
 run_check_fail "loop-stored carrier closure keeps its owner until its last call" "$FIXTURE_DIR/revise_bad_borrow_closure_carrier_loop_call_after_mutate.cat" "CAT0201"
+run_check_fail "assigning through a captured ref mut carrier cannot reach the owner" "$FIXTURE_DIR/revise_bad_borrow_closure_ref_mut_assign.cat" "CAT0114"
+run_check_fail "pick-stored carrier closure guards its table against insert" "$FIXTURE_DIR/revise_bad_borrow_closure_pick_store_mutate.cat" "CAT0202"
+run_check_fail "pick-stored carrier closure guards its pool against reset" "$FIXTURE_DIR/revise_bad_borrow_closure_pool_store_reset.cat" "CAT0202"
+run_check_fail "view-shape move capture guards the viewed owner" "$FIXTURE_DIR/revise_bad_borrow_viewshape_capture_mutate.cat" "CAT0201"
+run_check_fail "generic return proven source stays guarded" "$FIXTURE_DIR/revise_bad_borrow_generic_return_source_mutate.cat" "CAT0201"
+run_check_fail "borrow-capture closure is not an owned tuple field" "$FIXTURE_DIR/revise_bad_tuple_borrow_closure.cat" "CAT0111"
+run_check_fail "generic carrier capture cannot forward to a storing helper" "$FIXTURE_DIR/revise_bad_borrow_closure_generic_forward_store.cat" "CAT0202"
+run_check_fail "view-shape capture cannot forward to a storing helper" "$FIXTURE_DIR/revise_bad_borrow_closure_viewshape_forward_store.cat" "CAT0202"
 run_check_fail "field-disjoint carrier still guards the borrowed field" "$FIXTURE_DIR/revise_bad_borrow_field_disjoint_alias.cat" "CAT0202"
 run_check_fail "pick without write-back leaves the holder possibly moved" "$FIXTURE_DIR/revise_bad_pick_reinit_missing.cat" "CAT0201"
 run_check_fail "conditional pick write-back leaves the holder possibly moved" "$FIXTURE_DIR/revise_bad_pick_reinit_conditional.cat" "CAT0201"
@@ -1118,7 +1126,7 @@ run_check_fail "arena_final/pool_owned_carrier_write_through_reset" "$arena_fina
 run_check_fail "arena_final/arena_owned_carrier_write_through_reset" "$arena_final_dir/revise_bad_arena_owned_carrier_write_through_reset.cat" "error[CAT0202]: Cannot create ref mut view of \`arena\` while \`arena\` is still borrowed."
 run_check_fail "arena_final/pool_owned_carrier_alloc_borrowed" "$arena_final_dir/revise_bad_pool_owned_carrier_alloc_borrowed.cat" "error[CAT0202]: Cannot create ref mut view of \`pool\` while \`pool\` is still borrowed."
 run_check_fail "arena_final/pool_pattern_binding_assign" "$arena_final_dir/revise_bad_pool_pattern_binding_assign.cat" "cannot be declared \`var\` or \`ref mut\`"
-run_check_fail "arena_final/map_get_binding_assign" "$arena_final_dir/revise_bad_map_get_binding_assign.cat" "\`table.insert(key, value)\`"
+run_check_fail "arena_final/map_get_binding_assign" "$arena_final_dir/revise_bad_map_get_binding_assign.cat" "pick \`table.get_mut(ref key)\`"
 run_check_fail "arena_final/pool_pattern_member_assign" "$arena_final_dir/revise_bad_pool_pattern_member_assign.cat" "cannot be declared"
 run_check_fail "arena_final/pool_get_mut_maybe_assign" "$arena_final_dir/revise_bad_pool_get_mut_maybe_assign.cat" "replace the whole payload with \`cell = value\`"
 run_check_fail "arena_final/pool_get_mut_map_assign" "$arena_final_dir/revise_bad_pool_get_mut_map_assign.cat" "\`cell.insert(key, value)\` replaces a Map"
@@ -2325,7 +2333,7 @@ run_check_fail "mutating a Map while a get borrow is live is rejected" \
   "still borrowed"
 run_check_fail "contains takes a ref argument" \
   "$FIXTURE_DIR/revise_smq_bad_contains_by_value.cat" \
-  "expected ref Int32, got Int32"
+  "\`contains\` takes the key as \`ref Int32\`"
 run_check_fail "set literal elements share one type" \
   "$FIXTURE_DIR/revise_smq_bad_set_element_mismatch.cat" \
   "Set literal elements must have type String; got integer literal"
@@ -2389,6 +2397,100 @@ run_check_fail "push on a Queue while scanning it is rejected" \
 run_check_fail "insert while a Map.get ref is live is rejected" \
   "$FIXTURE_DIR/revise_bad_map_get_insert_owner.cat" \
   "still borrowed"
+# Map.get_mut (Setya, 2026-12-26): get_mut(ref K) ->
+# Maybe[ref mut V] on a ref mut receiver, key read-only, Set
+# stays without get_mut. The exclusive borrow blocks
+# insert/remove/move/reassign, a second get_mut, and a live
+# get in either order; direct assignment through the call
+# result stays rejected by name tutoring the pick form.
+run_check_pass "Map.get_mut scalar/owned/carrier/choice/Pool/generic/method/return/closure checks" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_map_get_mut_native.cat"
+run_check_pass "Map.get_mut crosses a module boundary with its shape" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_map_get_mut_workspace"
+count_case
+map_get_mut_mir="$("$CLAW_EXE" mir "$SCRIPT_DIR/../codegen/native/fixtures/revise_map_get_mut_native.cat")"
+count_case
+map_get_mut_lir="$("$CLAW_EXE" lir "$SCRIPT_DIR/../codegen/native/fixtures/revise_map_get_mut_native.cat")"
+if [[ "$map_get_mut_mir" != *"Map.get_mut"* ]]; then
+  echo "Map.get_mut MIR missing tag Map.get_mut" >&2
+  exit 1
+fi
+if [[ "$map_get_mut_lir" != *"hook builtin.Map.get_mut"* ]]; then
+  echo "Map.get_mut LIR missing builtin tag Map.get_mut" >&2
+  exit 1
+fi
+run_check_fail "insert while a Map.get_mut borrow is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_map_get_mut_insert_owner.cat" \
+  "error[CAT0202]"
+run_check_fail "remove while a Map.get_mut borrow is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_map_get_mut_remove_owner.cat" \
+  "error[CAT0202]"
+run_check_fail "moving a Map while a get_mut borrow is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_map_get_mut_move_owner.cat" \
+  "error[CAT0201]: Cannot move"
+run_check_fail "reassigning a Map while a get_mut borrow is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_map_get_mut_reassign_owner.cat" \
+  "error[CAT0201]"
+run_check_fail "two live Map.get_mut borrows alias and are rejected" \
+  "$FIXTURE_DIR/revise_bad_map_get_mut_second_get_mut.cat" \
+  "error[CAT0202]"
+run_check_fail "get_mut while a get borrow is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_map_get_then_get_mut.cat" \
+  "error[CAT0202]"
+run_check_fail "get while a get_mut borrow is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_map_get_mut_then_get.cat" \
+  "error[CAT0202]"
+run_check_fail "insert inside the get_mut pick branch is rejected" \
+  "$FIXTURE_DIR/revise_bad_map_get_mut_insert_in_pick.cat" \
+  "error[CAT0202]"
+run_check_fail "get_mut on a val Map names the mutable receiver" \
+  "$FIXTURE_DIR/revise_bad_map_get_mut_on_val.cat" \
+  "\`get_mut\` needs a mutable Map"
+run_check_fail "get_mut on a ref Map parameter names the mutable receiver" \
+  "$FIXTURE_DIR/revise_bad_map_get_mut_on_ref_param.cat" \
+  "\`get_mut\` needs a mutable Map"
+run_check_fail "Set.get_mut names the key-hash reason and remove+insert" \
+  "$FIXTURE_DIR/revise_bad_set_get_mut.cat" \
+  "a \`Set\` has no \`get_mut\`"
+run_check_fail "direct assignment to a get_mut result tutors the pick form" \
+  "$FIXTURE_DIR/revise_bad_map_get_mut_direct_assign.cat" \
+  "Cannot assign directly to the result of \`get_mut(...)\`"
+run_check_fail "direct assignment to a get result tutors get_mut" \
+  "$FIXTURE_DIR/revise_bad_map_get_direct_assign.cat" \
+  "pick table.get_mut(ref key)"
+run_check_fail "field assignment through a get_mut result tutors the pick form" \
+  "$FIXTURE_DIR/revise_bad_map_get_mut_field_assign.cat" \
+  "Cannot assign a field through \`get_mut(...)\`"
+run_check_fail "get_mut with an owned key names the ref key form" \
+  "$FIXTURE_DIR/revise_bad_map_get_mut_owned_key.cat" \
+  "\`get_mut\` takes the key as \`ref String\`"
+run_check_fail "get_mut with a ref mut key names the read-only key" \
+  "$FIXTURE_DIR/revise_bad_map_get_mut_ref_mut_key.cat" \
+  "not \`ref mut\`"
+run_check_fail "get with an owned key names the ref key form" \
+  "$FIXTURE_DIR/revise_bad_map_get_owned_key.cat" \
+  "\`get\` takes the key as \`ref Int32\`"
+run_check_fail "get_mut arity is exact" \
+  "$FIXTURE_DIR/revise_bad_map_get_mut_arity.cat" \
+  "error[CAT0104]"
+run_check_fail "get_mut result is must-use" \
+  "$FIXTURE_DIR/revise_bad_map_get_mut_must_use.cat" \
+  "the \`Maybe\` from \`get_mut\` must be used"
+run_check_fail "get_mut on a temporary Map is rejected" \
+  "$FIXTURE_DIR/revise_bad_map_get_mut_temporary.cat" \
+  "error[CAT"
+run_check_fail "returning a get_mut borrow of a local Map is rejected" \
+  "$FIXTURE_DIR/revise_bad_map_get_mut_return_local.cat" \
+  "error[CAT"
+run_check_fail "generic get_mut key needs Hash/Equal bounds" \
+  "$FIXTURE_DIR/revise_bad_map_get_mut_generic_unbounded.cat" \
+  "error[CAT"
+run_check_fail "storing a closure capturing a get_mut cell escapes and is rejected" \
+  "$FIXTURE_DIR/revise_bad_map_get_mut_closure_store.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
+run_check_fail "storing a closure capturing a get cell escapes and is rejected" \
+  "$FIXTURE_DIR/revise_bad_map_get_closure_store.cat" \
+  "error[CAT0202]: This borrow-capture closure escapes its owner"
 run_check_pass "Queue default/push/pop, scan, scan temporary checks" \
   "$FIXTURE_DIR/revise_queue_pop_scan_temporary.cat"
 # Vec growth (ratified 2026-12-19): push/try_push/pop check; a live

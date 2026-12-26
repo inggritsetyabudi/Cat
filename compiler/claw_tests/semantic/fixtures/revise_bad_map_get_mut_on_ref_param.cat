@@ -1,0 +1,14 @@
+// A shared `ref Map` parameter cannot hand out a mutable
+// value borrow; the parameter must be `ref mut Map`.
+fn bump(table: ref Map[Int32, Int32], key: ref Int32) {
+    pick table.get_mut(key) {
+        Some(value) { value = 99 }
+        None { println(0) }
+    }
+}
+
+fn main() {
+    var table = map{1: 10}
+    val key: Int32 = 1
+    bump(ref table, ref key)
+}

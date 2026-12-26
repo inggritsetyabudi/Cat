@@ -1,0 +1,12 @@
+// Remove shifts the stored pairs, so it is rejected while
+// a Map.get_mut borrow of the owner is still live.
+fn main() {
+    var table = map{1: 10, 2: 20}
+    val key: Int32 = 1
+    val found = table.get_mut(ref key)
+    val _ = table.remove(ref key)
+    pick found {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+}

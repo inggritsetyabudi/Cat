@@ -1,5 +1,7 @@
 #include "claw_frontend/parser/parser_internal.h"
 
+#include "claw_frontend/lexer/literal_escapes.h"
+
 #include <utility>
 
 namespace claw::frontend {
@@ -191,6 +193,26 @@ SourceSpan Parser::spanFromToken(const Token& token) const {
     }
     if (current.kind == TokenKind::Error && !current.text.empty() &&
         static_cast<unsigned char>(current.text[0]) >= 0x80) {
+        // An invalid UTF-8 byte (in a comment, where the lexer
+        // now reports it, or stray in code) is not a non-ASCII
+        // identifier: name the encoding, coded and tutored
+        // like the BOM and string-literal diagnostics.
+        bool validUtf8 = true;
+        for (size_t i = 0; i < current.text.size();) {
+            const auto decoded =
+                literal_escapes::decodeUtf8Scalar(current.text, i);
+            if (!decoded.valid) {
+                validUtf8 = false;
+                break;
+            }
+            i += decoded.length;
+        }
+        if (!validUtf8) {
+            failAt(current,
+                   "Invalid UTF-8 in source file. Hint: save the "
+                   "file as UTF-8 (without a BOM); Cat source is "
+                   "UTF-8 text, including comments and strings.");
+        }
         appendHint("identifiers and keywords are ASCII letters, "
                    "digits, and `_`; non-ASCII text belongs in "
                    "strings and comments, so rename this "

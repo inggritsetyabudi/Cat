@@ -108,6 +108,15 @@ struct MirParam {
     // must carry the same key. Empty for ordinary fn parameters,
     // whose identity is the name.
     std::string bindingKey;
+    // Outlined closure capture only: the capture is mutated
+    // inside the closure, so its `ref mut T` spelling names the
+    // environment slot that owns `T`. A carrier capture spelled
+    // `ref mut T` (a `ref mut` binding captured read-only) has
+    // this false: its slot holds a snapshot of the pointee bits
+    // and must never drop the pointee. The spelling alone
+    // cannot tell the two apart, so the flag travels with the
+    // capture from outlining to the backend.
+    bool mutatedCapture = false;
 };
 
 struct MirShapeField {

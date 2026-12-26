@@ -35,6 +35,28 @@ bool Lexer::isAtEnd() const {
     return pos >= source.length();
 }
 
+void Lexer::consumeCommentChar() {
+    if (isAtEnd()) {
+        return;
+    }
+    if (static_cast<unsigned char>(peek()) < 0x80) {
+        advance();
+        return;
+    }
+    const literal_escapes::DecodedScalar decoded =
+        literal_escapes::decodeUtf8Scalar(source, pos);
+    if (!decoded.valid && !invalidUtf8InComment) {
+        invalidUtf8InComment = true;
+        invalidUtf8Line = line;
+        invalidUtf8Column = column;
+        invalidUtf8Text = std::string(source.substr(pos, 1));
+    }
+    const size_t length = decoded.valid ? decoded.length : 1;
+    for (size_t i = 0; i < length && !isAtEnd(); ++i) {
+        advance();
+    }
+}
+
 bool Lexer::skipBlockComment() {
     if (peek() != '/' || peekAhead(1) != '*') {
         return false;
@@ -58,7 +80,7 @@ bool Lexer::skipBlockComment() {
             --depth;
             continue;
         }
-        advance();
+        consumeCommentChar();
     }
     if (depth > 0) {
         unterminatedBlockComment = true;
@@ -78,7 +100,7 @@ void Lexer::skipWhitespace() {
         if (peek() == '/' && peekAhead(1) == '/' &&
             !(braceDepth == 0 && peekAhead(2) == '/')) {
             while (!isAtEnd() && peek() != '\n') {
-                advance();
+                consumeCommentChar();
             }
             continue;
         }
@@ -99,7 +121,9 @@ Token Lexer::readDocComment() {
 
     std::string text;
     while (!isAtEnd() && peek() != '\n' && peek() != '\r') {
-        text += advance();
+        const size_t charPos = pos;
+        consumeCommentChar();
+        text += source.substr(charPos, pos - charPos);
     }
     return makeToken(TokenKind::DocComment, std::move(text), startLine, startColumn, pos - startPos);
 }
@@ -437,6 +461,17 @@ std::vector<Token> Lexer::tokenize() {
             continue;
         }
         skipWhitespace();
+        if (invalidUtf8InComment) {
+            // Cat source is UTF-8, comments included: surface
+            // the first invalid byte as an Error token at its
+            // exact position; the parser tutors re-saving as
+            // UTF-8, coded like the BOM/string diagnostics.
+            tokens.push_back(makeToken(TokenKind::Error,
+                                       invalidUtf8Text,
+                                       invalidUtf8Line,
+                                       invalidUtf8Column, 1));
+            break;
+        }
         if (isAtEnd()) {
             if (unterminatedBlockComment) {
                 tokens.push_back(makeToken(
@@ -451,6 +486,13 @@ std::vector<Token> Lexer::tokenize() {
 
         if (braceDepth == 0 && peek() == '/' && peekAhead(1) == '/' && peekAhead(2) == '/') {
             tokens.push_back(readDocComment());
+            if (invalidUtf8InComment) {
+                tokens.back() = makeToken(TokenKind::Error,
+                                          invalidUtf8Text,
+                                          invalidUtf8Line,
+                                          invalidUtf8Column, 1);
+                break;
+            }
             continue;
         }
 

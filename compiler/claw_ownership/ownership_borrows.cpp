@@ -97,7 +97,10 @@ void OwnershipChecker::releaseReceiverView(Expr* expr, const ResolvedType& viewT
 
 bool OwnershipChecker::carrierNeedsCandidateTokens(
     Expr* source) const {
-    if (!source || !isBorrowCarrierType(typeOfExpr(source))) {
+    // A view-shape value carries borrowed fields without a
+    // top-level carrier spelling; its candidate owners guard
+    // the binding exactly like a Span/Str carrier's do.
+    if (!source || !typeCarriesBorrow(typeOfExpr(source))) {
         return false;
     }
     if (callResultSourceUnproven(source) ||
@@ -1021,6 +1024,37 @@ OwnershipChecker::borrowCandidateSet(Expr* expr) const {
         }
         return candidates;
     }
+    if (auto* shapeInit = dynamic_cast<ShapeInitExpr*>(expr)) {
+        // A view-shape literal borrows exactly the owners its
+        // borrowed fields borrow: the candidate set is the
+        // union over fields whose value carries a borrow.
+        // Without it the receiving binding acquired no token,
+        // so moving the view shape into a closure dropped the
+        // guard and the owner could change under the closure
+        // (the MIR stamp caught the plain binding, not the
+        // capture). An owned field contributes nothing; a
+        // borrowed field with unknown provenance keeps the
+        // whole set unknown (conservative).
+        if (!typeCarriesBorrow(typeOfExpr(shapeInit))) {
+            return std::nullopt;
+        }
+        std::vector<BorrowToken> candidates;
+        for (const auto& field : shapeInit->fields) {
+            if (!field.value ||
+                !typeCarriesBorrow(typeOfExpr(field.value.get()))) {
+                continue;
+            }
+            const auto fieldSet =
+                borrowCandidateSet(field.value.get());
+            if (!fieldSet.has_value()) {
+                return std::nullopt;
+            }
+            for (const BorrowToken& token : *fieldSet) {
+                addBorrowCandidate(candidates, token);
+            }
+        }
+        return candidates;
+    }
     if (auto* binary = dynamic_cast<BinaryExpr*>(expr)) {
         // An operator is an implicit method call: a
         // borrow-carrying result (`a + b -> Str/Span/
@@ -1791,7 +1825,7 @@ std::optional<OwnershipChecker::ReborrowSource> OwnershipChecker::resolveSpanReb
 std::optional<BorrowToken> OwnershipChecker::resolveBorrowToken(
     Expr* expr, const ResolvedType& viewType, bool spanReceiver,
     bool preserveSpanBorrowKind) const {
-    if (!isBorrowCarrierType(viewType)) {
+    if (!typeCarriesBorrow(viewType)) {
         return std::nullopt;
     }
 
@@ -1808,8 +1842,17 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowToken(
     const std::vector<size_t> sourceAncestorIds = token->reborrowAncestorIds;
 
     token->viewKind = viewType.isView() ? viewType.viewKind
-        : isBorrowedArenaResultType(viewType) ? viewType.params.front().viewKind
-                                              : "ref";
+        : (isBorrowedArenaResultType(viewType) ||
+           isBorrowedStrMaybeType(viewType))
+            // The carrier kind is its payload kind:
+            // Result[ref mut T, ArenaError] (try_get_mut) and
+            // Maybe[ref mut V] (Map.get_mut, 2026-12-26) hold
+            // the exclusive borrow of the owner, Maybe[ref V]
+            // (Map.get) and Maybe[Span[T]] the shared one.
+            ? (viewType.params.front().viewKind == "ref mut"
+                   ? "ref mut"
+                   : "ref")
+            : "ref";
     // A static Pool claim stays exclusive even when the
     // receiving view is the downgraded shared `ref`.
     if (token->rootBindingIdentity.rfind("static:", 0) == 0 &&
@@ -1959,7 +2002,23 @@ void OwnershipChecker::releaseBorrowToken(const BorrowToken& token) {
     }
 
     auto& borrows = it->second.activeBorrows;
-    const auto match = std::find(borrows.rbegin(), borrows.rend(), token);
+    // A lexical token releases exactly itself, by id: token
+    // equality ignores borrowId/carrierBindingKey (branch joins
+    // recognize the same borrow across paths), so an equality
+    // match can remove a different token at the same place --
+    // the capture-guard clone a stored closure adopted, which
+    // sits after the pick token in the list and was removed
+    // by the pick binding's scope exit, leaving the stored
+    // closure unguarded while its owner changed. A transient
+    // token (id 0) has no identity of its own and still
+    // releases by equality, newest first.
+    const auto match = token.borrowId != 0
+        ? std::find_if(
+              borrows.rbegin(), borrows.rend(),
+              [&](const BorrowToken& active) {
+                  return active.borrowId == token.borrowId;
+              })
+        : std::find(borrows.rbegin(), borrows.rend(), token);
     if (match != borrows.rend()) {
         borrows.erase(std::prev(match.base()));
     }
@@ -2594,19 +2653,35 @@ void OwnershipChecker::checkClosureCarrierScope(
                                      size_t ownerDepth) {
         const bool frameEscape = targetEscapesFrame &&
             active.rootBindingIdentity.rfind("static:", 0) != 0;
+        // The capture binding can be nested deeper than the
+        // token's owner root (a pick pattern binding a stored
+        // Map/Pool value): the capture dies with that binding
+        // even when the owner and the target container share
+        // the outer scope, so measure the deeper of the two.
+        size_t effectiveDepth = ownerDepth;
+        std::string effectiveName = active.rootName;
+        if (!active.captureSourceBindingIdentity.empty()) {
+            if (const auto sourcePosition = findBindingPosition(
+                    active.captureSourceBindingIdentity);
+                sourcePosition.has_value() &&
+                sourcePosition->first > effectiveDepth) {
+                effectiveDepth = sourcePosition->first;
+                effectiveName = active.captureSourceName;
+            }
+        }
         if (active.carrierBindingKey != carrierKey ||
-            (!frameEscape && ownerDepth <= targetDepth) ||
-            !reportedOwners.insert(active.rootName).second) {
+            (!frameEscape && effectiveDepth <= targetDepth) ||
+            !reportedOwners.insert(effectiveName).second) {
             return;
         }
         reportError(
             node,
             "This borrow-capture closure escapes its owner: `" +
                 targetName + "` may still be called after `" +
-                active.rootName +
+                effectiveName +
                 "` is gone. Hint: keep the closure inside the "
                 "block where `" +
-                active.rootName +
+                effectiveName +
                 "` lives, or capture the owning value with "
                 "`move` instead of a view of it.");
     };

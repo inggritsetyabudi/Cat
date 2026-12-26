@@ -705,6 +705,17 @@ void populateFunctionScopeMetadata(FunctionSignature& signature);
 // (`ref T`, `Str`), a `Span`, or the Maybe/Result wrappers the
 // borrow checker treats as carriers.
 bool typeCarriesBorrow(const ResolvedType& type);
+// True when a type carries a borrow or may carry one at some
+// generic instantiation: a type parameter `T` (or an aggregate
+// mentioning one) instantiated with `Str`/`Span`/`ref U` is a
+// carrier even though its spelling names no view. Provenance
+// equations are recorded under this wider gate so a generic
+// identity `fn first[T](left: T, right: T) -> T { return left }`
+// proves source {0} exactly instead of leaving every carrier
+// argument guarded at the call site; the definite-carrier
+// obligations (CAT0114 for an unproven return) stay under
+// typeCarriesBorrow, because `T` may equally be owned.
+bool typeMayCarryBorrow(const ResolvedType& type);
 // Conservative signature-only derivation of the return
 // may-set for a callable whose body is not available here
 // (contract methods, export summaries before body

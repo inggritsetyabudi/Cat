@@ -401,6 +401,38 @@ CASES = [
      "error[CAT0112]: Cannot assign directly to the result of `get_mut(...)`.",
      (4, 5, 4), "replace the whole payload with `cell = value`",
      "not supported"),
+    # Map.get_mut (Setya, 2026-12-26): Set has no get_mut
+    # because the element is the key; the tutor names the
+    # hash reason, never a typo suggestion toward `get()`.
+    ("set_get_mut_tutor",
+     "fn main() {\n    var values = set(1, 2)\n"
+     "    val one: Int32 = 1\n"
+     "    println(values.get_mut(ref one))\n}\n", True,
+     "error[CAT0103]: Type 'Set' does not provide method 'get_mut'.",
+     (4, 20, 7), "the element is the key",
+     "did you mean"),
+    # Direct assignment through Map.get_mut stays rejected
+    # (separate undecided surface) tutoring the pick form.
+    ("map_get_mut_direct_assign_tutor",
+     "fn main() {\n    var table = map{1: 10}\n"
+     "    val key: Int32 = 1\n"
+     "    table.get_mut(ref key) = 99\n}\n", True,
+     "error[CAT0112]: Cannot assign directly to the result of "
+     "`get_mut(...)`: it returns `Maybe[ref mut Int32]`",
+     (4, 5, 5), "pick table.get_mut(ref key) { Some(cell) { cell = value }",
+     "Cannot assign to a call result"),
+    # A ref mut lookup key is rejected by name: only the
+    # returned value borrow is mutable, the key is read-only.
+    ("map_get_mut_ref_mut_key_tutor",
+     "fn main() {\n    var table = map{1: 10}\n"
+     "    var key: Int32 = 1\n"
+     "    pick table.get_mut(ref mut key) {\n"
+     "        Some(value) { value = 99 }\n"
+     "        None { println(0) }\n    }\n}\n", True,
+     "error[CAT0101]: `get_mut` takes the key as `ref Int32`, "
+     "not `ref mut`",
+     (4, 24, 3), "only the returned value borrow is `ref mut`",
+     "lifetime"),
     ("valid_control",
      "fn main() {\n    val count: Int32 = 3\n    println(count)\n}\n", False,
      "Check passed",

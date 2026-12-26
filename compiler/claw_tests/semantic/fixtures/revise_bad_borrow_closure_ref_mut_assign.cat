@@ -1,0 +1,16 @@
+// Assigning through a captured `ref mut` carrier inside a
+// move closure cannot reach the owner (snapshot slot):
+// CAT0114 at check, not a native admission rejection.
+fn main() -> Int32 {
+    var pool: Pool[Maybe[String], 2] = Pool[Maybe[String], 2].new()
+    val id = pool.alloc(Some("alpha".to_string()))
+    var cell = pool.get_mut(id)
+    val f = move || -> { cell = None
+        return 1 }
+    println(f())
+    pick pool.get(id) {
+        Some(v) { println(v.len()) }
+        None { println(0) }
+    }
+    return 0
+}

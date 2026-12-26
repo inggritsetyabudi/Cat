@@ -1,0 +1,15 @@
+// Returning a get_mut borrow of a local Map would let it
+// outlive the owner; only a borrow of a `ref mut` parameter
+// (or field) may be returned.
+fn escape(key: ref Int32) -> Maybe[ref mut Int32] {
+    var table = map{1: 10}
+    return table.get_mut(key)
+}
+
+fn main() {
+    val key: Int32 = 1
+    pick escape(ref key) {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+}

@@ -1,0 +1,26 @@
+// A move closure capturing the `Some(cell)` binding of a
+// Map.get_mut borrow views the stored value, it does not own
+// it: storing the closure into an outer container would let
+// it be called after the entry is removed (double drop /
+// use after free), so the store is rejected CAT0202 at
+// check, exactly like a scan-item capture.
+fn main() {
+    var table = map{"ana".to_string(): "payload-value".to_string()}
+    val ana = "ana".to_string()
+    var fs: Vec[fn(Int32) -> Int32] = vec[]
+    pick table.get_mut(ref ana) {
+        Some(cell) {
+            fs.push(move |x: Int32| -> {
+                println(cell.len())
+                return x + 1
+            })
+        }
+        None { println("missing") }
+    }
+    val removed = table.remove(ref ana)
+    pick removed {
+        Some(value) { println(value) }
+        None { println("gone") }
+    }
+    scan f over fs { println(f(41)) }
+}
