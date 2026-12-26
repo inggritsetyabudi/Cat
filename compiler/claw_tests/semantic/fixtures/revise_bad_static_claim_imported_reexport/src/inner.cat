@@ -1,0 +1,10 @@
+static pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+
+fn claim() -> ref Pool[Int32, 4] {
+    var handle = pool.take()
+    return ref handle
+}
+
+share fn make_grabber() -> fn() -> ref Pool[Int32, 4] {
+    return || claim()
+}

@@ -1,13 +1,19 @@
+// as_c_str (Setya, 2026-12-26): borrowed raw CStr for foreign
+// use only, must-use Result discriminated with try/pick.
 foreign c {
     fn strlen(s: raw CStr) -> USize
 }
 
-fn length(s: ref Str) -> USize {
+fn length(s: ref Str) -> Result[USize, CStrError] {
+    val c = try s.as_c_str()
     raw {
-        return strlen(s.as_c_str())
+        return Ok(strlen(c))
     }
 }
 
 fn main() {
-    println(length("cat"))
+    pick length("cat") {
+        Ok(n) { println(n) }
+        Fail(e) { println(e.show()) }
+    }
 }

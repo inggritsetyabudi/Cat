@@ -1,0 +1,9 @@
+[project]
+name = "link_injection"
+version = "0.1.0"
+edition = "2025"
+
+[link]
+libraries = ["-lm"]
+
+[dependencies]

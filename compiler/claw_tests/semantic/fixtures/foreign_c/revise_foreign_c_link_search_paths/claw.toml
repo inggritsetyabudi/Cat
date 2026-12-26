@@ -1,0 +1,9 @@
+[project]
+name = "link_search_paths"
+version = "0.1.0"
+edition = "2025"
+
+[link]
+search_paths = ["/tmp"]
+
+[dependencies]

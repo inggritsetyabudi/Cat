@@ -1,4 +1,8 @@
 hir.module revise_choice_resolution
+hir.choice CStrError
+  InteriorNul
+  NotTerminated
+  hir.facts CStrError send=true sync=true
 hir.choice ArenaError
   StaleId
   ForeignId

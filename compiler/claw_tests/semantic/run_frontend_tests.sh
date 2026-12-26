@@ -587,15 +587,25 @@ run_check_fail "by-value multi-source temporary guards against a ref mut alias" 
 run_check_fail "share multi-source return keeps the second source borrowed" "$FIXTURE_DIR/revise_bad_borrow_return_merge_workspace" "CAT0202"
 run_check_pass "i26 audit legal pairs: independent merges, copy rebind, loop/scan rebind, generic shared alias" "$FIXTURE_DIR/revise_borrow_carrier_merge_audit_legal.cat"
 run_check_pass "contract-bound return carrier narrows to the resolved implementation subset" "$FIXTURE_DIR/revise_borrow_return_contract_subset.cat"
-run_check_fail "move-capture carrier closure cannot return past its owner" "$FIXTURE_DIR/revise_bad_borrow_closure_carrier_return_param.cat" "CAT0202"
+run_check_pass "implicit fn provenance: move closure capturing a Span parameter returns exact" "$FIXTURE_DIR/revise_closure_provenance_return_param.cat"
+run_check_pass "implicit fn provenance: return/store/union/holder/ref-mut-read exact, source changes after last use" "$FIXTURE_DIR/revise_closure_provenance_implicit.cat"
+run_check_pass "implicit fn provenance: parameter maker call result borrows from the maker" "$FIXTURE_DIR/revise_closure_provenance_maker_wrap.cat"
+run_check_fail "implicit fn provenance: source cannot change while maker-wrapped closure lives" "$FIXTURE_DIR/revise_bad_closure_provenance_maker_wrap_live.cat" "CAT0202"
+run_check_fail "implicit fn provenance: source cannot change while returned closure lives" "$FIXTURE_DIR/revise_bad_closure_provenance_mutate_live.cat" "CAT0202"
+run_check_fail "implicit fn provenance: source cannot move while returned closure lives" "$FIXTURE_DIR/revise_bad_closure_provenance_move_live.cat" "CAT0202"
+run_check_fail "implicit fn provenance: source cannot drop while stored closure lives" "$FIXTURE_DIR/revise_bad_closure_provenance_drop_scope.cat" "CAT0202"
+run_check_fail "implicit fn provenance: static store of parameter closure rejected" "$FIXTURE_DIR/revise_bad_closure_provenance_static_store.cat" "CAT0202"
+run_check_fail "implicit fn provenance: local carrier source is not provably a parameter" "$FIXTURE_DIR/revise_bad_closure_provenance_local_source.cat" "CAT0202"
+run_check_fail "implicit fn provenance: container-hidden provenance still guards source" "$FIXTURE_DIR/revise_bad_closure_provenance_hidden_container.cat" "CAT0202"
+run_check_fail "implicit fn provenance: ambiguous local/parameter branch rejected" "$FIXTURE_DIR/revise_bad_closure_provenance_ambiguous_branch.cat" "CAT0202"
 run_check_fail "move-capture carrier closure cannot forward to a storing helper" "$FIXTURE_DIR/revise_bad_borrow_closure_carrier_store_helper.cat" "CAT0202"
 run_check_fail "local carrier closure cannot store through a parameter container" "$FIXTURE_DIR/revise_bad_borrow_closure_carrier_store_local_param.cat" "CAT0202"
-run_check_fail "owner cannot change while a move-capture carrier closure lives" "$FIXTURE_DIR/revise_bad_borrow_closure_carrier_move_mutate_live.cat" "CAT0201"
-run_check_fail "loop-stored carrier closure keeps its owner until its last call" "$FIXTURE_DIR/revise_bad_borrow_closure_carrier_loop_call_after_mutate.cat" "CAT0201"
+run_check_fail "owner cannot change while a move-capture carrier closure lives" "$FIXTURE_DIR/revise_bad_borrow_closure_carrier_move_mutate_live.cat" "CAT0202"
+run_check_fail "loop-stored carrier closure keeps its owner until its last call" "$FIXTURE_DIR/revise_bad_borrow_closure_carrier_loop_call_after_mutate.cat" "CAT0202"
 run_check_fail "assigning through a captured ref mut carrier cannot reach the owner" "$FIXTURE_DIR/revise_bad_borrow_closure_ref_mut_assign.cat" "CAT0114"
 run_check_fail "pick-stored carrier closure guards its table against insert" "$FIXTURE_DIR/revise_bad_borrow_closure_pick_store_mutate.cat" "CAT0202"
 run_check_fail "pick-stored carrier closure guards its pool against reset" "$FIXTURE_DIR/revise_bad_borrow_closure_pool_store_reset.cat" "CAT0202"
-run_check_fail "view-shape move capture guards the viewed owner" "$FIXTURE_DIR/revise_bad_borrow_viewshape_capture_mutate.cat" "CAT0201"
+run_check_fail "view-shape move capture guards the viewed owner" "$FIXTURE_DIR/revise_bad_borrow_viewshape_capture_mutate.cat" "CAT0202"
 run_check_fail "generic return proven source stays guarded" "$FIXTURE_DIR/revise_bad_borrow_generic_return_source_mutate.cat" "CAT0201"
 run_check_fail "borrow-capture closure is not an owned tuple field" "$FIXTURE_DIR/revise_bad_tuple_borrow_closure.cat" "CAT0111"
 run_check_fail "generic carrier capture cannot forward to a storing helper" "$FIXTURE_DIR/revise_bad_borrow_closure_generic_forward_store.cat" "CAT0202"
@@ -604,6 +614,8 @@ run_check_fail "field-disjoint carrier still guards the borrowed field" "$FIXTUR
 run_check_fail "pick without write-back leaves the holder possibly moved" "$FIXTURE_DIR/revise_bad_pick_reinit_missing.cat" "CAT0201"
 run_check_fail "conditional pick write-back leaves the holder possibly moved" "$FIXTURE_DIR/revise_bad_pick_reinit_conditional.cat" "CAT0201"
 run_check_fail "holder cannot be read inside the consuming pick case" "$FIXTURE_DIR/revise_bad_pick_reinit_read_inside.cat" "CAT0201"
+run_check_fail "wildcard that may match an owned payload leaves the holder consumed" "$FIXTURE_DIR/revise_bad_pick_wildcard_owned_remaining.cat" "CAT0201"
+run_check_pass "wildcard left with payload-less variants reinitializes the holder" "$SCRIPT_DIR/../codegen/native/fixtures/revise_pick_reinit_native.cat"
 run_check_pass "share contract-bound return carrier narrows per instantiation across modules" "$FIXTURE_DIR/revise_borrow_return_contract_subset_workspace"
 run_check_fail "contract subset keeps the argument source borrowed" "$FIXTURE_DIR/revise_bad_borrow_return_contract_mutate_other.cat" "CAT0202"
 run_check_fail "contract subset keeps the third source borrowed" "$FIXTURE_DIR/revise_bad_borrow_return_contract_mutate_third.cat" "CAT0202"
@@ -671,7 +683,8 @@ run_check_fail "generic-returned move-env closure result keeps the slot borrowed
 run_check_fail "parameter closure copy result keeps the copy slot borrowed" "$FIXTURE_DIR/revise_bad_borrow_closure_env_param_copy_rebind.cat" "error[CAT0201]: Cannot assign to"
 run_check_fail "mixed carrier+owned capture result keeps the slot borrowed" "$FIXTURE_DIR/revise_bad_borrow_closure_env_mixed_capture_rebind.cat" "error[CAT0201]: Cannot assign to"
 run_check_fail "choice payload closure copy result keeps the slot borrowed" "$FIXTURE_DIR/revise_bad_borrow_closure_env_choice_payload_rebind.cat" "error[CAT0201]: Cannot assign to"
-run_check_fail "returned move carrier-capture closure escapes its owner" "$FIXTURE_DIR/revise_bad_borrow_closure_env_return_carrier_capture.cat" "error[CAT0202]: This borrow-capture closure escapes its owner: it cannot be returned"
+run_check_fail "returned move carrier-capture closure escapes its owner, wording names the view" "$FIXTURE_DIR/revise_bad_borrow_closure_env_return_carrier_capture.cat" "error[CAT0202]: This closure escapes its owner: it holds a view of"
+run_check_fail "stored move carrier-capture closure escapes its owner, wording names the view" "$FIXTURE_DIR/revise_bad_move_carrier_store_escape.cat" "error[CAT0202]: This closure escapes its owner: it holds a view of"
 run_check_pass "if/pick-merge carrier-capture closure transfer releases both owners after rebind" "$FIXTURE_DIR/revise_borrow_closure_env_if_merge_carrier_transfer.cat"
 run_check_fail "if-merge carrier-capture transfer keeps the first owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_closure_env_if_merge_carrier_mutate_first.cat" "error[CAT0202]: Cannot create ref mut view of \`a\` while \`a\` is still borrowed"
 run_check_fail "if-merge carrier-capture transfer keeps the second owner borrowed" "$FIXTURE_DIR/revise_bad_borrow_closure_env_if_merge_carrier_mutate_second.cat" "error[CAT0202]: Cannot create ref mut view of \`b\` while \`b\` is still borrowed"
@@ -1141,12 +1154,16 @@ run_check_fail "arena_final/float128_payload" "$arena_final_dir/revise_bad_arena
 run_check_fail "arena_final/index" "$arena_final_dir/revise_bad_arena_final_index.cat" "indexing \`arena[id]\` is not supported"
 # foreign c (PRD section 22.6): signatures only in code, tracked as
 # raw-only external contracts; calls confined to raw { } behind a
-# safe wrapper. Scalar signatures lower natively; a `raw CStr`
-# parameter or return is rejected by name in the frontend at the
-# declaration, used or not (admission only sees reachable calls).
+# safe wrapper. Scalar signatures lower natively; a borrowed
+# `raw CStr` parameter from as_c_str() is legal (Setya,
+# 2026-12-26), a `raw CStr` return is rejected by name in the
+# frontend at the declaration, used or not (admission only sees
+# reachable calls), and the as_c_str payload is confined to the
+# foreign argument: no store, return, generic, closure capture,
+# annotation, discard, or owner mutation while it is live.
 foreign_c_dir="$FIXTURE_DIR/foreign_c"
 run_check_pass "foreign_c/basic" "$foreign_c_dir/revise_foreign_c_basic.cat"
-run_check_fail "foreign_c/cstr_unused_param" "$foreign_c_dir/revise_foreign_c_cstr.cat" "parameter type \`raw CStr\` is rejected by name"
+run_check_pass "foreign_c/cstr_unused_param" "$foreign_c_dir/revise_foreign_c_cstr.cat"
 run_check_fail "foreign_c/cstr_unused_return" "$foreign_c_dir/revise_foreign_c_cstr_return.cat" "return type \`raw CStr\` is rejected by name"
 run_check_fail "foreign_c/outside_raw" "$foreign_c_dir/revise_foreign_c_outside_raw.cat" "Foreign call 'abs' may only be called inside a \`raw { }\` block"
 run_check_fail "foreign_c/wrong_arg" "$foreign_c_dir/revise_foreign_c_wrong_arg.cat" "Call argument type mismatch: expected Int32"
@@ -1159,8 +1176,18 @@ run_check_fail "foreign_c/duplicate" "$foreign_c_dir/revise_foreign_c_duplicate.
 run_check_fail "foreign_c/share" "$foreign_c_dir/revise_foreign_c_share.cat" "\`share\` cannot be combined with \`foreign c\`"
 run_check_fail "foreign_c/empty" "$foreign_c_dir/revise_foreign_c_empty.cat" "must declare at least one function signature"
 run_check_fail "foreign_c/raw_outside" "$foreign_c_dir/revise_foreign_c_raw_outside.cat" "\`raw CStr\` may only appear in a \`foreign c\` signature"
-run_check_fail "foreign_c/as_c_str" "$foreign_c_dir/revise_foreign_c_as_c_str.cat" "\`Str.as_c_str(...)\` is not available in Cat yet"
-run_check_fail "foreign_c/as_c_str_string" "$foreign_c_dir/revise_foreign_c_as_c_str_string.cat" "\`String.as_c_str(...)\` is not available in Cat yet"
+run_check_pass "foreign_c/as_c_str" "$foreign_c_dir/revise_foreign_c_as_c_str.cat"
+run_check_pass "foreign_c/as_c_str_string" "$foreign_c_dir/revise_foreign_c_as_c_str_string.cat"
+run_check_fail "foreign_c/as_c_str_direct_arg" "$foreign_c_dir/revise_foreign_c_as_c_str_direct_arg.cat" "cannot be passed to a Cat function, builtin or storing call"
+run_check_fail "foreign_c/as_c_str_store" "$foreign_c_dir/revise_foreign_c_as_c_str_store.cat" "cannot be stored in a collection"
+run_check_fail "foreign_c/as_c_str_return" "$foreign_c_dir/revise_foreign_c_as_c_str_return.cat" "cannot be stored in a choice payload"
+run_check_fail "foreign_c/as_c_str_mutate_owner" "$foreign_c_dir/revise_foreign_c_as_c_str_mutate_owner.cat" "Cannot assign to \`s\` while \`s\` is still borrowed"
+run_check_fail "foreign_c/as_c_str_outside" "$foreign_c_dir/revise_foreign_c_as_c_str_outside.cat" "cannot be passed to a Cat function, builtin or storing call"
+run_check_fail "foreign_c/as_c_str_generic" "$foreign_c_dir/revise_foreign_c_as_c_str_generic.cat" "cannot be passed through a generic type parameter"
+run_check_fail "foreign_c/as_c_str_closure" "$foreign_c_dir/revise_foreign_c_as_c_str_closure.cat" "cannot be captured by a closure"
+run_check_fail "foreign_c/as_c_str_annotate" "$foreign_c_dir/revise_foreign_c_as_c_str_annotate.cat" "\`raw CStr\` may only appear in a \`foreign c\` signature"
+run_check_fail "foreign_c/as_c_str_discard" "$foreign_c_dir/revise_foreign_c_as_c_str_discard.cat" "the \`Result\` from \`as_c_str\` must be used"
+run_check_fail "foreign_c/bare_cstr_param" "$foreign_c_dir/revise_foreign_c_bare_cstr_param.cat" "must be spelled \`raw CStr\`"
 run_check_fail "foreign_c/literal_arg" "$foreign_c_dir/revise_foreign_c_literal_arg.cat" "Cat text does not convert to \`raw CStr\` implicitly"
 run_check_fail "foreign_c/string_arg" "$foreign_c_dir/revise_foreign_c_string_arg.cat" "Cat text does not convert to \`raw CStr\` implicitly"
 run_check_fail "foreign_c/callback" "$foreign_c_dir/revise_foreign_c_callback.cat" "C callbacks are staged"
@@ -1169,7 +1196,9 @@ run_check_fail "foreign_c/fn_return" "$foreign_c_dir/revise_foreign_c_fn_return.
 run_check_fail "foreign_c/str_arg" "$foreign_c_dir/revise_foreign_c_str_arg.cat" "is not a supported \`foreign c\` type yet"
 run_check_fail "foreign_c/variadic" "$foreign_c_dir/revise_foreign_c_variadic.cat" "Variadic parameters"
 run_check_fail "foreign_c/owned_cstr" "$foreign_c_dir/revise_foreign_c_owned_cstr.cat" "\`OwnedCStr\` is not a Cat type yet"
-run_check_fail "foreign_c/link_keys" "$foreign_c_dir/revise_foreign_c_link_keys" "the linking keys are not pinned yet"
+run_check_pass "foreign_c/link_keys" "$foreign_c_dir/revise_foreign_c_link_keys"
+run_check_fail "foreign_c/link_injection" "$foreign_c_dir/revise_foreign_c_link_injection" "Invalid library name '-lm'"
+run_check_fail "foreign_c/link_search_paths" "$foreign_c_dir/revise_foreign_c_link_search_paths" "library search paths are not decided"
 # A signature-shaped entry in claw.toml is a generic unknown-key
 # config error tutoring `foreign c` in code (no special legacy
 # rejection); a normal claw.toml beside foreign c wrappers passes.
@@ -2487,10 +2516,10 @@ run_check_fail "generic get_mut key needs Hash/Equal bounds" \
   "error[CAT"
 run_check_fail "storing a closure capturing a get_mut cell escapes and is rejected" \
   "$FIXTURE_DIR/revise_bad_map_get_mut_closure_store.cat" \
-  "error[CAT0202]: This borrow-capture closure escapes its owner"
+  "error[CAT0202]: This closure escapes its owner: it holds a view of"
 run_check_fail "storing a closure capturing a get cell escapes and is rejected" \
   "$FIXTURE_DIR/revise_bad_map_get_closure_store.cat" \
-  "error[CAT0202]: This borrow-capture closure escapes its owner"
+  "error[CAT0202]: This closure escapes its owner: it holds a view of"
 run_check_pass "Queue default/push/pop, scan, scan temporary checks" \
   "$FIXTURE_DIR/revise_queue_pop_scan_temporary.cat"
 # Vec growth (ratified 2026-12-19): push/try_push/pop check; a live
@@ -3242,7 +3271,7 @@ run_check_fail "borrow used after owner mutation stays rejected" \
   "error[CAT0201]: Cannot assign to \`x\` while \`x\` is still borrowed."
 run_check_fail "closure-captured carrier never releases early" \
   "$FIXTURE_DIR/revise_bad_borrow_closure_capture_mutate.cat" \
-  "error[CAT0201]: Cannot assign to \`x\` while \`x\` is still borrowed."
+  "error[CAT0202]: Cannot change \`x\` while a closure that borrows it is still alive."
 run_check_fail "outer carrier reused by next loop iteration stays rejected" \
   "$FIXTURE_DIR/revise_bad_borrow_loop_outer_carrier.cat" \
   "error[CAT0201]: Cannot assign to \`x\` while \`x\` is still borrowed."
@@ -3427,7 +3456,7 @@ run_check_fail "loop-condition carrier mutate stays rejected" \
   "error[CAT0202]: Cannot create ref mut view of \`data\` while \`data\` is still borrowed."
 run_check_fail "mutate before recreated closure last call stays rejected" \
   "$FIXTURE_DIR/revise_bad_loop_closure_use_after_mutate.cat" \
-  "error[CAT0201]: Cannot assign to \`text\` while \`text\` is still borrowed."
+  "error[CAT0202]: Cannot change \`text\` while a closure that borrows it is still alive."
 run_check_pass "scan over non-empty vec/string literal must-enters" \
   "$FIXTURE_DIR/revise_borrow_scan_literal_must_enter.cat"
 run_check_fail "scan over empty string literal does not definite-assign" \
@@ -3459,7 +3488,7 @@ run_check_fail "closure returned through parameter rejected at check" \
   "error[CAT0202]: This borrow-capture closure escapes its owner"
 run_check_fail "closure capture owner mutate before last call stays rejected" \
   "$FIXTURE_DIR/revise_bad_closure_capture_live_use.cat" \
-  "error[CAT0201]: Cannot assign to \`factor\` while \`factor\` is still borrowed."
+  "error[CAT0202]: Cannot change \`factor\` while a closure that borrows it is still alive."
 run_check_fail "escaped closure capture store rejected at check" \
   "$FIXTURE_DIR/revise_bad_closure_capture_escape.cat" \
   "error[CAT0114]: This closure captures by borrow, so it cannot be stored in a choice payload"
@@ -3502,7 +3531,7 @@ run_check_fail "closure escape through generic identity to outer variable reject
   "error[CAT0202]: This borrow-capture closure escapes its owner"
 run_check_fail "closure escape through generic identity return rejected at check" \
   "$FIXTURE_DIR/revise_bad_closure_escape_generic_return.cat" \
-  "error[CAT0202]: This borrow-capture closure escapes its owner"
+  "error[CAT0202]: This closure escapes its owner: it holds a view of a source the compiler cannot prove which parameter it borrows from"
 run_check_fail "closure escape through returned container rejected at check" \
   "$FIXTURE_DIR/revise_bad_closure_escape_return_container.cat" \
   "error[CAT0114]: This closure captures by borrow, so it cannot be stored"
@@ -3555,6 +3584,140 @@ run_check_pass "one static Pool claim through a forwarding closure stays accepte
 run_check_fail "second live static Pool claim through a forwarding closure rejected at check" \
   "$FIXTURE_DIR/revise_bad_static_claim_closure.cat" \
   "error[CAT0202]: Cannot create ref mut view of \`revise_bad_static_claim_closure::pool\` while \`revise_bad_static_claim_closure::pool\` is still borrowed."
+# Integrasi32 lane P1 (26 Des 2026): mutating an owner in
+# any branch of a value a live carrier is written through
+# (reset/alloc/helper/loop, Arena, a fresh binding, a
+# later argument) and mutating a destination place's
+# owner across its value (Vec push reallocating under
+# the element address) reject CAT0202 at check; the
+# exact legal pairs and a provably dead branch stay
+# accepted. A static claim propagates through nested
+# makers, triple nesting, generic/parameter forwarders,
+# a parameter maker rechecked at the call site, fields,
+# and merges, so a second live claim rejects CAT0202
+# instead of panicking after check/build passed.
+run_check_fail "owner reset in value branch under write-through carrier rejected at check" \
+  "$FIXTURE_DIR/revise_bad_borrow_rhs_reset_if.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`pool\` while \`pool\` is still borrowed."
+run_check_fail "owner alloc in value branch under write-through carrier rejected at check" \
+  "$FIXTURE_DIR/revise_bad_borrow_rhs_alloc_helper_loop.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`pool\` while \`pool\` is still borrowed."
+run_check_fail "helper owner mutation in value branch rejected at check" \
+  "$FIXTURE_DIR/revise_bad_borrow_rhs_helper.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`pool\` while \`pool\` is still borrowed."
+run_check_fail "loop owner mutation in value branch rejected at check" \
+  "$FIXTURE_DIR/revise_bad_borrow_rhs_loop.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`pool\` while \`pool\` is still borrowed."
+run_check_fail "arena reset in value branch under carrier rejected at check" \
+  "$FIXTURE_DIR/revise_bad_borrow_rhs_arena_reset.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`arena\` while \`arena\` is still borrowed."
+run_check_fail "owner reset in fresh binding value under live carrier rejected at check" \
+  "$FIXTURE_DIR/revise_bad_borrow_rhs_binding_new.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`pool\` while \`pool\` is still borrowed."
+run_check_fail "owner reset in later argument under carrier argument rejected at check" \
+  "$FIXTURE_DIR/revise_bad_borrow_rhs_argument.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`pool\` while \`pool\` is still borrowed."
+run_check_fail "destination owner push across assignment value rejected at check" \
+  "$FIXTURE_DIR/revise_bad_borrow_rhs_destination_push.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`bags\` while the assignment to \`bags[].value\` is still evaluating its value."
+run_check_pass "value-branch legal pairs stay accepted" \
+  "$FIXTURE_DIR/revise_borrow_rhs_legal.cat"
+run_check_pass "provably dead value branch owner mutation stays accepted" \
+  "$FIXTURE_DIR/revise_borrow_rhs_dead_branch_legal.cat"
+run_check_fail "second live claim through nested maker rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_nested_maker.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`revise_bad_static_claim_nested_maker::pool\` while \`revise_bad_static_claim_nested_maker::pool\` is still borrowed."
+run_check_fail "second live claim through local maker rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_local_maker.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`revise_bad_static_claim_local_maker::pool\` while \`revise_bad_static_claim_local_maker::pool\` is still borrowed."
+run_check_fail "second live claim through two grabbers rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_two_grabbers.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`revise_bad_static_claim_two_grabbers::pool\` while \`revise_bad_static_claim_two_grabbers::pool\` is still borrowed."
+run_check_fail "second live claim through triple nesting rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_triple_nested.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`revise_bad_static_claim_triple_nested::pool\` while \`revise_bad_static_claim_triple_nested::pool\` is still borrowed."
+run_check_fail "second live claim through generic identity rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_generic_identity.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`revise_bad_static_claim_generic_identity::pool\` while \`revise_bad_static_claim_generic_identity::pool\` is still borrowed."
+run_check_fail "second live claim through generic maker rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_generic_maker.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`revise_bad_static_claim_generic_maker::pool\` while \`revise_bad_static_claim_generic_maker::pool\` is still borrowed."
+run_check_fail "second live claim through parameter forwarder rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_param_forwarder.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`revise_bad_static_claim_param_forwarder::pool\` while \`revise_bad_static_claim_param_forwarder::pool\` is still borrowed."
+run_check_fail "second live claim through parameter maker rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_param_maker.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`revise_bad_static_claim_param_maker::pool\` while \`revise_bad_static_claim_param_maker::pool\` is still borrowed."
+run_check_fail "second live claim through field holder rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_field_holder.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`revise_bad_static_claim_field_holder::pool\` while \`revise_bad_static_claim_field_holder::pool\` is still borrowed."
+run_check_fail "second live claim through field store rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_field_store.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`revise_bad_static_claim_field_store::pool\` while \`revise_bad_static_claim_field_store::pool\` is still borrowed."
+run_check_fail "second live claim through merge maker rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_merge_maker.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`revise_bad_static_claim_merge_maker::pool\` while \`revise_bad_static_claim_merge_maker::pool\` is still borrowed."
+# Integrasi32 lane claim-import (26 Des 2026): the nested
+# static-claim summary and claim effects travel in every
+# exported signature, so an imported maker (generic,
+# field, parameter, method, module-qualified, contract,
+# bound dispatch, re-export) stamps its claim root at the
+# importer exactly as a local maker does. A second live
+# claim rejects CAT0202 at check instead of panicking
+# after check/validate/build passed; one claim stays
+# accepted.
+run_check_fail "two live claims through imported maker rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_imported_maker/main.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`src.lib::pool\` while \`src.lib::pool\` is still borrowed."
+run_check_fail "two live claims through imported generic maker rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_imported_generic_maker/main.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`src.lib::pool\` while \`src.lib::pool\` is still borrowed."
+run_check_fail "two live claims through imported generic identity rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_imported_generic_identity/main.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`src.lib::pool\` while \`src.lib::pool\` is still borrowed."
+run_check_fail "two live claims through imported field holder rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_imported_field_holder/main.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`src.lib::pool\` while \`src.lib::pool\` is still borrowed."
+run_check_fail "field claim path survives imported identity rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_imported_field_identity/main.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`src.lib::pool\` while \`src.lib::pool\` is still borrowed."
+run_check_fail "two live claims through imported parameter forwarder rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_imported_param_pass/main.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`src.lib::pool\` while \`src.lib::pool\` is still borrowed."
+run_check_fail "two live claims through imported parameter maker wrap rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_imported_param_wrap/main.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`src.lib::pool\` while \`src.lib::pool\` is still borrowed."
+run_check_fail "two live claims through triple-nested imported makers rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_imported_triple/main.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`src.lib::pool\` while \`src.lib::pool\` is still borrowed."
+run_check_fail "two live claims through imported method maker rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_imported_method_maker/main.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`src.lib::pool\` while \`src.lib::pool\` is still borrowed."
+run_check_fail "two live claims through module-qualified imported maker rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_imported_module_qualified/main.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`src.lib::pool\` while \`src.lib::pool\` is still borrowed."
+run_check_fail "imported callee claiming twice through parameter rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_imported_run_twice/main.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`src.lib::pool\` while \`src.lib::pool\` is still borrowed."
+run_check_fail "two live claims through imported contract implementation rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_imported_contract_concrete/main.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`src.lib::pool\` while \`src.lib::pool\` is still borrowed."
+run_check_fail "bound dispatch maker in defining module rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_imported_bound_dispatch/main.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`src.lib::pool\` while \`src.lib::pool\` is still borrowed."
+run_check_fail "local generic over imported contract maker rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_imported_contract_generic/main.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`src.lib::pool\` while \`src.lib::pool\` is still borrowed."
+run_check_fail "two live claims through re-exported maker rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_imported_reexport/main.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`src.inner::pool\` while \`src.inner::pool\` is still borrowed."
+run_check_fail "imported callee claiming under live caller claim rejected at check" \
+  "$FIXTURE_DIR/revise_bad_static_claim_imported_run_once_live/main.cat" \
+  "error[CAT0202]: Cannot create ref mut view of \`src.lib::pool\` while \`src.lib::pool\` is still borrowed."
+run_check_pass "one claim through imported maker stays accepted" \
+  "$FIXTURE_DIR/revise_static_claim_imported_maker_legal/main.cat"
+run_check_pass "one claim through nested maker stays accepted" \
+  "$FIXTURE_DIR/revise_static_claim_nested_legal.cat"
 run_check_pass "temporary carrier by-value argument stays accepted" \
   "$FIXTURE_DIR/revise_borrow_carrier_temporary_argument.cat"
 run_check_pass "local closure assign and if-merge pairs stay accepted" \
@@ -3920,7 +4083,7 @@ run_check_fail "borrow closure carrier container copy still live" \
   "error[CAT0202]"
 run_check_fail "borrow closure ref mut carrier alias mutate" \
   "$FIXTURE_DIR/revise_bad_borrow_closure_refmut_alias_mutate.cat" \
-  "error[CAT0201]"
+  "error[CAT0202]: Cannot change \`text\` while a closure that borrows it is still alive."
 run_check_fail "span fn push under writable span" \
   "$FIXTURE_DIR/revise_bad_span_fn_push_under_writable.cat" \
   "error[CAT0202]"

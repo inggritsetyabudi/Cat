@@ -1,0 +1,16 @@
+// Implicit fn provenance (Setya, 2026-12-26): a `move`
+// closure capturing a carrier parameter (`Span`) may be
+// returned across the frame; the compiler tracks the
+// source parameter with no surface syntax, and the caller
+// may change the owner only after the closure's last use.
+fn make(s: Span[Int32]) -> fn() -> Int32 {
+    return move || s[0]
+}
+fn main() -> Int32 {
+    var a = vec[41]
+    val f = make(a.span())
+    println(f())
+    a.push(2)
+    println(a.len())
+    return 0
+}

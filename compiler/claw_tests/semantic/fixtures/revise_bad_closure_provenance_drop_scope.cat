@@ -1,0 +1,15 @@
+// The source drops at the end of its scope while the
+// stored closure lives on in the outer container:
+// CAT0202.
+fn stash_len(text: ref String, box: ref mut Vec[fn() -> USize]) {
+    box.push(move || text.len())
+}
+fn main() -> Int32 {
+    var box: Vec[fn() -> USize] = vec[]
+    if true {
+        val text = "abcd".to_string()
+        stash_len(ref text, ref mut box)
+    }
+    println(box[0]())
+    return 0
+}

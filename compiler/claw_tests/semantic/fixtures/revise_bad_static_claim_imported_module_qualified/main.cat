@@ -1,0 +1,11 @@
+// A module-qualified imported maker carries the same summary.
+import src.lib
+
+fn main() -> Int32 {
+    val grab = lib.make_grabber()
+    val a = grab()
+    val b = grab()
+    println(a.len())
+    println(b.len())
+    return 0
+}

@@ -1,0 +1,16 @@
+// The Arena form of the same hole: reset in a value
+// branch under a live get_mut carrier.
+fn main() -> Int32 {
+    var arena: Arena[Maybe[String]] = Arena[Maybe[String]].new()
+    val id = arena.alloc(Some("aa".to_string()))
+    val flag = arena.len() == 1
+    var cell = arena.get_mut(id)
+    cell = if flag {
+        arena.reset()
+        None
+    } else {
+        Some("bb".to_string())
+    }
+    println(arena.len())
+    return 0
+}

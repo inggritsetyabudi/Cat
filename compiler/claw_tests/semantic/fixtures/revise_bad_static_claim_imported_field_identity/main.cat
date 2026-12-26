@@ -1,0 +1,11 @@
+// The field claim path survives an imported identity forwarder.
+import src.lib.{ make_holder, identity, Holder }
+
+fn main() -> Int32 {
+    var h = identity(make_holder())
+    val a = h.f()
+    val b = h.f()
+    println(a.len())
+    println(b.len())
+    return 0
+}

@@ -1,0 +1,12 @@
+// A re-exported maker forwards the inner module's
+// nested claim summary through both signatures.
+import src.lib.{ make_again }
+
+fn main() -> Int32 {
+    val grab = make_again()
+    val a = grab()
+    val b = grab()
+    println(a.len())
+    println(b.len())
+    return 0
+}

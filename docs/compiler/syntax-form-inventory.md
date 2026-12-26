@@ -65,7 +65,7 @@ declarations, with non-fatal warnings carried on the module).
 | `static name: Type = literal` (`StaticDecl`) | accepted+validated | Bool/Char/Str/Unit/integer widths/USize/Float32/Float64 literal only, plus `Pool[T, N]` with a no-drop payload initialized `Pool[T, N].new()` and accessed only through `take()`; other types and non-literal initializers honestly rejected |
 | `import work.module.name` / `work.module.{ a, Shape }` (`ImportDecl`) | accepted+validated | shared items only; uppercase shape/choice/contract imports; cycles/privacy/duplicates rejected |
 | `import src.math as alias`, `import super.{ sibling }` | accepted+validated | `revise_module_aliases/`, `revise_super_import/`; alias must be unique |
-| `foreign` declarations / PRD `foreign c` | accepted+validated | `foreign c` scalar signatures in code called inside `raw { }` behind safe wrappers lower natively against the default libc (Float32/Float64 signatures/calls accepted and lowered, probe 2026-12-26, but a libm callee such as `fabsf` fails the link: libm is not in the default link set); `raw CStr` and variadic rejected by name, non-libc linking (claw.toml linking keys unpinned) unimplemented; `claw.toml` holds configuration only, and a signature-shaped entry there is a generic unknown-key config error tutoring `foreign c` |
+| `foreign` declarations / PRD `foreign c` | accepted+validated | `foreign c` scalar signatures in code called inside `raw { }` behind safe wrappers lower natively against the default libc; a borrowed `raw CStr` parameter from `as_c_str()` -> `Result[raw CStr, CStrError]` is native and confined to the foreign argument (Setya, 2026-12-26; interior NUL / unterminated view named failures, O(n) scan, no allocation/copy); `[link] libraries = [...]` links validated bare non-libc names including libm (`fabs`/`fabsf` exact debug+release); `raw CStr` return, callback, variadic and search paths rejected by name; `claw.toml` holds configuration and link libraries only, and a signature-shaped entry there is a generic unknown-key config error tutoring `foreign c` |
 | generic functions `fn name[T](args) with T: Contract` | accepted+validated | PRD section 22 point 1: bounds checked at the definition, explicit/inferred type arguments, instantiation tracked in HIR/MIR/LIR; monomorphization slices 1-3 lower generic free functions and generic methods at concrete type arguments/receivers natively, owned/aggregate included (`revise_monomorph_scalar.cat`, `revise_monomorph_method_owned.cat`), and a closure mentioning a type parameter instantiates per concrete type argument (`revise_monomorph_closure.cat`); a `ref T` carrier capture and an owned closure signature at an owned type argument lower natively since integrasi29 (`revise_monomorph_ref_carrier_native.cat`, `revise_monomorph_ref_capture_native.cat`, `revise_monomorph_closure_owned_signature_native.cat`) |
 | generic `implements Box[T] with Contract with T: Bound` | accepted+validated | PRD section 22 point 2: orphan rule, overlap (incl. generic-vs-concrete) rejected, no specialization; generic methods lower natively at concrete type arguments/receivers (monomorphization slice 2, `generic_contracts/generic_implements.cat`, `revise_monomorph_method_owned.cat`); the double-`with` spelling itself stays Setya's open surface question |
 | `@derive(Show, Default)` / `Type.default()` / `value.show()` | accepted+validated | PRD section 22 point 3: checked per field/payload, conditional on generic parameters; `Send`/`Sync` auto-derived, manual implementation rejected; builtin scalar/text/Unit Show, `@derive(Show)` construction-form Show (2026-12-23), and builtin/container/`@derive(Default)` shape/hand-written-dispatch Default lower natively (`revise_builtin_show_default.cat`, `revise_derive_show_native.cat`, `revise_derive_default_native.cat`, `revise_default_dispatch_native.cat`); derived choice Default rejected by design, container (`Vec`/`Array`/`Span` collection literal, `Range` `1..3`)/hand-written-field/`ArenaError` Show lowers natively (`revise_container_show_native.cat`), Set/Map/Queue Show staged by name, rejected in `claw check` (`CAT0109`, `scan`/`len()` tutor) in every Show position |
@@ -127,7 +127,7 @@ declarations, with non-fatal warnings carried on the module).
 | `val x = try expr` (`TryStmt`, shorthand) | accepted+validated | enclosing fn must return `Result` with identical error type |
 | `val x = try expr else err { ... }` | accepted+validated | handler must terminate the path |
 | `var x = try ...`, `return try ...`, chained `try` | honestly rejected | `try` only as a `val` initializer, one `Result` layer |
-| `raw { ... }` (`RawStmt`) | accepted+validated | the auditable boundary for `foreign c` scalar calls (native against the default libc behind safe wrappers); raw values/types outside it and `raw CStr` signatures rejected by name, broad raw/FFI (CStr decisions, non-libc linking keys, callbacks) still open/staged |
+| `raw { ... }` (`RawStmt`) | accepted+validated | the auditable boundary for `foreign c` scalar and borrowed-`raw CStr`-parameter calls (native behind safe wrappers; the `as_c_str()` payload exists only as the foreign argument here); raw values/types outside it, `raw CStr` returns, callbacks, variadic and broad raw/FFI rejected by name |
 | semicolon statement separators | honestly rejected | not part of the syntax; parse diagnostic |
 | dead code: unreachable statement/branch, never-read binding, unreachable private fn, unused parameters/pattern/scan/try bindings, unused imports | accepted+validated | `CAT0301` warning in check/debug, error in `--release`; `revise_dead_code.cat`, `revise_dead_code_unused_import/`, `revise_dead_code_unused_import_clean/` |
 | dead code: unused shapes/choices/contracts/statics/methods/fields/variants | accepted+validated | `CAT0301` since 2026-12-22 (declaration reachability graph; never-read private field, never-used private variant with pick/`is` counting as use since integrasi28; `share`/`@derive(Show)`/view field and `share`/`@derive(Default)` variant guards; `revise_dead_code_decls.cat`, `revise_dead_code_decls_clean.cat`) |
@@ -224,7 +224,12 @@ resolve them, invent a third design, or simplify them away.
   default libc. The `claw.toml` signature entries were removed
   outright on 2026-12-24 (breaking): a signature-shaped entry is
   a generic unknown-key config error tutoring `foreign c` in
-  code. The `claw.toml` linking keys remain unpinned.
+  code. Update 2026-12-26 (Setya): `[link] libraries = [...]`
+  pins bare-name non-libc linking (libm included, validated
+  anti-injection, duplicates removed deterministically); search
+  paths remain undecided and rejected by name, and the borrowed
+  `as_c_str()` `raw CStr` parameter is native while a `raw CStr`
+  return/callback/variadic stays rejected by name.
 - **[closed] generic `Array[T, N]` element boundary.** The seeding
   conflict (only `Int32`/`UInt8`/`Id[T]` elements accepted) is
   closed: PRD section 22 point 5 made elements unrestricted and
@@ -250,8 +255,8 @@ resolve them, invent a third design, or simplify them away.
   undecided (Char scalar-check design is Setya's); Unit-as-a-value
   is closed the other way — stored `Unit` is legal everywhere with
   builtin `Hash`+`Equal` (rows above). Still open and not prejudged
-  here: the adapted generic `of` surface, `foreign c` CStr
-  semantics and non-libc linking keys, scalar `Char` iteration,
+  here: the adapted generic `of` surface, `foreign c` return-CStr /
+  callback / variadic / search-path semantics, scalar `Char` iteration,
   `claw test`/`@test` runner, view-shape non-`share` field
   visibility, re-export/qualified types, `get_mut(...) = value`,
   whole-`span()` beside `span(a, b)`, `@inline`, double-`with`

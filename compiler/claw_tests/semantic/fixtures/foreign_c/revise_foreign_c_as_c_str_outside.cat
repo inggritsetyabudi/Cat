@@ -1,0 +1,7 @@
+fn main() {
+    val s = "cat".to_string()
+    pick s.as_c_str() {
+        Ok(c) { println(c) }
+        Fail(e) { println(e.show()) }
+    }
+}

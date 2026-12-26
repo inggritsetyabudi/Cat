@@ -1,0 +1,10 @@
+fn bad(s: ref Str) -> Result[USize, CStrError] {
+    pick s.as_c_str() {
+        Ok(c) { return Ok(c) }
+        Fail(e) { return Fail(e) }
+    }
+}
+
+fn main() {
+    println(1)
+}

@@ -1,0 +1,28 @@
+// A generic identity forwards the claiming closure
+// unchanged: the parameter dependency in its summary
+// selects the argument's claim root at the call site.
+static pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+
+fn claim() -> ref Pool[Int32, 4] {
+    var handle = pool.take()
+    val id = handle.alloc(41)
+    println(handle.get(id))
+    return ref handle
+}
+
+fn make_grabber() -> fn() -> ref Pool[Int32, 4] {
+    return || claim()
+}
+
+fn identity[T](value: T) -> T {
+    return value
+}
+
+fn main() -> Int32 {
+    val grab = identity[fn() -> ref Pool[Int32, 4]](|| claim())
+    val first = grab()
+    val second = grab()
+    println(first.len())
+    println(second.len())
+    return 0
+}

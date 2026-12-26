@@ -1,0 +1,14 @@
+// Storing a `move` capture of a Span view past its owner:
+// the diagnostic names the view honestly (the closure is
+// already `move`; the view bits were copied, not the
+// owner) and keeps CAT0202.
+fn main() -> Int32 {
+    var fs: Vec[fn() -> Int32] = vec[]
+    if true {
+        var a = vec[7]
+        val s = a.span()
+        fs.push(move || s[0])
+    }
+    println(fs[0]())
+    return 0
+}

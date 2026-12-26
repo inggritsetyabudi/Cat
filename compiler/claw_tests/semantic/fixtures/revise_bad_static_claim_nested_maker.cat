@@ -1,0 +1,25 @@
+// A maker returning a closure that claims a static Pool
+// stamps the root on the returned closure: a second live
+// claim through it is CAT0202 at check, not a runtime
+// panic after check and build both passed.
+static pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+
+fn claim() -> ref Pool[Int32, 4] {
+    var handle = pool.take()
+    val id = handle.alloc(41)
+    println(handle.get(id))
+    return ref handle
+}
+
+fn make_grabber() -> fn() -> ref Pool[Int32, 4] {
+    return || claim()
+}
+
+fn main() -> Int32 {
+    val grab = make_grabber()
+    val first = grab()
+    val second = grab()
+    println(first.len())
+    println(second.len())
+    return 0
+}

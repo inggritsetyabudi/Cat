@@ -1,0 +1,11 @@
+// Two live claims through an imported field holder reject at check.
+import src.lib.{ make_holder, Holder }
+
+fn main() -> Int32 {
+    var h = make_holder()
+    val a = h.f()
+    val b = h.f()
+    println(a.len())
+    println(b.len())
+    return 0
+}

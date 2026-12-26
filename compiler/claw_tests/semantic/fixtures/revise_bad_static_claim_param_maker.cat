@@ -1,0 +1,28 @@
+// A callee handed a proven claiming maker through a fn
+// parameter is rechecked with that summary seeded: two
+// live claims through the parameter conflict at check.
+static pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+
+fn claim() -> ref Pool[Int32, 4] {
+    var handle = pool.take()
+    val id = handle.alloc(41)
+    println(handle.get(id))
+    return ref handle
+}
+
+fn make_grabber() -> fn() -> ref Pool[Int32, 4] {
+    return || claim()
+}
+
+fn run(maker: fn() -> fn() -> ref Pool[Int32, 4]) -> Int32 {
+    val grab = maker()
+    val first = grab()
+    val second = grab()
+    println(first.len())
+    println(second.len())
+    return 0
+}
+
+fn main() -> Int32 {
+    return run(|| make_grabber())
+}

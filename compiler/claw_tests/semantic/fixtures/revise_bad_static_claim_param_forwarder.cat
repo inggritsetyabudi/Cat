@@ -1,0 +1,27 @@
+// A parameter forwarder hands the claiming closure
+// back: the summary dependency selects the argument.
+static pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+
+fn claim() -> ref Pool[Int32, 4] {
+    var handle = pool.take()
+    val id = handle.alloc(41)
+    println(handle.get(id))
+    return ref handle
+}
+
+fn make_grabber() -> fn() -> ref Pool[Int32, 4] {
+    return || claim()
+}
+
+fn pass(maker: fn() -> ref Pool[Int32, 4]) -> fn() -> ref Pool[Int32, 4] {
+    return maker
+}
+
+fn main() -> Int32 {
+    val grab = pass(|| claim())
+    val first = grab()
+    val second = grab()
+    println(first.len())
+    println(second.len())
+    return 0
+}

@@ -1,0 +1,27 @@
+// A generic maker returning a claiming closure stamps
+// the root exactly as a plain maker does.
+static pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+
+fn claim() -> ref Pool[Int32, 4] {
+    var handle = pool.take()
+    val id = handle.alloc(41)
+    println(handle.get(id))
+    return ref handle
+}
+
+fn make_grabber() -> fn() -> ref Pool[Int32, 4] {
+    return || claim()
+}
+
+fn make_generic[T](value: T) -> fn() -> ref Pool[Int32, 4] {
+    return || claim()
+}
+
+fn main() -> Int32 {
+    val grab = make_generic[Int32](1)
+    val first = grab()
+    val second = grab()
+    println(first.len())
+    println(second.len())
+    return 0
+}

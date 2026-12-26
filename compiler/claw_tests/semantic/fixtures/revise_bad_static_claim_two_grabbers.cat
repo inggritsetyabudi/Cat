@@ -1,0 +1,24 @@
+// Two grabbers from one maker claim the same root: the
+// second live claim conflicts however it was obtained.
+static pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+
+fn claim() -> ref Pool[Int32, 4] {
+    var handle = pool.take()
+    val id = handle.alloc(41)
+    println(handle.get(id))
+    return ref handle
+}
+
+fn make_grabber() -> fn() -> ref Pool[Int32, 4] {
+    return || claim()
+}
+
+fn main() -> Int32 {
+    val grab1 = make_grabber()
+    val grab2 = make_grabber()
+    val first = grab1()
+    val second = grab2()
+    println(first.len())
+    println(second.len())
+    return 0
+}

@@ -1,0 +1,12 @@
+// A closure capturing a local carrier cannot be proven
+// to borrow from a parameter, so returning it is
+// CAT0202 with the owning-capture tutor.
+fn make() -> fn() -> USize {
+    val text = "abcd".to_string()
+    val view = text.as_str()
+    return move || view.len()
+}
+fn main() -> Int32 {
+    println(make()())
+    return 0
+}

@@ -1,0 +1,12 @@
+// Bound dispatch inside the defining module resolves at instantiation.
+import src.lib.{ make_impl, make_via, GrabMaker, Impl }
+
+fn main() -> Int32 {
+    val i = make_impl()
+    val grab = make_via(ref i)
+    val a = grab()
+    val b = grab()
+    println(a.len())
+    println(b.len())
+    return 0
+}

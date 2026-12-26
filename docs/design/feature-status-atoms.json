@@ -3808,7 +3808,7 @@
       },
       {
         "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
-        "text": "run_check_fail \"foreign_c/cstr_unused_param\" \"$foreign_c_dir/revise_foreign_c_cstr.cat\""
+        "text": "run_check_pass \"foreign_c/cstr_unused_param\" \"$foreign_c_dir/revise_foreign_c_cstr.cat\""
       },
       {
         "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",

@@ -1,0 +1,11 @@
+// Two live claims through an imported generic maker reject at check.
+import src.lib.{ make_generic }
+
+fn main() -> Int32 {
+    val grab = make_generic(1)
+    val a = grab()
+    val b = grab()
+    println(a.len())
+    println(b.len())
+    return 0
+}
