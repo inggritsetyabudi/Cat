@@ -64,7 +64,7 @@ catatan historis dan tidak ditulis ulang.
 
 ## (b) Path file di laporan `claw mir-check`
 
-Temuan MIR sudah membawa `sourcePath` modul asalnya (integrasi19),
+Temuan MIR sudah membawa `sourcePath` modul asalnya (batch integrasi 19),
 dan `check`/`build` mencetaknya sebagai `path:line:col`, tetapi
 laporan internal `claw mir-check` hanya mencetak `line=17 col=5`
 tanpa nama file — untuk temuan modul impor itu tidak menunjuk
@@ -100,4 +100,4 @@ Probe debug/release exact sebelum/sesudah seperti di atas.
 (termasuk `PANICS` debug+release Pool/Arena); ctest
 `mir-analysis` + `property-fuzz-gate` 2/2 lulus; suite docs
 (`run_doc_tests.sh`) rc 0. Suite penuh
-`run_all_tests.sh`/ctest produk utuh tidak dijalankan di lane ini.
+`run_all_tests.sh`/ctest produk utuh tidak dijalankan di irisan ini.

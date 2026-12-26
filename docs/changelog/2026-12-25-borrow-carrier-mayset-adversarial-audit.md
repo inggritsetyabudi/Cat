@@ -1,6 +1,6 @@
 # Audit adversarial borrow/carrier sesudah may-set — 25 Des 2026
 
-Audit adversarial di atas basis `6efc857` (integrasi25):
+Audit adversarial di atas basis `6efc857` (batch integrasi 25):
 175 program probe sistematis — merge carrier multi-owner,
 cabang/`pick`/`try`/`scan`/loop/closure/return metode/
 generik/`share`, mutasi/move/reassign owner, alias copy,
@@ -84,8 +84,8 @@ samping alias `ref` bersama) exact debug+release lewat
 - Return merge langsung dari parameter `ref`
   (`return if flag { Some(a.span()) } else { Some(b.span()) }`)
   tetap `CAT0114` dan scrutinee `pick` berupa merge `if`
-  tetap `CAT0116`: residual dikenal integrasi25, keputusan
-  Setya, tidak diubah audit ini.
+  tetap `CAT0116`: residual dikenal batch integrasi 25, keputusan
+  penulis, tidak diubah audit ini.
 - Carrier yang ditangkap closure tetap tidak melepas
   borrow sesudah pemakaian terakhir closure (false-reject
   lama), dan mutasi field disjoint di bawah carrier hasil
@@ -95,7 +95,7 @@ samping alias `ref` bersama) exact debug+release lewat
   tidak ada jalur store baru yang terbuka oleh may-set.
 
 Gate: build produk cmake worktree rc=0 (percobaan pertama
-clang frontend crash di bawah beban paralel lane lain,
+clang frontend crash di bawah beban paralel slice lain,
 build lanjutan `--parallel 2` selesai); frontend suite
 1195 kasus lolos dengan binary cmake itu (1187 + 8 fixture
 audit); fixture legal exact debug+release
@@ -106,5 +106,5 @@ tertutup), 24 legal exact tetap, 0 crash; subset sanitizer
 (tiga TU berubah diinstrumentasi ASan/UBSan, link manual)
 bersih atas fixture audit + legal build/run. Suite native
 penuh, llvm-direct penuh, dan ctest tidak dijalankan di
-lane ini (registrasi fixture legal di kedua suite native
+irisan ini (registrasi fixture legal di kedua suite native
 sudah masuk; gate integrasi wajib menjalankannya).

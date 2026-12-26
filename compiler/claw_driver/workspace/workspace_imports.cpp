@@ -212,7 +212,7 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
         return label;
     };
 
-    // Precise spans (integrasi28): an import error points at
+    // Precise spans (integration batch 28): an import error points at
     // the path, the offending segment, or the item -- never at
     // the `import` keyword when the parser recorded better.
     auto pathSpanOf = [](const ImportDecl& imp) {

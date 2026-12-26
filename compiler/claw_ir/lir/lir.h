@@ -129,7 +129,7 @@ struct LirDropInst {
     std::string type;
     std::string bindingKey;
     // Drop only when the binding's hidden drop flag is set
-    // (definite assignment, Setya 2026-12-22).
+    // (definite assignment, ratified design decision 2026-12-22).
     bool conditional = false;
     IrSpan span;
 };

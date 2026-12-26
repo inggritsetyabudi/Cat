@@ -43,7 +43,7 @@ std::map<std::string, std::string> moduleSourcePaths(
 std::filesystem::path defaultNativeOutputPath(const claw::workspace::LoadedProject& project, NativeBuildProfile profile = NativeBuildProfile::Debug);
 
 // explicitOutput is true when the user named the output path
-// themselves (Setya, 26 Dec 2026): replacing that exact regular
+// themselves (ratified design decision, 26 Dec 2026): replacing that exact regular
 // file is their instruction, and a symlink there is followed to
 // its regular-file target with the link preserved; only
 // source/input/manifest collisions (any spelling, hardlinks

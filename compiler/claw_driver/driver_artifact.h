@@ -2,7 +2,7 @@
 
 // Artifact destination guard for `claw build`: which existing
 // files an implicit artifact path may replace, and which an
-// explicitly named output may. Setya's rule (26 Dec 2026): an
+// explicitly named output may. the ratified design rule (26 Dec 2026): an
 // explicitly named output may replace the regular file the
 // user pointed at (a symlink there is followed to its target,
 // link preserved), never a source/input/manifest through any
@@ -47,7 +47,7 @@ struct Destination {
     // -- a sentinel at an explicit output, a marked copy at
     // an implicit one, a planted file where none was -- is
     // refused at publish instead of overwritten
-    // (integrasi32).
+    // (integration batch 32).
     bool expectedPresent = false;
     unsigned long long expectedDevice = 0;
     unsigned long long expectedInode = 0;

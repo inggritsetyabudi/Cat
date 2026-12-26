@@ -185,6 +185,136 @@ struct EnvValue {
 
 using ProvenanceEnv = std::unordered_map<std::string, EnvValue>;
 
+// Structural equality for the loop/scan two-pass below:
+// the second pass re-runs only when the first changed an
+// entry that existed before the loop, because only those
+// entries can make a later iteration read different
+// provenance than the first (a body-local binding is
+// redefined by its declaration every iteration).
+// Unconditional re-running made nested loops/scans in an
+// exported function exponential (2^depth).
+bool viewSourceExprEqual(const ViewSourceExpr& left,
+                         const ViewSourceExpr& right) {
+    if (left.unknown != right.unknown ||
+        left.params != right.params ||
+        left.paramPaths != right.paramPaths ||
+        left.staticClaims != right.staticClaims ||
+        left.calls.size() != right.calls.size()) {
+        return false;
+    }
+    for (size_t i = 0; i < left.calls.size(); ++i) {
+        const auto& a = left.calls[i];
+        const auto& b = right.calls[i];
+        if (a.calleeIdentity != b.calleeIdentity ||
+            a.fixedSources != b.fixedSources ||
+            a.hasFixedSources != b.hasFixedSources ||
+            a.isContractDispatch != b.isContractDispatch ||
+            a.contractName != b.contractName ||
+            a.contractIdentity != b.contractIdentity ||
+            a.methodName != b.methodName ||
+            a.inputs.size() != b.inputs.size() ||
+            a.calleeTypeArgs.size() != b.calleeTypeArgs.size() ||
+            a.contractArgs.size() != b.contractArgs.size() ||
+            a.receiverType.has_value() !=
+                b.receiverType.has_value()) {
+            return false;
+        }
+        if (a.receiverType.has_value() &&
+            !sameType(*a.receiverType, *b.receiverType)) {
+            return false;
+        }
+        for (size_t j = 0; j < a.inputs.size(); ++j) {
+            if (!viewSourceExprEqual(a.inputs[j], b.inputs[j])) {
+                return false;
+            }
+        }
+        for (size_t j = 0; j < a.calleeTypeArgs.size(); ++j) {
+            if (!sameType(a.calleeTypeArgs[j], b.calleeTypeArgs[j])) {
+                return false;
+            }
+        }
+        for (size_t j = 0; j < a.contractArgs.size(); ++j) {
+            if (!sameType(a.contractArgs[j], b.contractArgs[j])) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool effectKeyEqual(const EffectKey& left, const EffectKey& right) {
+    if (left.kind != right.kind || left.root != right.root ||
+        left.dep != right.dep ||
+        left.dispatch.depth != right.dispatch.depth ||
+        left.dispatch.liveMax != right.dispatch.liveMax) {
+        return false;
+    }
+    FnClaimSummary a;
+    a.dispatches.push_back(left.dispatch.term);
+    FnClaimSummary b;
+    b.dispatches.push_back(right.dispatch.term);
+    return a == b;
+}
+
+bool provenanceEqual(const Provenance& left,
+                     const Provenance& right) {
+    if (left.unknown != right.unknown ||
+        left.sources != right.sources ||
+        left.staticClaims != right.staticClaims ||
+        left.exprKnown != right.exprKnown ||
+        !viewSourceExprEqual(left.expr, right.expr) ||
+        left.claim != right.claim || left.event != right.event ||
+        left.eventCounts != right.eventCounts ||
+        left.eventKeys.size() != right.eventKeys.size()) {
+        return false;
+    }
+    for (const auto& [key, value] : left.eventKeys) {
+        const auto found = right.eventKeys.find(key);
+        if (found == right.eventKeys.end() ||
+            !effectKeyEqual(value, found->second)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool envValueEqual(const EnvValue& left, const EnvValue& right) {
+    if (!provenanceEqual(left.prov, right.prov) ||
+        left.paramIndex != right.paramIndex ||
+        left.typeHead != right.typeHead ||
+        left.elemHead != right.elemHead ||
+        left.liveClaims != right.liveClaims ||
+        left.liveClaimKeys.size() != right.liveClaimKeys.size() ||
+        left.typePattern.has_value() !=
+            right.typePattern.has_value()) {
+        return false;
+    }
+    if (left.typePattern.has_value() &&
+        !sameType(*left.typePattern, *right.typePattern)) {
+        return false;
+    }
+    for (const auto& [key, value] : left.liveClaimKeys) {
+        const auto found = right.liveClaimKeys.find(key);
+        if (found == right.liveClaimKeys.end() ||
+            !effectKeyEqual(value, found->second)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool provenanceBaselineChanged(const ProvenanceEnv& before,
+                               const ProvenanceEnv& after) {
+    for (const auto& [name, value] : before) {
+        const auto found = after.find(name);
+        if (found == after.end() ||
+            !envValueEqual(value, found->second)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void setEnvPattern(EnvValue& value,
                    std::optional<ResolvedType> pattern) {
     value.typePattern = pattern;
@@ -215,7 +345,7 @@ ResolvedType stripPatternView(ResolvedType pattern) {
 }
 
 bool patternCarriesBorrow(const ResolvedType& pattern) {
-    // Implicit fn provenance (Setya, 2026-12-26): a value
+    // Implicit fn provenance (ratified design decision, 2026-12-26): a value
     // containing `fn` may borrow its capture sources exactly
     // like a carrier, so containers/payloads of `fn` are
     // candidate sources beside views and Spans. Nominal
@@ -2668,7 +2798,7 @@ private:
         }
         if (const auto* closure =
                 dynamic_cast<const ClosureExpr*>(expr)) {
-            // Union (integrasi32): the closure value
+            // Union (integration batch 32): the closure value
             // carries both summaries. Its implicit
             // provenance is the captured bindings'
             // may-set (classifyClosure: which source
@@ -2845,7 +2975,7 @@ private:
                 // Assignments to outer carriers inside the
                 // branch survive it on that path; every branch
                 // must be walked before the unknown verdict
-                // (audit i26).
+                // (adversarial audit (integration batch 26)).
                 mergeEnv(env, branchEnv);
                 if (!tail.has_value()) {
                     tailMissing = true;
@@ -3093,7 +3223,7 @@ private:
     }
 
     // Provenance of a closure call's result (union
-    // integrasi32): the result may borrow from the
+    // integration batch 32): the result may borrow from the
     // closure value's own captures and from every
     // provenance-carrying argument, so its implicit
     // provenance is that union -- a parameter maker
@@ -3822,7 +3952,7 @@ private:
                         }
                     }
                 } else {
-                    // Union (integrasi32): a field/index
+                    // Union (integration batch 32): a field/index
                     // write stores the value into the
                     // root place. The root binding joins
                     // the stored borrow provenance (a
@@ -3955,6 +4085,7 @@ private:
                 // after the loop is live again when the
                 // next iteration claims before rebinding.
                 const size_t loopOrdinal = currentOrdinal;
+                const ProvenanceEnv beforeLoop = env;
                 for (int pass = 0; pass < 2; ++pass) {
                     ProvenanceEnv bodyEnv = env;
                     if (pass == 1) {
@@ -3983,6 +4114,14 @@ private:
                         }
                     }
                     mergeEnv(env, bodyEnv);
+                    // Second pass only when a pre-loop entry
+                    // changed (provenanceBaselineChanged);
+                    // otherwise nested loops multiply work
+                    // exponentially for identical results.
+                    if (!provenanceBaselineChanged(beforeLoop,
+                                                   env)) {
+                        break;
+                    }
                 }
             } else if (const auto* scan =
                            dynamic_cast<const ScanStmt*>(stmt)) {
@@ -3991,6 +4130,7 @@ private:
                 const auto iterablePattern =
                     inferTypePattern(scan->iterable.get(), env, selfType);
                 const size_t scanOrdinal = currentOrdinal;
+                const ProvenanceEnv beforeScan = env;
                 for (int pass = 0; pass < 2; ++pass) {
                     ProvenanceEnv bodyEnv = env;
                     EnvValue itemValue;
@@ -4037,6 +4177,10 @@ private:
                         }
                     }
                     mergeEnv(env, bodyEnv);
+                    if (!provenanceBaselineChanged(beforeScan,
+                                                   env)) {
+                        break;
+                    }
                 }
             } else if (const auto* pick =
                            dynamic_cast<const PickStmt*>(stmt)) {
@@ -4137,7 +4281,7 @@ void deriveExportedViewReturnSource(
     FunctionSignature& signature, const FnDecl* fn,
     const std::string& selfType,
     const BorrowWalkContext& context) {
-    // Implicit fn provenance (Setya, 2026-12-26): the export
+    // Implicit fn provenance (ratified design decision, 2026-12-26): the export
     // summary also covers returns containing `fn` (a closure
     // capturing a carrier parameter, a container/field of
     // closures) and store effects into `ref mut`

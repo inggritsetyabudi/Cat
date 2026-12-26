@@ -1,9 +1,9 @@
 # Closure ref-pointee, provenance generik, field tuple — 26 Des 2026
 
-Lane integrasi31 closure/provenance residual di atas basis
-`305074c7`. Empat butir residual integrasi30 plus temuan P1
-audit i31; butir provenance `fn` lintas frame tetap keputusan
-Setya (bukti + opsi di bawah, tidak dikarang).
+Irisan batch integrasi 31 closure/provenance residual di atas basis
+`305074c7`. Empat butir residual integration batch 30 plus temuan P1
+audit adversarial batch integrasi 31; butir provenance `fn` lintas frame tetap keputusan
+penulis (bukti + opsi di bawah, tidak dikarang).
 
 ## P1: move capture `ref T` berpointee owned double-free
 
@@ -86,7 +86,7 @@ disematkan ke tipe lain `CAT0113`, field owned lain tetap
 aturan field plain `CAT0111`. Lampiran: entri ini R→N
 (kelompok 8), total 124N/6C/63R/2? dari 195.
 
-## Residual: provenance `fn` lintas frame (keputusan Setya)
+## Residual: provenance `fn` lintas frame (keputusan desain teratifikasi)
 
 Bukti: closure tangkapan carrier parameter sah lokal exact
 (simpan `Vec[fn]` lokal, call, owner berubah sesudahnya),
@@ -99,7 +99,7 @@ sah butuh keputusan semantik material. Opsi:
    owning value (`move` nilai owned/`to_string()`) — tanpa
    perubahan permukaan; bentuk sah yang ada sudah exact.
 2. Tipe fungsi ter-scope/provenance eksplisit di permukaan
-   (ejaan pilihan Setya) — caller menjaga owner sampai
+   (ejaan pilihan desain teratifikasi) — caller menjaga owner sampai
    last-use closure; biaya sintaks baru di tipe `fn`.
 3. Provenance implisit dari parameter sumber pada signature
    return — tanpa ejaan baru, tetapi hubungan return↔parameter
@@ -109,4 +109,4 @@ sah butuh keputusan semantik material. Opsi:
    return — sama dengan opsi 1 sebagai kebijakan, didokumentasikan
    sebagai bentuk kanonik.
 
-Belum diratifikasi; lane ini tidak mengimplementasikan satu pun.
+Belum diratifikasi; irisan ini tidak mengimplementasikan satu pun.

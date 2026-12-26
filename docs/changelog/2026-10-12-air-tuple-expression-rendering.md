@@ -1,6 +1,6 @@
 # Rendering ekspresi tuple di AIR (2026-10-12)
 
-Scope tooling-only: renderer AIR menampilkan isi `TupleExpr` secara rekursif. Parser, sema, ownership, dan lowering tidak diubah. §8 tetap parsial; slice ini tidak menyelesaikan dukungan tuple generic, batas destructuring owned, atau pekerjaan tuple lainnya. Arena tidak disentuh.
+Scope tooling-only: renderer AIR menampilkan isi `TupleExpr` secara rekursif. Parser, sema, ownership, dan lowering tidak diubah. §8 tetap parsial; irisan ini tidak menyelesaikan dukungan tuple generic, batas destructuring owned, atau pekerjaan tuple lainnya. Arena tidak disentuh.
 
 ## Baseline
 

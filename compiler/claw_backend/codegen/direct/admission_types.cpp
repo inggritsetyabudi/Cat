@@ -638,7 +638,7 @@ bool contains_borrowed_ref_outside_fn(const std::string& type_text) {
 // Array[T, N], Vec[T], Span[T], Set[T], Queue[T] and Map[K, V]
 // keys/values: the element type is unrestricted, including drop
 // types and zero-size types (Unit, an empty shape, a shape of
-// only zero-size fields; Setya, 2026-12-25), and admits exactly
+// only zero-size fields; ratified design decision, 2026-12-25), and admits exactly
 // when it resolves natively. A zero-size element takes the
 // internal one-byte dummy slot stride from direct_slot_stride
 // (admission.h), the same stride every container shares.
@@ -951,7 +951,7 @@ std::optional<DirectTypeInfo> resolve_type(
         // is validated unless it is the recursive type currently
         // being resolved (Node { inner: Arena[Node] } shapes). A
         // zero-size payload admits like every other container
-        // (Setya, 2026-12-25) at the direct_slot_stride dummy
+        // (ratified design decision, 2026-12-25) at the direct_slot_stride dummy
         // stride the builder passes to the arena runtime.
         const std::string& payload_type = parsed->args.front();
         if (is_direct_ref_type(payload_type)) {
@@ -1343,8 +1343,28 @@ std::string strip_direct_ref(std::string_view normalized_type) {
 bool direct_types_compatible(std::string_view declared, std::string_view expected) {
     const std::string declared_normalized = normalize_direct_type(declared);
     const std::string expected_normalized = normalize_direct_type(expected);
-    return declared_normalized == expected_normalized ||
-        strip_direct_ref(declared_normalized) == strip_direct_ref(expected_normalized);
+    if (declared_normalized == expected_normalized ||
+        strip_direct_ref(declared_normalized) == strip_direct_ref(expected_normalized)) {
+        return true;
+    }
+    // A closure returning an exclusive view stands where the
+    // shared-view signature is expected (the frontend
+    // downgrade): parameters stay invariant, only the return
+    // weakens `ref mut` to `ref`, never the reverse.
+    const auto declared_fn = parse_direct_fn_type(declared_normalized);
+    const auto expected_fn = parse_direct_fn_type(expected_normalized);
+    if (!declared_fn.has_value() || !expected_fn.has_value() ||
+        declared_fn->param_types != expected_fn->param_types) {
+        return false;
+    }
+    if (starts_with(declared_fn->return_type, "ref mut ") &&
+        starts_with(expected_fn->return_type, "ref ") &&
+        !starts_with(expected_fn->return_type, "ref mut ")) {
+        return strip_direct_ref(declared_fn->return_type) ==
+            strip_direct_ref(expected_fn->return_type);
+    }
+    return direct_types_compatible(
+        declared_fn->return_type, expected_fn->return_type);
 }
 
 std::optional<DirectTypeInfo> resolve_direct_type(

@@ -1,4 +1,4 @@
-// Dangerous pair (integrasi29 audit P2-1): must stay rejected by name.
+// Dangerous pair (integration batch 29 audit P2-1): must stay rejected by name.
 fn poke(view: Span[fn(Int32) -> Int32]) {
     view[0] = |x: Int32| x + 100
 }

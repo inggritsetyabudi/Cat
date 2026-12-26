@@ -1,4 +1,4 @@
-// Payload-less user choice variants (integrasi22): an
+// Payload-less user choice variants (integration batch 22): an
 // all-payload-less choice and a mixed choice outside the
 // builtin Maybe/Result. Construction by bare case name where
 // the expected type is known (annotated binding, parameter,

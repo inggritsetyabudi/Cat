@@ -1,7 +1,7 @@
 # spec/semantics — semantik normatif keputusan final
 
 Dokumen ini adalah kontrak semantik normatif untuk 13 keputusan final
-Setya (19 Desember 2026), revisi Arena/`Pool[T, N]` termasuk butir 14
+penulis (19 Desember 2026), revisi Arena/`Pool[T, N]` termasuk butir 14
 `static` + `take()` (21 Desember 2026), dan keputusan `Set`/`Map`/`Queue`
 (24 Desember 2026, butir 15 di bawah), sebagaimana diputuskan di
 [`docs/design/prd/PRD.md`](../../docs/design/prd/PRD.md)
@@ -38,8 +38,8 @@ mengubah keduanya.
 | 2 | `implements` generik + orphan | `G2-PRD-22-GENERIC-IMPLEMENTS` [diterima compiler] | Frontend + lowering native metode generik pada argumen/receiver konkret (monomorphization irisan 2) |
 | 3 | `Show`/`Default`/`Send`/`Sync` | `G2-PRD-22-BUILTIN-CONTRACTS` [diterima compiler] | Frontend + lowering native Show bawaan skalar/teks/Unit, `@derive(Show)` bentuk konstruksi (23 Des 2026), dan Default bawaan/kontainer/`@derive(Default)` shape; derive choice Default ditolak by design, Show kontainer/field tulisan tangan/`ArenaError` native bentuk konstruksi, `Set`/`Map`/`Queue` Show staged bernama ditolak di `check` `CAT0109` tutor `scan`/`len()`, threading sesudah v1 |
 | 4 | `Span[T]` | `G2-PRD-22-SPAN` [diterima compiler] | Frontend + native backend default elemen ter-resolve native; konflik `span()` terbuka |
-| 5 | Elemen koleksi bebas + borrow dataflow | `G2-PRD-22-COLLECTION-ELEMENTS` [diterima compiler] | Frontend + native `Array`/`Vec`/`Span`/`Set`/`Map`/`Queue` (24 Des 2026); checker dataflow penuh staged; `Unit` sah di semua posisi Set/Map/Queue lewat `Hash`+`Equal` builtin (keputusan Setya 24 Des 2026, butir 11 selesai) |
-| 6 | `foreign c` + `claw.toml` | `G2-PRD-22-FOREIGN` [diterima compiler] | Frontend + lowering native skalar ke libc default; `as_c_str` pinjaman `Result[raw CStr, CStrError]` + `[link] libraries` native (keputusan Setya 26 Des 2026), return CStr/callback/variadic/search path ditolak bernama |
+| 5 | Elemen koleksi bebas + borrow dataflow | `G2-PRD-22-COLLECTION-ELEMENTS` [diterima compiler] | Frontend + native `Array`/`Vec`/`Span`/`Set`/`Map`/`Queue` (24 Des 2026); checker dataflow penuh staged; `Unit` sah di semua posisi Set/Map/Queue lewat `Hash`+`Equal` builtin (keputusan desain teratifikasi 24 Des 2026, butir 11 selesai) |
+| 6 | `foreign c` + `claw.toml` | `G2-PRD-22-FOREIGN` [diterima compiler] | Frontend + lowering native skalar ke libc default; `as_c_str` pinjaman `Result[raw CStr, CStrError]` + `[link] libraries` native (keputusan desain teratifikasi 26 Des 2026), return CStr/callback/variadic/search path ditolak bernama |
 | 7 | Annotation `@` | `G2-PRD-22-ANNOTATION` [diputuskan] | Irisan `G2-PRD-6-KEPUTUSAN-FE1` [diterima compiler]; `@inline` konflik terbuka |
 | 8 | Payload `choice` posisional | (tanpa atom §22 sendiri) | Irisan `G2-PRD-6-KEPUTUSAN-FE1` [diterima compiler] |
 | 9 | Bitwise + `is` | `G2-PRD-22-BITWISE-IS` [diputuskan] | Irisan `G2-PRD-6-KEPUTUSAN-FE1` [diterima compiler]; varian shift eksplisit belum diputuskan |
@@ -48,7 +48,7 @@ mengubah keduanya.
 | 12 | `Char`/`String`/`Unit` | `G2-PRD-22-CHAR-STRING-UNIT` [diputuskan] | Irisan `G2-SCALAR-FINAL` [diterima compiler]; elemen koleksi `Unit` + lowering `Unit` tersimpan native (21 Des 2026); aritmetika Char terbuka |
 | 13 | Overflow panic semua mode | `G2-PRD-22-OVERFLOW` [diterima compiler] | Backend default; `x.to[T]()` integer→integer `Maybe[T]` terimplementasi (21 Des 2026) |
 | 14 | `Pool[T, N]` + `static` `take()` | `G2-PRD-22-POOL` [diputuskan] | Irisan `G2-ARENA-FINAL`, `G2-POOL-FRONTEND`, `G2-POOL-NATIVE`, `G2-STATIC-TAKE` [diterima compiler] |
-| 15 | `Set`/`Map`/`Queue`: `Hash`+`Equal`, urutan insertion (24 Des 2026) | `G2-PRD-2-SET`, `G2-PRD-2-MAP`, `G2-PRD-2-QUEUE`, `G2-PRD-2-HASH-EQUALITY`, `G2-PRD-2-EQUALITY` [diterima compiler] | Semantik beku di butir 15; literal/method/scan/storage native exact debug+release sejak gate integrasi 24 Des 2026; posisi `Unit` ditutup keputusan Setya 24 Des 2026 (`Hash`+`Equal` builtin, butir 11 selesai) |
+| 15 | `Set`/`Map`/`Queue`: `Hash`+`Equal`, urutan insertion (24 Des 2026) | `G2-PRD-2-SET`, `G2-PRD-2-MAP`, `G2-PRD-2-QUEUE`, `G2-PRD-2-HASH-EQUALITY`, `G2-PRD-2-EQUALITY` [diterima compiler] | Semantik beku di butir 15; literal/method/scan/storage native exact debug+release sejak gate integrasi 24 Des 2026; posisi `Unit` ditutup keputusan desain teratifikasi 24 Des 2026 (`Hash`+`Equal` builtin, butir 11 selesai) |
 | 16 | Zero-size di semua kontainer + generik (25 Des 2026) | `G2-PRD-22-COLLECTION-ELEMENTS` [diterima compiler] (tanpa label baru) | Shape kosong/semua field zero-size ukuran 0 alignment 1 sah di `Vec`/`Array`/`Span`/`Set`/`Map`/`Queue`/`Arena`/`Pool` + generik; `@derive(Hash, Equal)` konstanta/`true`; slot dummy internal 1 byte (bukan layout/ABI, alamat unik bukan janji); optimasi count-only tanpa alokasi menyusul; `foreign c` tetap tertutup |
 
 ## 1. Fungsi generik dan klausa `with`
@@ -93,7 +93,7 @@ dan negatifnya di direktori yang sama, runner
   adalah klausa bound — `implements Box[T] with Show with T: Show { ... }`;
   blok inherent generik membawa bound saja,
   `implements Box[T] with T: Show { ... }`. Pin ejaan ini menunggu
-  ratifikasi Setya (lihat konflik terbuka); semantiknya yang diputuskan.
+  ratifikasi desain (lihat konflik terbuka); semantiknya yang diputuskan.
 - Aturan orphan: sebuah `implements` sah hanya di modul yang
   mendefinisikan tipenya atau modul yang mendefinisikan kontraknya
   (PRD §13; mengimpor `share contract` tidak membuat modul pengimpor
@@ -139,11 +139,11 @@ seperti interpolasi f-string) dan `Default` bawaan skalar/teks/`Unit`
 argumen tipe konkretnya — di backend default
 (`G2-DERIVE-DEFAULT-NATIVE`); lowering derive `Show` bentuk konstruksi native;
 derive `choice` `Default` ditolak bernama di frontend pada deklarasi
-(keputusan Setya 23 Des 2026: tidak ada varian yang dipilihkan,
+(keputusan desain teratifikasi 23 Des 2026: tidak ada varian yang dipilihkan,
 tutor menulis `implements ... with Default` manual);
 metode kontrak tulisan tangan pada tipe konkret tetap lowering biasa. Daftar tipe bawaan yang `Show`/`Default` dan aturan
 `Send`/`Sync` untuk borrow/raw adalah pin implementasi, menunggu
-ratifikasi bila Setya ingin mengubahnya. Bukti: fixture
+ratifikasi bila penulis ingin mengubahnya. Bukti: fixture
 [`derive_show_default.cat`](../../compiler/claw_tests/semantic/fixtures/generic_contracts/derive_show_default.cat)
 dan
 [`send_sync_bounds.cat`](../../compiler/claw_tests/semantic/fixtures/generic_contracts/send_sync_bounds.cat).
@@ -173,7 +173,7 @@ ter-resolve native termasuk owned. Bentuk lama `span()` tanpa argumen atas
 seluruh koleksi tetap ada dan ter-lowering untuk elemen yang sama — itu
 permukaan lama yang dipertahankan, dicatat sebagai konflik terbuka, bukan
 bentuk kedua yang diputuskan di sini. Trap diam `span(a, b)` di luar
-rentang (seperti cek batas indeks) adalah pilihan koordinator yang belum
+rentang (seperti cek batas indeks) adalah pilihan implementasi yang belum
 diratifikasi terpisah. Bukti: fixture
 [`revise_span_range_frontend.cat`](../../compiler/claw_tests/semantic/fixtures/revise_span_range_frontend.cat),
 native
@@ -190,12 +190,12 @@ dan
   ditolak bernama di check. Posisi `Unit`: elemen `Vec`/`Span`/`Array`/
   `Queue`, payload `Arena[Unit]`/`Pool[Unit, N]`, value
   `Map[K, Unit]`, elemen `Set[Unit]`, dan kunci
-  `Map[Unit, V]` semuanya berjalan native — keputusan Setya
+  `Map[Unit, V]` semuanya berjalan native — keputusan desain teratifikasi
   24 Des 2026 memberi `Unit` `Hash`+`Equal` builtin (hash konstanta
   tetap, equality selalu `true`; butir 15, konflik 11 selesai).
   Elemen zero-size non-`Unit` (shape kosong, shape semua field
   zero-size, instansiasi generiknya) sah di semua kontainer di
-  atas plus `Arena`/`Pool` dan generik sejak keputusan Setya
+  atas plus `Arena`/`Pool` dan generik sejak keputusan desain teratifikasi
   25 Des 2026 (butir 16).
 - Indeks berarti pinjam, bukan pindah: `names[0]` meminjam elemen, dan
   mengambil elemen keluar memakai `replace`, misalnya
@@ -238,7 +238,7 @@ dan
 - Tipe signature dibatasi skalar yang sudah terbukti di admission
   (`Int32`/`Int64`/`UInt32`/`UInt64`/`USize`/`Float32`/`Float64`);
   parameter `raw CStr` hanya dari payload `as_c_str()`
-  (keputusan Setya 26 Des 2026, di bawah); return `raw CStr`,
+  (keputusan desain teratifikasi 26 Des 2026, di bawah); return `raw CStr`,
   callback, variadic, dan bentuk lain ditolak bernama.
 
 Status: `G2-PRD-22-FOREIGN` **[diterima compiler]** untuk irisan frontend
@@ -247,7 +247,7 @@ signature terparse dan terlacak sema/HIR/MIR/LIR sebagai external
 contract raw-only, panggilan skalar (parameter
 `Int32`/`Int64`/`UInt32`/`UInt64`/`USize`/`Float32`/`Float64`, return
 skalar/`Unit`) ter-lower native dan tertaut libc default. Keputusan
-Setya persis: "as_c_str pinjaman raw/foreign saja, interior NUL Result,
+the author persis: "as_c_str pinjaman raw/foreign saja, interior NUL Result,
 return CStr ditolak, link libraries di claw.toml."
 `Str.as_c_str()`/`String.as_c_str()` ->
 `Result[raw CStr, CStrError]` must-use (`pick`/`try`): `Ok` adalah
@@ -420,7 +420,7 @@ exact debug+release plus penolakan terpin
   `UInt8`), dan view range byte `text[a..b]` atas `Str` adalah permukaan
   byte yang dinyatakan terang-terangan, bukan indeks karakter
   (`String` lewat `as_str()` dulu). Cat tidak punya method posisi
-  byte di teks (Setya, 20 Des 2026; nama lamanya dihapus dari
+  byte di teks (keputusan desain teratifikasi, 20 Des 2026; nama lamanya dihapus dari
   permukaan aktif 23 Des 2026): awal/akhir lewat
   `starts_with`/`ends_with`/`scan`/view range, cari/hitung/mengandung
   lewat `contains`/`scan`, dan method teks tak dikenal adalah error
@@ -440,10 +440,10 @@ payload Arena/Pool, `ref Unit`, `static`, `==`/`!=`). Elemen koleksi
 `max(size, 1)`; nilai tersimpan `[0 x i8]`; exact debug+release).
 Elemen `Unit` di `Queue[Unit]`, value `Map[K, Unit]`, elemen
 `Set[Unit]`, dan kunci `Map[Unit, V]` semuanya sah dan native:
-keputusan Setya 24 Des 2026 memberi `Unit` `Hash`+`Equal` builtin
+keputusan desain teratifikasi 24 Des 2026 memberi `Unit` `Hash`+`Equal` builtin
 (hash konstanta tetap, equality selalu `true`), menutup konflik
 terbuka 11 (butir 15). Elemen zero-size non-`Unit` sah di
-semua kontainer dan generik sejak keputusan Setya 25 Des 2026
+semua kontainer dan generik sejak keputusan desain teratifikasi 25 Des 2026
 (butir 16: ukuran 0, alignment 1, slot dummy internal satu
 byte, `@derive(Hash, Equal)` konstanta/`true` sejajar `Unit`).
 Aritmetika `Char` tidak diputuskan butir ini dan tetap
@@ -516,7 +516,7 @@ menetapkan semantik yang mengikatnya.
   `Result[ref T, ArenaError]` / `Result[ref mut T, ArenaError]` dengan cek
   generasi+tag di semua mode, dan sebab kegagalan (`StaleId`/`ForeignId`/
   `OutOfBounds`) didiskriminasi `pick` exhaustive atas `choice` bawaan
-  tanpa payload `ArenaError`. `try_get_mut` ada ditegaskan Setya
+  tanpa payload `ArenaError`. `try_get_mut` ada ditegaskan dalam keputusan desain
   19 Des 2026 19:13 WIB sebagai cermin `try_get`.
 - Keamanan `reset` dibuktikan aturan borrow yang ada: selama borrow hasil
   `get`/`get_mut` hidup, `alloc`/`try_alloc`/`reset`/`get_mut` atas
@@ -529,7 +529,7 @@ menetapkan semantik yang mengikatnya.
   sedangkan payload `Unit`/zero-size sah dan native exact
   (`Arena[Unit]`/`Pool[Unit, N]`, butir 12 dan 16).
   Alamat stabil tidak dijanjikan untuk `Arena[T]`.
-- `static` Pool dan `take()` (Setya, 21 Des 2026):
+- `static` Pool dan `take()` (keputusan desain teratifikasi, 21 Des 2026):
   `static pool: Pool[Node, 64] = Pool[Node, 64].new()` diterima hanya bila
   payload `T` tidak butuh drop — kebutuhan drop `Pool[T, N]` mengikuti `T`
   dan klasifikasinya mengikuti API, jadi `Pool[Node, 64]` dengan Node
@@ -560,7 +560,7 @@ dan
 
 ## 15. `Set`/`Map`/`Queue`: `Hash` + `Equal`, urutan insertion (24 Des 2026)
 
-Keputusan Setya 24 Desember 2026, dicatat normatif di bagian akhir
+Keputusan desain teratifikasi 24 Desember 2026, dicatat normatif di bagian akhir
 [`docs/design/prd/PRD.md`](../../docs/design/prd/PRD.md). Butir ini
 menyalin semantik bekunya; bila ada beda redaksi, PRD yang menang.
 
@@ -569,7 +569,7 @@ menyalin semantik bekunya; bila ada beda redaksi, PRD yang menang.
   Keduanya kontrak terpisah (bukan satu kontrak gabungan), bebas kapital
   seperti builtin lain, dan sah sebagai bound `with K: Hash, K: Equal`.
   Implementasi builtin: semua lebar integer, `USize`, `Bool`, `Char`,
-  `String` (atas byte UTF-8), dan `Unit` (keputusan Setya 24 Des
+  `String` (atas byte UTF-8), dan `Unit` (keputusan desain teratifikasi 24 Des
   2026: hash satu konstanta tetap untuk semua nilai `Unit`, equality
   selalu `true`, tanpa membaca memori elemen zero-size; jadi
   `Set[Unit]` paling banyak satu elemen, `Map[Unit, V]` tepat satu
@@ -629,7 +629,7 @@ menyalin semantik bekunya; bila ada beda redaksi, PRD yang menang.
   (kunci `String` dicari dengan `Str` pinjaman tidak diputuskan, bukan
   overload diam-diam; argumen kunci `ref mut` ditolak bernama karena
   kunci read-only). `get_mut(key: ref K) -> Maybe[ref mut V]` receiver
-  `ref mut` (keputusan Setya 26 Des 2026) cermin persis `get`: absent
+  `ref mut` (keputusan desain teratifikasi 26 Des 2026) cermin persis `get`: absent
   `None` must-use tanpa insert/panic, borrow value eksklusif terikat
   owner (insert/remove/move/reassign dan get/get_mut lain selama hidup
   ditolak `CAT0202`), urutan insertion dan kunci/hash tersimpan tidak
@@ -676,14 +676,14 @@ Status: atom `G2-PRD-2-SET`, `G2-PRD-2-MAP`, `G2-PRD-2-QUEUE`,
 buffer urutan-insertion ketiganya native exact debug+release
 (`revise_set_map_queue_native.cat`) + fault-injection OOM pada
 gate integrasi 24 Des 2026; `Map.get_mut` ditambah keputusan
-Setya 26 Des 2026 dalam cakupan label yang sama
+keputusan desain teratifikasi 26 Des 2026 dalam cakupan label yang sama
 (`revise_map_get_mut_native.cat` + workspace exact
 debug+release, changelog `2026-12-26-map-get-mut`); literal
 Queue, indeks, dan `Show` kontainer ini tetap ditolak bernama.
 
 ## 16. Zero-size di semua kontainer dan generik (25 Des 2026)
 
-Keputusan Setya 25 Desember 2026 — "Tetap dummy dulu, buktikan
+Keputusan desain teratifikasi 25 Desember 2026 — "Tetap dummy dulu, buktikan
 semantik, optimasi tanpa alokasi menyusul" — dicatat normatif di
 bagian akhir [`docs/design/prd/PRD.md`](../../docs/design/prd/PRD.md).
 Butir ini menyalin semantiknya; bila ada beda redaksi, PRD yang
@@ -727,9 +727,9 @@ menang.
   bitwise tetapi isinya tidak ditafsirkan). Stride dummy
   bukan layout bahasa dan bukan ABI.
 - **Pekerjaan masa depan bernama: representasi zero-size
-  advance count-only/tanpa alokasi.** Setya menegaskan
+  advance count-only/tanpa alokasi.** Ditegaskan dalam keputusan desain
   25 Des 2026: "jangan lupa dicatat ya karna di titik
-  tertentu nanti kita akan implementasikan versi yang lebih
+  tertentu nanti akan diimplementasikan versi yang lebih
   advance tanpa alokasi". Representasi count-only tanpa
   alokasi ala Rust ZST menggantikan slot dummy di titik
   tertentu nanti — bukan sekarang, dan tidak boleh mengubah
@@ -771,7 +771,7 @@ mutasi owner saat scan terpin, changelog
 
 Butir di bawah tercatat sebagai konflik atau keputusan terbuka apa adanya.
 Dokumen ini tidak menyelesaikannya, tidak mengarang semantik pengganti, dan
-tidak membacanya sebagai ratifikasi; penyelesaiannya keputusan Setya.
+tidak membacanya sebagai ratifikasi; penyelesaiannya keputusan desain teratifikasi.
 Inventaris permukaan yang melacaknya:
 [`docs/compiler/frontend-syntax-inventory.md`](../../docs/compiler/frontend-syntax-inventory.md).
 
@@ -779,12 +779,12 @@ Inventaris permukaan yang melacaknya:
    `x.span(a, b)`/`x.try_span(a, b)` sebagai satu cara membuat `Span`,
    tetapi bentuk lama `span()` tanpa argumen atas seluruh koleksi tetap ada
    dan ter-lowering. Dua cara untuk hal yang sama bertentangan dengan
-   Simple; penghapusan `span()` adalah irisan tersendiri bila Setya mau
+   Simple; penghapusan `span()` adalah irisan tersendiri bila diputuskan kemudian
    satu cara mutlak. Terkait: trap diam `span(a, b)` di luar rentang adalah
-   pilihan koordinator yang belum diratifikasi terpisah.
+   pilihan implementasi yang belum diratifikasi terpisah.
 2. **[conflict] Ejaan `with` ganda pada `implements` generik.**
    `implements Box[T] with Show with T: Show` adalah pin implementasi
-   19 Des 2026 yang menunggu ratifikasi Setya; semantik butir 2 yang
+   19 Des 2026 yang menunggu ratifikasi desain; semantik butir 2 yang
    diputuskan, bukan ejaan contohnya. Bila ejaannya berubah, fixture dan
    dokumen ini mengikuti.
 3. **[conflict] Assignment lewat hasil `get_mut`.** Tercatat sebagai
@@ -805,7 +805,7 @@ Inventaris permukaan yang melacaknya:
    borrowed dan binding `Map.get` (`Maybe[ref V]`) read-only tanpa
    ejaan `var`/`ref mut`; diagnostiknya menutor bentuk owner di atas,
    bukan deklarasi yang tidak bisa ditulis. `Map`/`Set` tidak punya
-   `get_mut` (permukaan baru, keputusan Setya tertunda). Aturan umum assignment lewat hasil `get_mut` di
+   `get_mut` (permukaan baru, keputusan desain teratifikasi tertunda). Aturan umum assignment lewat hasil `get_mut` di
    luar bentuk itu belum dinyatakan normatif di PRD bagian 22, jadi
    dokumen ini tidak menggeneralisasikannya.
 4. **[conflict] `@inline` vs daftar annotation tertutup.** PRD bagian 22
@@ -821,18 +821,18 @@ Inventaris permukaan yang melacaknya:
 6. **[selesai 24 Des 2026] Kontrak hash/kesamaan `Set`/`Map`.** Dulu
    konflik terbuka: butir 5 membebaskan tipe elemen tanpa menetapkan
    kontrak hash/kesamaan, urutan iterasi, atau kebijakan collision.
-   Keputusan Setya 24 Des 2026 (butir 15) menutupnya: kontrak builtin
+   Keputusan desain teratifikasi 24 Des 2026 (butir 15) menutupnya: kontrak builtin
    `Hash` + `Equal`, urutan insertion deterministik, identitas selalu
    diputuskan `Equal` (hash hanya memilih ember, jadi collision dan
    implementasi `Hash` manual yang buruk adalah bug logika, tidak pernah
    memory-unsafe). Storage/literal/method `Set`/`Map`/`Queue` diterima
    native pada gate integrasi 24 Des 2026 dan kelima labelnya naik
    [diterima compiler]; sisa konflik posisi `Unit` ditutup
-   keputusan Setya 24 Des 2026 (`Unit` `Hash`+`Equal` builtin,
+   keputusan desain teratifikasi 24 Des 2026 (`Unit` `Hash`+`Equal` builtin,
    butir 11 selesai).
-7. **[conflict] Bentuk permukaan `of`.** Generic `of` dikecualikan Setya
+7. **[conflict] Bentuk permukaan `of`.** Generic `of` excepted by ratified design decision
    20 Des 2026: boleh dipakai dengan penyesuaian desain saat ini, tetapi
-   bentuk penyesuaiannya keputusan terbuka Setya. Ia tidak dipin ditolak
+   bentuk penyesuaiannya keputusan desain yang masih terbuka. Ia tidak dipin ditolak
    dan bentuknya tidak dikarang di sini; render MIR `Result of T, E`
    adalah representasi internal, bukan permukaan.
 8. **[conflict] Permukaan byte dan iterasi `Char`.** Yang diputuskan:
@@ -847,7 +847,7 @@ Inventaris permukaan yang melacaknya:
    tanpa semantik normatif di PRD bagian 22; satu-satunya tipe raw yang
    disebut signature `foreign c` hari ini adalah `raw CStr`: arah
    parameter pinjaman dari `as_c_str()` ->
-   `Result[raw CStr, CStrError]` diputuskan Setya 26 Des 2026 dan
+   `Result[raw CStr, CStrError]` diputuskan 26 Des 2026 dan
    native terkurung raw/foreign, sedangkan return `raw CStr` dan
    `OwnedCStr` tetap ditolak bernama (kepemilikan/nullability hasil
    asing belum diputuskan). `Fn`/`Tuple`/`Self` sudah
@@ -870,7 +870,7 @@ Inventaris permukaan yang melacaknya:
     di `Map`/`Queue` staged, sedangkan compiler menjalankan
     `Queue[Unit]`/value `Map[K, Unit]` native dan menolak
     `Set[Unit]`/kunci `Map[Unit, V]` hanya lewat gerbang
-    `Hash`/`Equal`. Setya menutupnya 24 Des 2026 dengan opsi (c):
+    `Hash`/`Equal`. penulis menutupnya 24 Des 2026 dengan opsi (c):
     `Unit` mendapat `Hash`+`Equal` builtin — hash satu konstanta
     tetap untuk semua nilai `Unit`, equality selalu `true`, tanpa
     membaca memori elemen zero-size. Maka `Set[Unit]` sah (paling
@@ -892,7 +892,7 @@ Inventaris permukaan yang melacaknya:
     ditolak bernama di admission karena layout elemen
     zero-size belum diratifikasi (changelog
     `2026-12-24-queue-zero-size-element-staged.md`, opsi
-    (a)/(b)/(c) untuk Setya). Setya menutupnya 25 Des 2026
+    (a)/(b)/(c) untuk maintainer). penulis menutupnya 25 Des 2026
     memilih opsi (a) yang disempurnakan — "Tetap dummy dulu,
     buktikan semantik, optimasi tanpa alokasi menyusul":
     tipe zero-size ukuran 0/alignment 1 sah di semua

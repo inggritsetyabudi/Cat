@@ -1,5 +1,5 @@
 // Owned closure parameter/return types lower natively
-// (integrasi29): fn(String) -> String exact.
+// (integration batch 29): fn(String) -> String exact.
 fn main() -> Int32 {
     val echo = |text: String| text
     println(echo("cat".to_string()))

@@ -1,7 +1,7 @@
 # Standard library
 
 Staged. The standard library will be written in Cat itself as the 0.4
-prerequisite for self-hosting (Setya, 23 Dec 2026; this supersedes the
+prerequisite for self-hosting (ratified design decision, 23 Dec 2026; this supersedes the
 earlier "near a major version" staging of 18 Dec 2026): file I/O, a string
 builder, `Vec`, and `Set`/`Map` sufficient for the compiler, with `foreign`
 access where needed, before the lexer/parser move into Cat at 0.5 and

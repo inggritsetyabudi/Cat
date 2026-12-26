@@ -1,6 +1,6 @@
 # Audit borrow ulang: hasil borrow metode lintas modul terikat owner — 24 Des 2026
 
-Di atas main `cec4b64` (PR #115), persetujuan eksplisit Setya
+Di atas main `cec4b64` (PR #115), persetujuan eksplisit maintainer
 untuk build dan menjalankan clone `cat-borrowreaudit-wt`.
 
 ## Audit
@@ -74,7 +74,7 @@ Fixture regresi frontend:
 ## Vonis teorema
 
 Counterexample yang diketahui (choice-`Span` PR #101 dan
-metode lintas modul slice ini) sudah ditutup; audit ulang
+metode lintas modul irisan ini) sudah ditutup; audit ulang
 bersih pada korpusnya. Bukti formal mekanis tetap belum ada,
 jadi teorema invariant belum boleh diklaim tanpa syarat —
 lihat `docs/design/memory-safety-invariants.md` §1.3.

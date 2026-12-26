@@ -1,6 +1,6 @@
 # Audit legacy lanjutan: sisa soft-delete slice + tutor nama (24 Des 2026)
 
-Aturan Setya 23 Des 2026: legacy yang bertentangan desain dihapus
+Aturan keputusan desain teratifikasi 23 Des 2026: legacy yang bertentangan desain dihapus
 total, bukan soft-delete penolakan bernama; penolakan bernama
 hanya untuk fitur staged masa depan dan bentuk terlarang
 keamanan/desain bukan-legacy dengan alasan tertulis. Audit ulang
@@ -67,7 +67,7 @@ disebut sebagai kode pensiun di peta kode + delta lampiran,
 dengan guard mekanisnya.
 
 Ambigu, tidak diputuskan sepihak (decision-ready di laporan
-lane): `span()` utuh di samping `span(a, b)` (PRD §22 butir 4
+slice): `span()` utuh di samping `span(a, b)` (PRD §22 butir 4
 mencatatnya permukaan lama yang dipertahankan; 218 pemakaian di
 fixture), `@inline` disebut PRD §22 butir 7 vs daftar tertutup,
 aritmetika `Char`, permukaan byte scan/range dan

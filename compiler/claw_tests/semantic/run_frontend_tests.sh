@@ -259,7 +259,7 @@ done
 # static (including a static Pool never claimed with take() and
 # a @derive shape nothing references), the cascade through a
 # dead function, a never-read field, a variant mentioned
-# nowhere (pick-handled variants are used, integrasi28), and
+# nowhere (pick-handled variants are used, integration batch 28), and
 # names shadowed by a type parameter
 # or a local binding, which are not references. The clean
 # fixture reaches every declaration through a resolved
@@ -585,7 +585,7 @@ run_check_fail "conditional rebind return keeps the first source borrowed" "$FIX
 run_check_fail "Result return merge keeps the second source borrowed after try" "$FIXTURE_DIR/revise_bad_borrow_return_merge_result_second.cat" "CAT0202"
 run_check_fail "by-value multi-source temporary guards against a ref mut alias" "$FIXTURE_DIR/revise_bad_borrow_return_merge_byvalue_alias.cat" "CAT0202"
 run_check_fail "share multi-source return keeps the second source borrowed" "$FIXTURE_DIR/revise_bad_borrow_return_merge_workspace" "CAT0202"
-run_check_pass "i26 audit legal pairs: independent merges, copy rebind, loop/scan rebind, generic shared alias" "$FIXTURE_DIR/revise_borrow_carrier_merge_audit_legal.cat"
+run_check_pass "integration batch 26 audit legal pairs: independent merges, copy rebind, loop/scan rebind, generic shared alias" "$FIXTURE_DIR/revise_borrow_carrier_merge_audit_legal.cat"
 run_check_pass "contract-bound return carrier narrows to the resolved implementation subset" "$FIXTURE_DIR/revise_borrow_return_contract_subset.cat"
 run_check_pass "implicit fn provenance: move closure capturing a Span parameter returns exact" "$FIXTURE_DIR/revise_closure_provenance_return_param.cat"
 run_check_pass "implicit fn provenance: return/store/union/holder/ref-mut-read exact, source changes after last use" "$FIXTURE_DIR/revise_closure_provenance_implicit.cat"
@@ -1131,7 +1131,7 @@ run_check_fail "arena_final/try_get_mut_scalar_assign" "$arena_final_dir/revise_
 run_check_fail "arena_final/get_mut_shape_assign" "$arena_final_dir/revise_bad_arena_get_mut_shape_assign.cat" "= help: assign a field instead, for example \`arena.get_mut(id).field = value\`"
 run_check_fail "arena_final/get_field_assign" "$arena_final_dir/revise_bad_arena_get_field_assign.cat" "Cannot assign a field through \`get(...)\`: \`get(...)\` returns a read-only \`ref\` view"
 # Owned-payload carrier write-through keeps the owner borrowed
-# (integrasi30): `cell = value` over a Maybe/Map payload is a
+# (integration batch 30): `cell = value` over a Maybe/Map payload is a
 # use of the carrier, never a rebind kill, so reset/alloc
 # before that write conflicts. Pattern/Map.get binding tutors
 # name forms that exist at those bindings.
@@ -1155,7 +1155,7 @@ run_check_fail "arena_final/index" "$arena_final_dir/revise_bad_arena_final_inde
 # foreign c (PRD section 22.6): signatures only in code, tracked as
 # raw-only external contracts; calls confined to raw { } behind a
 # safe wrapper. Scalar signatures lower natively; a borrowed
-# `raw CStr` parameter from as_c_str() is legal (Setya,
+# `raw CStr` parameter from as_c_str() is legal (ratified design decision,
 # 2026-12-26), a `raw CStr` return is rejected by name in the
 # frontend at the declaration, used or not (admission only sees
 # reachable calls), and the as_c_str payload is confined to the
@@ -1213,7 +1213,7 @@ run_check_fail "pool/borrowed_payload" "$arena_final_dir/revise_bad_pool_borrowe
 run_check_fail "pool/alloc_borrowed" "$arena_final_dir/revise_bad_pool_alloc_borrowed.cat" "still borrowed"
 run_check_fail "pool/immutable_alloc" "$arena_final_dir/revise_bad_pool_immutable_alloc.cat" "\`alloc\` needs a mutable pool"
 # Pool projection places + Vec-element span tutor + chained
-# borrow provenance (integrasi28): mutating a Vec element
+# borrow provenance (integration batch 28): mutating a Vec element
 # directly names the `.span()` rule and the mutable-span form
 # instead of "not `val`" (the owner is `var`); a live borrow
 # from a Pool field/Span element or through
@@ -1262,7 +1262,7 @@ run_check_fail "mutual expanding generic layout cycle rejected by name" \
 run_check_fail "static Pool nested drop payload rejected" \
   "$FIXTURE_DIR/revise_bad_static_pool_nested_drop.cat" \
   "needs drop: payload 'Wrap[Wrap[String]]'"
-# Static Pool + take (Setya decision, 2026-12-21): plain payload
+# Static Pool + take (ratified design decision, 2026-12-21): plain payload
 # admitted (drop need follows T), drop payload rejected, direct
 # use rejected, take() only on a static with mutating methods.
 run_check_pass "pool/static_take" "$arena_final_dir/revise_pool_static_take.cat"
@@ -1546,10 +1546,10 @@ run_check_fail "as cast to Char" "$TEMP_DIR/cast_bad.cat" "casting target must b
 run_check_fail "legacy realm" "$TEMP_DIR/legacy_realm.cat" "error["
 
 # Generic application in the current design is bracket form
-# (Box[T]). Setya excepted `of` from legacy removal on
+# (Box[T]). The ratified design decision excepted `of` from legacy removal on
 # 2026-12-20: it may still be used with usage adjusted to the
 # current design, so this suite no longer pins `of` as rejected;
-# the adjusted surface form is Setya's open decision.
+# the adjusted surface form is an open design decision.
 cat > "$TEMP_DIR/generic_bracket.cat" <<'EOF'
 choice Box[T] {
     full(T)
@@ -2263,7 +2263,7 @@ run_check_fail "Array index store on a val owner is rejected" \
 run_check_fail "Array index store via ref mut param during scan is rejected" \
   "$FIXTURE_DIR/revise_bad_array_index_store_scan_ref_mut_param.cat" \
   "still borrowed"
-# Set/Map/Queue frontend surface (Setya, 2026-12-24):
+# Set/Map/Queue frontend surface (ratified design decision, 2026-12-24):
 # insertion-ordered Set/Map behind Hash+Equal keys, minimal
 # methods, FIFO Queue from Queue[T].default() (literal staged).
 # Storage lowering stays staged at backend admission; check,
@@ -2405,11 +2405,11 @@ run_check_fail "Set membership operator tutors contains" \
 run_check_fail "Queue type as a value names default() and push" \
   "$FIXTURE_DIR/revise_set_map_bad_queue_type_as_value.cat" \
   "construct an empty queue with \`Queue[Int32].default()\`"
-# QUEUE+SCAN/BORROW lane: Queue literal stays staged by name with
+# QUEUE+SCAN/BORROW slice: Queue literal stays staged by name with
 # the default()+push tutor; scan over Set/Map/Queue borrows the
 # owner (ref item/entry), so mutating/moving it mid-scan, or
 # inserting while a Map.get ref is live, is a borrow conflict.
-# The scan/get/pop cases need the frontend lane's Set/Map/Queue
+# The scan/get/pop cases need the frontend slice's Set/Map/Queue
 # surface (scan whitelist, methods) merged to reach ownership.
 run_check_fail "staged queue literal names default()+push" \
   "$FIXTURE_DIR/revise_bad_queue_literal_staged.cat" \
@@ -2426,7 +2426,7 @@ run_check_fail "push on a Queue while scanning it is rejected" \
 run_check_fail "insert while a Map.get ref is live is rejected" \
   "$FIXTURE_DIR/revise_bad_map_get_insert_owner.cat" \
   "still borrowed"
-# Map.get_mut (Setya, 2026-12-26): get_mut(ref K) ->
+# Map.get_mut (ratified design decision, 2026-12-26): get_mut(ref K) ->
 # Maybe[ref mut V] on a ref mut receiver, key read-only, Set
 # stays without get_mut. The exclusive borrow blocks
 # insert/remove/move/reassign, a second get_mut, and a live
@@ -2531,7 +2531,7 @@ run_check_fail "push while a span is live is rejected" \
   "$FIXTURE_DIR/revise_bad_vec_push_while_span.cat" \
   "still borrowed"
 # Span[fn] over a Vec[fn] of non-capturing closures borrows
-# the owner exactly like Span[Int32] (integrasi28): the fn
+# the owner exactly like Span[Int32] (integration batch 28): the fn
 # payload's empty capture set must not prove no owner. Every
 # derivation path (direct, try_span, merge, helper, field,
 # alias, rebind, call argument, closure capture) and the
@@ -2667,7 +2667,7 @@ run_check_fail "mutating a receiver while its method-returned view is live is re
 run_check_fail "mutating an argument owner while a method-returned view is live is rejected" \
   "$FIXTURE_DIR/revise_bad_method_view_arg_mutate_owner.cat" \
   "still borrowed"
-# Span range + unrestricted collection elements (Setya 2026-12-19,
+# Span range + unrestricted collection elements (ratified design decision 2026-12-19,
 # PRD section 22 points 4-5), frontend tracking slice: span(a, b) /
 # try_span(a, b) / replace and Array[T, N]/Vec[T]/Span[T]/Set[T]/
 # Map[K, V] with drop elements check and track through HIR/MIR/LIR.
@@ -2939,7 +2939,7 @@ run_check_fail "is binding form is rejected" \
   "$FIXTURE_DIR/revise_bad_is_binding.cat" \
   "does not bind payload values"
 
-# PRD section 22 points 1-3 (keputusan final Setya, 19 Dec 2026):
+# PRD section 22 points 1-3 (keputusan desain final teratifikasi, 19 Dec 2026):
 # generic functions with `with T: Contract` bounds checked at the
 # definition, generic implements with the orphan rule and no
 # specialization, builtin Show/Default with `@derive`, and
@@ -3168,10 +3168,10 @@ run_check_fail "String.get points at as_str() first" \
   "text.as_str().get"
 run_check_pass "Str search through as_str() checks" \
   "$FIXTURE_DIR/revise_string_as_str_search.cat"
-# Str/String conversion pair (Setya, 2026-12-23): as_str
+# Str/String conversion pair (ratified design decision, 2026-12-23): as_str
 # borrows without allocating (identity on a Str, bound to the
 # same source), to_string copies into an owned String.
-# String.from is staged for a future non-Str source (Setya,
+# String.from is staged for a future non-Str source (ratified design decision,
 # 2026-12-23, resolving the overlap): a Str argument is
 # tutored to to_string(), and no non-Str source is ratified
 # yet, so Char/Span[UInt8]/String/arity forms are rejected
@@ -3584,7 +3584,7 @@ run_check_pass "one static Pool claim through a forwarding closure stays accepte
 run_check_fail "second live static Pool claim through a forwarding closure rejected at check" \
   "$FIXTURE_DIR/revise_bad_static_claim_closure.cat" \
   "error[CAT0202]: Cannot create ref mut view of \`revise_bad_static_claim_closure::pool\` while \`revise_bad_static_claim_closure::pool\` is still borrowed."
-# Integrasi32 lane P1 (26 Des 2026): mutating an owner in
+# Batch integrasi 32 irisan P1 (26 Des 2026): mutating an owner in
 # any branch of a value a live carrier is written through
 # (reset/alloc/helper/loop, Arena, a fresh binding, a
 # later argument) and mutating a destination place's
@@ -3657,7 +3657,7 @@ run_check_fail "second live claim through field store rejected at check" \
 run_check_fail "second live claim through merge maker rejected at check" \
   "$FIXTURE_DIR/revise_bad_static_claim_merge_maker.cat" \
   "error[CAT0202]: Cannot create ref mut view of \`revise_bad_static_claim_merge_maker::pool\` while \`revise_bad_static_claim_merge_maker::pool\` is still borrowed."
-# Integrasi32 lane claim-import (26 Des 2026): the nested
+# Batch integrasi 32 irisan claim-import (26 Des 2026): the nested
 # static-claim summary and claim effects travel in every
 # exported signature, so an imported maker (generic,
 # field, parameter, method, module-qualified, contract,
@@ -3898,7 +3898,7 @@ run_check_fail "closure literal rebound to borrow then returned rejected at chec
   "$FIXTURE_DIR/revise_bad_closure_literal_return_rebind.cat" \
   "error[CAT0114]: This closure captures by borrow, so it cannot be returned"
 
-# Definite assignment (Setya, 2026-12-22): uninitialized `var`
+# Definite assignment (ratified design decision, 2026-12-22): uninitialized `var`
 # is legal, assignment must dominate every read on every path,
 # literal branches/loops that must enter initialize for real,
 # and a never-assigned declaration warns.
@@ -3922,7 +3922,7 @@ fi
 echo "[check/pass] never-assigned uninitialized var warns"
 count_case
 
-# Deferred `val` (Setya, 2026-12-22): exactly one assignment on
+# Deferred `val` (ratified design decision, 2026-12-22): exactly one assignment on
 # every path, then immutable; views acquire their borrow on
 # that assignment.
 run_check_pass "deferred val assigned exactly once on every path" \
@@ -4016,7 +4016,7 @@ run_check_fail "field setter through shared ref owner" \
   "$FIXTURE_DIR/revise_bad_field_setter_ref.cat" \
   "error[CAT0112]: Member assignment requires mutable storage or a ref mut view"
 
-# Check/build parity (integrasi29): a recursive storing
+# Check/build parity (integration batch 29): a recursive storing
 # helper is the same CAT0202 param-escape as a direct store
 # (the recursive call-only pair executes in the native
 # closure-signature fixture); text `+` is one root CAT0101
@@ -4036,7 +4036,7 @@ run_check_fail "pick over call temporary owned payload asks for a local" \
 run_validate_fail "pick over Map.remove temporary owned payload asks for a local" \
   "$FIXTURE_DIR/revise_bad_pick_remove_temporary_owned_payload.cat" \
   "error[CAT0201]: Cannot pick an owned choice payload from a temporary"
-# Integrasi29 closure/carrier/borrow + audit P2: transient
+# Integration batch 29 closure/carrier/borrow + audit P2: transient
 # borrow-capture carrier closures and container/pick forms
 # are legal; mutating the owner while the closure, its
 # copy, its container, or its stored payload is still live
@@ -4081,6 +4081,45 @@ run_check_fail "borrow closure carrier scan mutate captured owner" \
 run_check_fail "borrow closure carrier container copy still live" \
   "$FIXTURE_DIR/revise_bad_borrow_closure_carrier_container_copy_live.cat" \
   "error[CAT0202]"
+# Integrasi33 residual: storing into an existing container
+# releases the source at the container's last use (native
+# fixture); mutate then call again, branch-join call,
+# outer-container call, extracted call, and storing
+# through a Span/ref mut alias of a parameter container
+# stay CAT0202.
+run_check_fail "closure container push mutate then call" \
+  "$FIXTURE_DIR/revise_bad_closure_container_push_mutate_call.cat" \
+  "error[CAT0202]"
+run_check_fail "closure container helper mutate then call" \
+  "$FIXTURE_DIR/revise_bad_closure_container_helper_mutate_call.cat" \
+  "error[CAT0202]"
+run_check_fail "closure container field mutate then call" \
+  "$FIXTURE_DIR/revise_bad_closure_container_field_mutate_call.cat" \
+  "error[CAT0202]"
+run_check_fail "closure container branch mutate then join call" \
+  "$FIXTURE_DIR/revise_bad_closure_container_branch_mutate_call.cat" \
+  "error[CAT0202]"
+run_check_fail "closure container outer mutate then call" \
+  "$FIXTURE_DIR/revise_bad_closure_container_outer_mutate_call.cat" \
+  "error[CAT0202]"
+run_check_fail "closure container extract mutate then call" \
+  "$FIXTURE_DIR/revise_bad_closure_container_extract_mutate_call.cat" \
+  "error[CAT0202]"
+run_check_fail "closure container alias span mutate" \
+  "$FIXTURE_DIR/revise_bad_closure_container_alias_span_mutate.cat" \
+  "error[CAT0202]"
+run_check_fail "closure container alias ref mut mutate" \
+  "$FIXTURE_DIR/revise_bad_closure_container_alias_refmut_mutate.cat" \
+  "error[CAT0202]"
+run_check_fail "vec ref pool payload" \
+  "$FIXTURE_DIR/revise_bad_vec_ref_pool_payload.cat" \
+  "error[CAT0114]"
+run_check_fail "fn return upgrade ref to ref mut" \
+  "$FIXTURE_DIR/revise_bad_fn_return_upgrade.cat" \
+  "error[CAT0101]"
+run_check_fail "vec fn container invariant" \
+  "$FIXTURE_DIR/revise_bad_vec_fn_container_invariant.cat" \
+  "error[CAT0101]"
 run_check_fail "borrow closure ref mut carrier alias mutate" \
   "$FIXTURE_DIR/revise_bad_borrow_closure_refmut_alias_mutate.cat" \
   "error[CAT0202]: Cannot change \`text\` while a closure that borrows it is still alive."

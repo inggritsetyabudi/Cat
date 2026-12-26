@@ -59,7 +59,7 @@ Skema kode saat ini per-stage (`CAT0001` lexer, `0002` parse,
 ringkasan release; sub-kode hanya keluarga ownership `02xx` dan
 dead-code/retired `03xx`, dipilih dengan substring pesan).
 Mempersempit `CAT0006` berarti taksonomi semantik baru — keputusan
-Setya, bukan irisan ini. Usulan peta bila disetujui: keluarga
+penulis, bukan irisan ini. Usulan peta bila disetujui: keluarga
 `01xx` semantik dengan field kode eksplisit di `Diagnostic`
 (bukan substring): `CAT0101` mismatch tipe, `0102` nama tak
 dikenal, `0103` field/method tak dikenal, `0104` call

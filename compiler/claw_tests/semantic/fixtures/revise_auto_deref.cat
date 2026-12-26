@@ -1,4 +1,4 @@
-// Auto-deref (Setya, 2026-12-22): no `*` operator; plain scalars
+// Auto-deref (ratified design decision, 2026-12-22): no `*` operator; plain scalars
 // read through `ref`/`ref mut` in value position.
 shape Point {
     x: Int32

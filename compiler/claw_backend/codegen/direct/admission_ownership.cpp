@@ -318,7 +318,7 @@ void validate_ownership_flow(FunctionContext& context) {
     std::vector<StateMap> in_states(block_count);
     std::vector<StateMap> out_states(block_count);
 
-    // Definite assignment (Setya, 2026-12-22) reaches admission
+    // Definite assignment (ratified design decision, 2026-12-22) reaches admission
     // as CFG edges, so the join must follow the edges that can
     // actually run: a literal branch condition (`if true { x =
     // 1 }`) never takes its dead edge, and a scan over an Array

@@ -1,6 +1,6 @@
 # Inferensi bare case dari elemen sibling literal koleksi — 25 Des 2026
 
-Slice di atas head PR #129 (`2739906`, integrasi23): residual
+Slice di atas head PR #129 (`2739906`, batch integrasi 23): residual
 `2026-12-25-bare-case-sibling-generic-inference.md` — elemen
 literal koleksi dari elemen sibling (`vec[make(), green]`)
 tetap butuh anotasi dan ditolak bertutor `CAT0116`, padahal

@@ -1,4 +1,4 @@
-// Generic return-carrier provenance (integrasi31): a return
+// Generic return-carrier provenance (integration batch 31): a return
 // type that only may carry a borrow (`T`, `Maybe[T]`) records
 // the same source equation a definite carrier does, so
 // `first[T](left, right) -> T { return left }` proves source

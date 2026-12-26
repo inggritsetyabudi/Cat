@@ -1,4 +1,4 @@
-// Decision (Setya, 2026-12-23): f-string interpolation of an
+// Decision (ratified design decision, 2026-12-23): f-string interpolation of an
 // `Arena` is rejected by name; show an element taken through
 // `get(id)` instead of the container itself.
 fn main() -> Int32 {

@@ -2,24 +2,27 @@
 
 Folder ini menyimpan log perubahan compiler dan dokumentasi per topik/tanggal. Changelog mendokumentasikan implementasi dan validasi yang terjadi; dokumen desain kanonis tetap berada di [`docs/design/`](../design/).
 
-Indeks ini digenerate dari nama berkas (369 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
+Indeks ini digenerate dari nama berkas (372 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
 ## 2026-12
-- [`2026-12-26-integrasi32-enam-lane.md`](./2026-12-26-integrasi32-enam-lane.md) — Integrasi32: enam lane di atas integrasi31 — 26 Des 2026
-- [`2026-12-26-integrasi32-claim-import.md`](./2026-12-26-integrasi32-claim-import.md) — Integrasi32 lane claim-import: ringkasan claim bersarang maker impor — 26 Des 2026
-- [`2026-12-26-integrasi32-rhs-carrier-static-claim-nested.md`](./2026-12-26-integrasi32-rhs-carrier-static-claim-nested.md) — Integrasi32 lane P1: mutasi owner di cabang RHS carrier + claim static closure bersarang — 26 Des 2026
-- [`2026-12-26-integrasi32-toctou-identity.md`](./2026-12-26-integrasi32-toctou-identity.md) — 2026-12-26 — Integrasi32 TOCTOU: publish/removal terikat identity, LLD tak lagi menamai staging
+- [`2026-12-26-public-presentation-attribution-cleanup.md`](./2026-12-26-public-presentation-attribution-cleanup.md) — Cleanup presentasi publik: atribusi keputusan dinetralkan — 26 Des 2026
+- [`2026-12-26-depth-guard-consistency.md`](./2026-12-26-depth-guard-consistency.md) — Depth-guard consistency: split monolithic walker frames, provisioned compiler stack, import-chain limit, loop/scan dataflow worklists — 26 Des 2026
+- [`2026-12-26-integrasi33-residual.md`](./2026-12-26-integrasi33-residual.md) — Integration batch 33 residual: last-use kontainer closure, guard legacy, symlink jujur, audit P3 — 26 Des 2026
+- [`2026-12-26-integrasi32-enam-lane.md`](./2026-12-26-integrasi32-enam-lane.md) — Batch integrasi 32: enam irisan di atas batch integrasi 31 — 26 Des 2026
+- [`2026-12-26-integrasi32-claim-import.md`](./2026-12-26-integrasi32-claim-import.md) — Batch integrasi 32 irisan claim-import: ringkasan claim bersarang maker impor — 26 Des 2026
+- [`2026-12-26-integrasi32-rhs-carrier-static-claim-nested.md`](./2026-12-26-integrasi32-rhs-carrier-static-claim-nested.md) — Batch integrasi 32 irisan P1: mutasi owner di cabang RHS carrier + claim static closure bersarang — 26 Des 2026
+- [`2026-12-26-integrasi32-toctou-identity.md`](./2026-12-26-integrasi32-toctou-identity.md) — 2026-12-26 — Integration batch 32 TOCTOU: publish/removal terikat identity, LLD tak lagi menamai staging
 - [`2026-12-26-foreign-c-as-c-str-link-libraries.md`](./2026-12-26-foreign-c-as-c-str-link-libraries.md) — Foreign `as_c_str` pinjaman + `[link] libraries` — 26 Des 2026
 - [`2026-12-26-closure-implicit-provenance.md`](./2026-12-26-closure-implicit-provenance.md) — Provenance fn implisit dari parameter sumber — 26 Des 2026
-- [`2026-12-26-integrasi32-residual.md`](./2026-12-26-integrasi32-residual.md) — Integrasi32 residual: guard legacy, wording move-carrier, pick wildcard, claim static Vec[fn], audit P2/P3 — 26 Des 2026
-- [`2026-12-26-integrasi31-tiga-lane.md`](./2026-12-26-integrasi31-tiga-lane.md) — Integrasi31: tiga lane di atas integrasi30 — 26 Des 2026
+- [`2026-12-26-integrasi32-residual.md`](./2026-12-26-integrasi32-residual.md) — Batch integrasi 32 residual: guard legacy, wording move-carrier, pick wildcard, claim static Vec[fn], audit P2/P3 — 26 Des 2026
+- [`2026-12-26-integrasi31-tiga-lane.md`](./2026-12-26-integrasi31-tiga-lane.md) — Batch integrasi 31: tiga irisan di atas batch integrasi 30 — 26 Des 2026
 - [`2026-12-26-map-get-mut.md`](./2026-12-26-map-get-mut.md) — `Map.get_mut(ref K) -> Maybe[ref mut V]` — 26 Des 2026
-- [`2026-12-26-integrasi31-cli-robustness.md`](./2026-12-26-integrasi31-cli-robustness.md) — 2026-12-26 — Integrasi31 CLI/robustness: bukti build-info persis, sanitizer tanpa definisi tempaan, rantai symlink dangling, sumber UTF-8
+- [`2026-12-26-integrasi31-cli-robustness.md`](./2026-12-26-integrasi31-cli-robustness.md) — 2026-12-26 — Batch integrasi 31 CLI/robustness: bukti build-info persis, sanitizer tanpa definisi tempaan, rantai symlink dangling, sumber UTF-8
 - [`2026-12-26-closure-ref-pointee-provenance-tuple.md`](./2026-12-26-closure-ref-pointee-provenance-tuple.md) — Closure ref-pointee, provenance generik, field tuple — 26 Des 2026
-- [`2026-12-26-integrasi30-empat-lane.md`](./2026-12-26-integrasi30-empat-lane.md) — Integrasi30: empat lane di atas integrasi29 — 26 Des 2026
+- [`2026-12-26-integrasi30-empat-lane.md`](./2026-12-26-integrasi30-empat-lane.md) — Batch integrasi 30: empat irisan di atas batch integrasi 29 — 26 Des 2026
 - [`2026-12-26-cli-artifact-guard-symlink-term-sanitizer.md`](./2026-12-26-cli-artifact-guard-symlink-term-sanitizer.md) — 2026-12-26 — Guard artefak implisit anti header ELF palsu, kontrak symlink eksplisit, TERM, sanitizer IR gabungan
 - [`2026-12-26-closure-parity-field-disjoint-pick-reinit.md`](./2026-12-26-closure-parity-field-disjoint-pick-reinit.md) — Paritas closure/carrier, field-disjoint, reinisialisasi pick — 26 Des 2026
 - [`2026-12-26-pool-carrier-payload-tutor.md`](./2026-12-26-pool-carrier-payload-tutor.md) — Pool payload carrier Maybe/choice/Map, tutor jujur, carrier owned — 26 Des 2026
-- [`2026-12-26-integrasi29-lima-lane.md`](./2026-12-26-integrasi29-lima-lane.md) — Integrasi29: lima lane di atas main integrasi28 — 26 Des 2026
+- [`2026-12-26-integrasi29-lima-lane.md`](./2026-12-26-integrasi29-lima-lane.md) — Batch integrasi 29: lima irisan di atas main batch integrasi 28 — 26 Des 2026
 - [`2026-12-26-nested-generic-perf-generic-str.md`](./2026-12-26-nested-generic-perf-generic-str.md) — Perf generik bersarang + identitas generik `Str` — 26 Des 2026
 - [`2026-12-26-check-build-parity-closure-signature.md`](./2026-12-26-check-build-parity-closure-signature.md) — Paritas check/build: signature/tangkapan closure native, gabung teks, pick temporary — 26 Des 2026
 - [`2026-12-26-folder-matrix-clean-init-toctou.md`](./2026-12-26-folder-matrix-clean-init-toctou.md) — 2026-12-26 — Matriks folder satu aturan per verb, clean/init fd-pinned anti symlink-swap
@@ -29,14 +32,14 @@ Indeks ini digenerate dari nama berkas (369 entri, terbaru dulu; judul diambil d
 - [`2026-12-25-fieldcopy-setter-copy-out.md`](./2026-12-25-fieldcopy-setter-copy-out.md) — Setter field lewat borrow + copy-out plain — 25 Des 2026
 - [`2026-12-25-pick-ref-owned-payload.md`](./2026-12-25-pick-ref-owned-payload.md) — Pick atas scrutinee borrowed mengikat payload owned sebagai `ref payload` (25 Des 2026)
 - [`2026-12-25-validate-mir-gate-run-exec.md`](./2026-12-25-validate-mir-gate-run-exec.md) — `claw validate` menjalankan gerbang MIR; `claw run` exec tanpa shell — 25 Des 2026
-- [`2026-12-25-llvm-mergefunctions-full-relro.md`](./2026-12-25-llvm-mergefunctions-full-relro.md) — LLVM integrasi28: MergeFunctions + full RELRO aktif, kandidat lain terukur tidak menang — 25 Des 2026
+- [`2026-12-25-llvm-mergefunctions-full-relro.md`](./2026-12-25-llvm-mergefunctions-full-relro.md) — LLVM batch integrasi 28: MergeFunctions + full RELRO aktif, kandidat lain terukur tidak menang — 25 Des 2026
 - [`2026-12-25-cli-help-no-backend-flag-no-sibling-ll.md`](./2026-12-25-cli-help-no-backend-flag-no-sibling-ll.md) — CLI: help berwarna, flag backend dihapus, tanpa sibling `.ll`, guard artifact (25 Des 2026)
-- [`2026-12-25-diagnostic-dead-code-variant-use.md`](./2026-12-25-diagnostic-dead-code-variant-use.md) — Diagnostik integrasi28: varian pick/is adalah pemakaian, tutor typo/println/sintaks, span presisi, anti-cascade — 25 Des 2026
+- [`2026-12-25-diagnostic-dead-code-variant-use.md`](./2026-12-25-diagnostic-dead-code-variant-use.md) — Diagnostik batch integrasi 28: varian pick/is adalah pemakaian, tutor typo/println/sintaks, span presisi, anti-cascade — 25 Des 2026
 - [`2026-12-25-whole-program-sanitizer.md`](./2026-12-25-whole-program-sanitizer.md) — Sanitizer menginstrumentasi modul gabungan whole-program — 25 Des 2026
 - [`2026-12-25-pool-projection-chained-borrow-vec-element-tutor.md`](./2026-12-25-pool-projection-chained-borrow-vec-element-tutor.md) — Pool proyeksi place, rantai borrow proyeksi, tutor elemen Vec — 25 Des 2026
 - [`2026-12-25-clean-init-root-main-toml.md`](./2026-12-25-clean-init-root-main-toml.md) — 2026-12-25 — `claw clean` root aman, `claw init` root `main.cat`, TOML invalid ditolak `CAT0005`
 - [`2026-12-25-zero-size-containers.md`](./2026-12-25-zero-size-containers.md) — Zero-size di semua kontainer: semantik dummy diratifikasi, optimasi count-only menyusul — 25 Des 2026
-- [`2026-12-25-syntax-appendix-basis-reconciliation.md`](./2026-12-25-syntax-appendix-basis-reconciliation.md) — Rekonsiliasi header lampiran sintaks ke basis integrasi23+bare-case — 25 Des 2026
+- [`2026-12-25-syntax-appendix-basis-reconciliation.md`](./2026-12-25-syntax-appendix-basis-reconciliation.md) — Rekonsiliasi header lampiran sintaks ke basis batch integrasi 23+bare-case — 25 Des 2026
 - [`2026-12-25-span-fn-borrow-owner.md`](./2026-12-25-span-fn-borrow-owner.md) — Span[fn] meminjam owner-nya: provenance fn-payload carrier — 25 Des 2026
 - [`2026-12-25-semantic-warning-release-promotion.md`](./2026-12-25-semantic-warning-release-promotion.md) — Warning semantik per-unit ikut terpromosi di release — 25 Des 2026
 - [`2026-12-25-readme-output-evidence-claims.md`](./2026-12-25-readme-output-evidence-claims.md) — README: aturan output, level bukti, dan batas klaim Fast/Safe — 25 Des 2026
@@ -140,7 +143,7 @@ Indeks ini digenerate dari nama berkas (369 entri, terbaru dulu; judul diambil d
 - [`2026-12-22-parallel4-closure-field-bare-name-unused-method-set-map.md`](./2026-12-22-parallel4-closure-field-bare-name-unused-method-set-map.md) — Closure fields native, bare-name seal, unused private methods, Set/Map boundary (22 Dec 2026)
 - [`2026-12-22-monomorph-scalar-native.md`](./2026-12-22-monomorph-scalar-native.md) — Monomorphization slice 1: scalar generic functions native (22 Dec 2026)
 - [`2026-12-22-mir-fallback-seal.md`](./2026-12-22-mir-fallback-seal.md) — Sealed MIR fallbacks (22 Dec 2026)
-- [`2026-12-22-integrasi4-borrow-tutor-derive-closure.md`](./2026-12-22-integrasi4-borrow-tutor-derive-closure.md) — Integrasi 4 lane: borrow last-use, tutor, derive Default, closure owned (22 Des 2026)
+- [`2026-12-22-integrasi4-borrow-tutor-derive-closure.md`](./2026-12-22-integrasi4-borrow-tutor-derive-closure.md) — Integrasi 4 irisan: borrow last-use, tutor, derive Default, closure owned (22 Des 2026)
 - [`2026-12-22-derive-default-native.md`](./2026-12-22-derive-default-native.md) — `@derive(Default)` shape and container Default native (22 Dec 2026)
 - [`2026-12-22-dead-code-decls.md`](./2026-12-22-dead-code-decls.md) — Dead code CAT0301: unused private declarations — 22 December 2026 (local)
 - [`2026-12-22-dead-code-bindings-hir-static.md`](./2026-12-22-dead-code-bindings-hir-static.md) — Dead-code bindings, HIR static/share, silent-fallback seal (22 Dec 2026)
@@ -172,7 +175,7 @@ Indeks ini digenerate dari nama berkas (369 entri, terbaru dulu; judul diambil d
 - [`2026-12-20-shift-left-overflow.md`](./2026-12-20-shift-left-overflow.md) — Shift-left overflow defect (20 Dec 2026)
 - [`2026-12-20-scan-ref-owner-borrow-array-store.md`](./2026-12-20-scan-ref-owner-borrow-array-store.md) — Scan owner borrow through shared refs + Array index store rule (20 Dec 2026)
 - [`2026-12-20-replace-array-plain-scalar.md`](./2026-12-20-replace-array-plain-scalar.md) — Native replace + Array plain-scalar elements (20 Dec 2026)
-- [`2026-12-20-legacy-syntax-cleanup.md`](./2026-12-20-legacy-syntax-cleanup.md) — Pembersihan sintaks legacy (keputusan Setya 20 Des 2026)
+- [`2026-12-20-legacy-syntax-cleanup.md`](./2026-12-20-legacy-syntax-cleanup.md) — Pembersihan sintaks legacy (keputusan desain teratifikasi 20 Des 2026)
 - [`2026-12-20-keputusan-final-integrasi.md`](./2026-12-20-keputusan-final-integrasi.md) — Integrasi keputusan final poin 1-13 — 20 Des 2026
 - [`2026-12-20-inventory-guards-in-gate.md`](./2026-12-20-inventory-guards-in-gate.md) — Syntax-inventory guards restored into the gate (20 Dec 2026)
 - [`2026-12-20-fase4-slices234-emitter-retirement.md`](./2026-12-20-fase4-slices234-emitter-retirement.md) — Fase 4 slices 2-4 — emitter retirement (20 Dec 2026)
@@ -184,7 +187,7 @@ Indeks ini digenerate dari nama berkas (369 entri, terbaru dulu; judul diambil d
 - [`2026-12-19-vec-plain-scalars.md`](./2026-12-19-vec-plain-scalars.md) — Vec/Span plain scalar elements — 19 Desember 2026 (lokal)
 - [`2026-12-19-vec-growth-audit.md`](./2026-12-19-vec-growth-audit.md) — Audit Vec growth — 19 Desember 2026 (lokal)
 - [`2026-12-19-span-range-collection-elements-frontend.md`](./2026-12-19-span-range-collection-elements-frontend.md) — Span(a, b)/try_span + elemen koleksi bebas — frontend, 19 Des 2026
-- [`2026-12-19-semantic-audit-lane-c.md`](./2026-12-19-semantic-audit-lane-c.md) — Semantic audit lane C — 19 Desember 2026 (lokal)
+- [`2026-12-19-semantic-audit-lane-c.md`](./2026-12-19-semantic-audit-lane-c.md) — Semantic audit irisan C — 19 Desember 2026 (lokal)
 - [`2026-12-19-scalar-final.md`](./2026-12-19-scalar-final.md) — Char/String/Unit dan overflow final — 19 Des 2026
 - [`2026-12-19-readme-logo-badges.md`](./2026-12-19-readme-logo-badges.md) — README logo, badges, and status refresh — 19 December 2026
 - [`2026-12-19-pool-frontend.md`](./2026-12-19-pool-frontend.md) — Pool[T, N] frontend — 19 Des 2026
@@ -225,7 +228,7 @@ Indeks ini digenerate dari nama berkas (369 entri, terbaru dulu; judul diambil d
 - [`2026-12-18-admission-tutor.md`](./2026-12-18-admission-tutor.md) — Admission tutor diagnostics 2026-12-18
 - [`2026-12-17-v01-v03-hardening.md`](./2026-12-17-v01-v03-hardening.md) — Pemantapan v0.1–v0.3 — 17 Des 2026
 - [`2026-12-17-bughunt2-depth-guard.md`](./2026-12-17-bughunt2-depth-guard.md) — Bughunt2 — guard kedalaman parser (17 Desember 2026, lokal)
-- [`2026-12-15-maturity-pass.md`](./2026-12-15-maturity-pass.md) — Pematangan Cat — 15 Desember 2026 (lokal, belum push)
+- [`2026-12-15-maturity-pass.md`](./2026-12-15-maturity-pass.md) — Pematangan Cat — 15 Desember 2026 (lokal)
 - [`2026-12-14-arena-heap-plain.md`](./2026-12-14-arena-heap-plain.md) — Arena heap profile, plain payloads (14 Dec 2026)
 - [`2026-12-13-review-fixes-llvm-default.md`](./2026-12-13-review-fixes-llvm-default.md) — Review fixes for the LLVM-default milestone (13 Dec 2026)
 ## 2026-10

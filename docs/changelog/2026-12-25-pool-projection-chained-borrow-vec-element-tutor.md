@@ -1,8 +1,8 @@
 # Pool proyeksi place, rantai borrow proyeksi, tutor elemen Vec — 25 Des 2026
 
-Lane integrasi28 dari audit adversarial koleksi
+Irisan batch integrasi 28 dari audit adversarial koleksi
 (`collections/LAPORAN.md` butir 2–5), basis `01a75566`
-(integrasi27). Validasi ulang di basis ini sebelum fix:
+(batch integrasi 27). Validasi ulang di basis ini sebelum fix:
 
 1. **Terbukti.** `Pool.alloc/reset` (dan `try_alloc/get_mut/
    try_get_mut`) lewat proyeksi field shape, field bersarang,
@@ -124,19 +124,19 @@ ctest relevan lolos: `mir-analysis`, `diagnostic-quality`
 (semua fixture admitted exact debug+release, termasuk tiga
 fixture baru), `native-direct-lld-integration`,
 `native-alloc-fault`, `property-fuzz-gate`. Matriks probe
-lane (sah field/Array/Span/field bersarang/payload Arena/
+slice (sah field/Array/Span/field bersarang/payload Arena/
 rantai get/span sementara/literal bersarang; berbahaya
 reset/alias saat borrow hidup, `val`/`ref`, mismatch,
 temporary sungguhan) exact debug+release untuk yang sah
 dan berkode CAT di check untuk yang berbahaya. ctest
 penuh (sweep/matrix/composition/overflow/stack-guard/
 public-examples/native-object-api) tidak dijalankan di
-lane ini; integrasi yang menjalankan gate penuh.
+irisan ini; integrasi yang menjalankan gate penuh.
 Residual jujur: mutasi elemen Vec langsung tetap
 ditolak by design (span satu-satunya cara); span shared
 terikat dari `var` lokal tetap tidak bisa mutasi elemen
 (`CAT0202` borrow checker) — bentuk sahnya span dari
 borrow `ref mut` owner seperti tutor; field shape
 `Wrap[Wrap[Int32]]` ditolak `CAT0111` layout cycle
-nominal (di luar lingkup lane ini, tercatat sebagai
+nominal (di luar lingkup irisan ini, tercatat sebagai
 temuan validasi).

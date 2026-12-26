@@ -395,7 +395,7 @@ int main() {
         fs::remove(proj / staging6Name);
     }
 
-    // 9. Identity-pinned publish (integrasi32): the race
+    // 9. Identity-pinned publish (integration batch 32): the race
     //    swaps are performed inside the validator, at exactly
     //    the points a concurrent swap would land -- after
     //    validating the destination, after re-validating the

@@ -32,7 +32,7 @@ std::optional<size_t> roundUpChecked(size_t value, size_t align) {
 // Stored slot stride of one element/payload in inline storage
 // (Array[T, N] elements, Pool[T, N] slots): max(size, 1) rounded
 // to alignment, so a zero-size type (Unit, an empty shape, a
-// shape of only zero-size fields; Setya, 2026-12-25) occupies
+// shape of only zero-size fields; ratified design decision, 2026-12-25) occupies
 // the internal one-byte dummy slot and every other type strides
 // by its size. This is the frontend mirror of the backend's
 // direct_slot_stride (admission.h) -- the single stride rule

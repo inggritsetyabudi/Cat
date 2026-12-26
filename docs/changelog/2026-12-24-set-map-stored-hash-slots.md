@@ -78,7 +78,7 @@ Method: four generated Cat programs per size N in
 {100, 1000, 4000}, built `--release` with the baseline claw
 (main `6faad5f`) and with this change, run interleaved
 (base/new alternating order) nine rounds each on the shared
-VM (other lanes building; occasional ~30 ms spikes hit both
+VM (other slices building; occasional ~30 ms spikes hit both
 binaries, so the minimum is the robust figure and the median
 is reported beside it). Each program inserts N distinct keys
 (each insert searches the current set/map), then runs N

@@ -1,6 +1,6 @@
-# Pematangan Cat — 15 Desember 2026 (lokal, belum push)
+# Pematangan Cat — 15 Desember 2026 (lokal)
 
-Perintah Setya: matangkan semuanya yang sudah ada, native compiled tanpa
+Arahan desain: matangkan semuanya yang sudah ada, native compiled tanpa
 clang, semantik berperilaku sesuai spec. Tanpa fitur baru, tanpa
 push/PR/merge. Audit dokumen + kode (19 temuan K1–K19) dibuktikan dulu
 dengan fixture probe RED di kedua backend sebelum diperbaiki.
@@ -47,12 +47,12 @@ dengan fixture probe RED di kedua backend sebelum diperbaiki.
   koleksi ditolak ber-span. Method operator `equal`/`compare` wajib
   mengembalikan Bool.
 - **K13:** aritmetika Char (biner, unary `-` non-literal, compound)
-  ditolak sema ber-span. **Eskalasi ke Setya:** apakah aritmetika Char
+  ditolak sema ber-span. **Eskalasi keputusan desain:** apakah aritmetika Char
   memang diinginkan; bila ya, perlu desain cek scalar hasil, bukan
   wrap diam-diam.
 - **K4:** Unit tersimpan (binding, parameter, field shape, payload
   choice, elemen tuple/generic, borrow) ditolak sema ber-span; Unit
-  hanya tipe return. **Eskalasi ke Setya:** Unit sebagai nilai penuh
+  hanya tipe return. **Eskalasi keputusan desain:** Unit sebagai nilai penuh
   (materialisasi `[0 x i8]`) adalah keputusan semantik, bukan
   pematangan diam-diam.
 - **K2/K6:** syarat params `Array.span()` diperbaiki (Array punya 2
@@ -72,7 +72,7 @@ dengan fixture probe RED di kedua backend sebelum diperbaiki.
 - **K2/K3/K5/K6/K7:** penolakan admission menyebut batas staged-nya:
   Float128 v0.4, koleksi tanpa lowering native, batas elemen Span,
   handle raw/foreign. Koleksi/Float128/foreign penuh tidak
-  diimplementasikan (fitur baru, keputusan Setya).
+  diimplementasikan (fitur baru, keputusan desain teratifikasi).
 - **K8:** emitter teks menolak tipe argumen/return external di luar
   skalar aman yang sama dengan admission (Bool `i1` vs `_Bool` `i8`
   tidak lagi diemit). Konflik `foreign c` PRD vs kontrak `claw.toml`

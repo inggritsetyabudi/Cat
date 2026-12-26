@@ -1,4 +1,4 @@
-// Dangerous pair (integrasi29 audit P2-1): must stay rejected by name.
+// Dangerous pair (integration batch 29 audit P2-1): must stay rejected by name.
 fn main() -> Int32 {
     var fs: Vec[fn(Int32) -> Int32] = vec[|x: Int32| x + 1]
     val r: ref mut Vec[fn(Int32) -> Int32] = ref mut fs

@@ -129,7 +129,7 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
         // candidate owner conflicts, and a carrier evaluated
         // after a `ref mut` argument conflicts with the token
         // that argument still holds. Without the guard both
-        // orders passed `check` (audit i26).
+        // orders passed `check` (adversarial audit (integration batch 26)).
         const ResolvedType calleeType = typeOfExpr(call->callee.get());
         struct HeldArg {
             Expr* expr;
@@ -266,7 +266,7 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
         // call, so guard by the argument's actual type when
         // the parameter type does not name the carrier
         // (`gpair[Maybe[Span[Int32]]](merge, ref mut b)`
-        // passed `check` and build before audit i26).
+        // passed `check` and build before adversarial audit (integration batch 26)).
         const ResolvedType argType = typeOfExpr(arg);
         if (isBorrowCarrierType(paramType) ||
             isBorrowCarrierType(argType)) {

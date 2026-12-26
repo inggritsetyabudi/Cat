@@ -1,5 +1,5 @@
 // The text questions once asked through byte-position methods
-// are answered with the surface Cat has (Setya, 2026-12-20;
+// are answered with the surface Cat has (ratified design decision, 2026-12-20;
 // names removed from the active surface 2026-12-23): first/last
 // by starts_with/ends_with, an explicit scan, or a byte-range
 // view; find/count by scan; contains by contains/scan. Text is

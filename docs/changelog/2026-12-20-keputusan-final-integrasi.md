@@ -1,6 +1,6 @@
 # Integrasi keputusan final poin 1-13 — 20 Des 2026
 
-Lima lane frontend di atas basis keputusan-final digabung menjadi satu
+Lima irisan frontend di atas basis keputusan-final digabung menjadi satu
 branch integrasi: generik/`implements`/Show-Default-derive/Send-Sync
 (poin 1-3), `span(a, b)`/`try_span`/elemen koleksi bebas/`replace`
 (poin 4-5), `foreign c` + deprekasi signature legacy `claw.toml`
@@ -13,7 +13,7 @@ di PRD §22, SPEC, STATUS, README, builtin-methods, inventaris
 frontend, dan ledger FEATURE-STATUS (495 ID: 74 diterima compiler,
 297 diputuskan, 124 diusulkan sesudah rekonsiliasi ke main).
 
-## Interaksi antar-lane yang ditemukan gate integrasi
+## Interaksi antar-irisan yang ditemukan gate integrasi
 
 - Fixture f-string tidak lagi mendeklarasikan ulang kontrak `Show`
   (kontrak builtin poin 3 menolak redeclaration).
@@ -48,7 +48,7 @@ Monomorfisasi generik dan Show/Default builtin/derive, span terbatas/
 `foreign c`, closure, f-string, Pool inline + `static` Pool, Unit
 tersimpan, dan checker borrow dataflow penuh belum ada; semuanya
 ditolak bernama di admission, bukan diam-diam salah compile.
-Konflik permukaan yang menunggu keputusan Setya dicatat di laporan
+Konflik permukaan yang menunggu keputusan desain dicatat di laporan
 integrasi: `span()` 0-arg lama vs `span(a, b)`, pin ejaan
 `implements Box[T] with Show with T: Show`, divergensi
 `a.get_mut(x).value = ...` default-menolak vs legacy-jalan, dan
@@ -62,8 +62,8 @@ basis keputusan-final, PR #53 README logo/status, PR #54 overflow
 poin 13). Overflow poin 13 didedupe: implementasi PR #54 menjadi
 kanonik (termasuk guard cast roundtrip dan semantik ratifikasi
 `MIN % -1` = 0, `checked_rem(MIN, -1)` = `Some(0)`), pesan fatal
-tutor dari lane scalar menjadi pesan kanonik kedua runtime, dan
+tutor dari irisan scalar menjadi pesan kanonik kedua runtime, dan
 guard cast sumber `Char` serta kesetaraan `Unit` ditambahkan ke
 kedua backend. Logo/status README PR #53 dipertahankan; hanya
 paragraf status incomplete yang diperbarui. Record ratifikasi
-overflow Setya (19 Des 2026 23:54 WIB) ikut masuk.
+keputusan overflow teratifikasi (19 Des 2026 23:54 WIB) ikut masuk.

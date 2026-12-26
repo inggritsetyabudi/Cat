@@ -1,5 +1,5 @@
 // A static Pool whose payload needs drop stays rejected
-// (Setya decision, 2026-12-21): Pool's drop need follows T,
+// (ratified design decision, 2026-12-21): Pool's drop need follows T,
 // and a static is never dropped. A plain payload is admitted
 // through take() (revise_pool_static_take.cat).
 static pool: Pool[String, 2] = Pool[String, 2].new()

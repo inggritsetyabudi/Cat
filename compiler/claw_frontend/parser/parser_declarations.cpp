@@ -676,7 +676,7 @@ std::unique_ptr<Decl> Parser::parseDeclaration() {
         return impl;
     }
     if (match(TokenKind::KwContract)) {
-        // `share contract` exports the contract itself (Setya,
+        // `share contract` exports the contract itself (ratified design decision,
         // 2026-12-22): importers may name it in bounds and
         // implement it for their own types, and manual
         // implementations in the defining module travel with it.
@@ -1004,7 +1004,7 @@ std::unique_ptr<ChoiceDecl> Parser::parseChoiceDeclaration() {
         if (match(TokenKind::LParen)) {
             if (!check(TokenKind::RParen)) {
                 do {
-                    // Choice payloads are positional only (Setya,
+                    // Choice payloads are positional only (ratified design decision,
                     // 2026-12-19): `circle(Float64)`, never
                     // `circle(radius: Float64)`. A name followed by
                     // ':' is the named form; name it and point at

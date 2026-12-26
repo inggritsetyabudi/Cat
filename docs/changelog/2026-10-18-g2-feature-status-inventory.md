@@ -4,7 +4,7 @@
 
 Cabang dokumentasi tersendiri dimulai dari main `e7789c6efedff677b81c2f883fe8498e32c30554`. Audit sebelum edit mengonfirmasi PR #22–#26 masih terbuka; implementasi dan bukti pada cabang-cabang itu tidak dikreditkan ke main, dan cabang-cabangnya tidak diubah.
 
-[FEATURE-STATUS.md](../cat-northstar/FEATURE-STATUS.md) menjadi rumah kanonik label G2 per irisan yang dapat diuji mandiri. Kolom keputusan semantik, lingkup implementasi, bukti penerimaan, sisa, dan dimensi non-compiler dipisahkan. PRD dan rencana perubahan menautkannya; aturan agen diselaraskan dengan persetujuan Setya. Simbol keputusan historis, metadata parsial, kategori fence, serta versi target dipertahankan maknanya dan tidak menjadi label G2 kedua.
+[FEATURE-STATUS.md](../cat-northstar/FEATURE-STATUS.md) menjadi rumah kanonik label G2 per irisan yang dapat diuji mandiri. Kolom keputusan semantik, lingkup implementasi, bukti penerimaan, sisa, dan dimensi non-compiler dipisahkan. PRD dan rencana perubahan menautkannya; aturan agen diselaraskan dengan persetujuan desain teratifikasi. Simbol keputusan historis, metadata parsial, kategori fence, serta versi target dipertahankan maknanya dan tidak menjadi label G2 kedua.
 
 Kewenangan reasoning, brainstorming, dan pengajuan desain proaktif dicatat. Keputusan yang diratifikasi tetap otoritatif; usulan tidak menjadi keputusan tanpa ratifikasi, dan perubahan semantik material tidak diimplementasikan dalam pekerjaan ini.
 

@@ -417,7 +417,7 @@ llvm::Value* FunctionBuilder::emit_show_string(
     return builder.CreateCall(function, {address}, temp_name("show.call"));
 }
 
-// Construction form (Setya, 2026-12-23): a shape prints as it is
+// Construction form (ratified design decision, 2026-12-23): a shape prints as it is
 // constructed, `Point { x: 1, y: 2 }` (an empty shape
 // `Empty { }`), a choice as its variant, `ok(1)` / `none`
 // (ArenaError included: `StaleId`), a tuple as `(1, true)`, a

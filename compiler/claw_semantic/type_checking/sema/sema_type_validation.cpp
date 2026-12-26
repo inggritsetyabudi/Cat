@@ -43,7 +43,7 @@ bool SemanticAnalyzer::typeStoresBorrowedCarrier(const ResolvedType& type) const
     // spelled (for example `Map[Str, Int32]` rejected by the
     // type catalog); reporting the carrier again at the
     // binding/assignment/return is a cascade, not a second
-    // root error (integrasi28).
+    // root error (integration batch 28).
     if (type.isUnknown()) {
         return false;
     }

@@ -1,5 +1,5 @@
 // Move capture of a `ref`/`ref mut` carrier whose pointee is
-// owned (integrasi31, audit P1): the environment slot holds a
+// owned (integration batch 31, audit P1): the environment slot holds a
 // snapshot of the pointee bits and must never drop the
 // pointee -- stripping the `ref` before classifying the slot
 // turned it into an owned `String` slot and double-freed

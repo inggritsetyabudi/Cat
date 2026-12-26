@@ -53,4 +53,4 @@ Log lokal tersimpan di `/run/cat-migration-20261020/evidence/`, termasuk `enviro
 
 ## Gerbang yang tetap terbuka
 
-Konstruksi LLVM langsung dari LIR Cat, pengambilalihan kompilasi compiler/claw_runtime/link planning, transaksi executable dan concurrent same-output builds, feature/ABI/optimization matrix yang lebih luas, target-object sanitizer, bukti lintas platform pada SHA sama, serta seluruh acceptance gap v0.1–v0.3 tetap pekerjaan lanjutan. Windows stack `0xC0000005` versus `0xC00000FD` dari PR #36 masih belum terbukti sebabnya. Main tetap terlindungi sampai bukti kematangan lengkap dan keputusan merge memenuhi izin Setya.
+Konstruksi LLVM langsung dari LIR Cat, pengambilalihan kompilasi compiler/claw_runtime/link planning, transaksi executable dan concurrent same-output builds, feature/ABI/optimization matrix yang lebih luas, target-object sanitizer, bukti lintas platform pada SHA sama, serta seluruh acceptance gap v0.1–v0.3 tetap pekerjaan lanjutan. Windows stack `0xC0000005` versus `0xC00000FD` dari PR #36 masih belum terbukti sebabnya. Main tetap terlindungi sampai bukti kematangan lengkap dan keputusan merge memenuhi izin maintainer.

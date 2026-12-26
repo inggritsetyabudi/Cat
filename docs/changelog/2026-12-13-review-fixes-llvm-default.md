@@ -1,7 +1,7 @@
 # Review fixes for the LLVM-default milestone (13 Dec 2026)
 
 Independent review of the combined milestone found two source-reachable
-silent miscompiles and a set of hardening gaps. Setya's instruction:
+silent miscompiles and a set of hardening gaps. the ratified design direction:
 fix everything; Cat from v0.1 to current is LLVM-based and compiles
 itself, not dependent on clang. No syntax or ratified semantics
 changed; no G2 label rose.

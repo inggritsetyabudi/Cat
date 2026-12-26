@@ -147,7 +147,7 @@ public:
             // changes; an entry swapped onto the staging name
             // -- symlink or regular sentinel -- is a different
             // inode and is left exactly where it is instead of
-            // being deleted by cleanup (integrasi32).
+            // being deleted by cleanup (integration batch 32).
             int ignored = 0;
             claw::driver::fs_detail::unlinkIfSameInodeAt(
                 parent_.get(), name_.c_str(), file_.get(), ignored);
@@ -226,7 +226,7 @@ struct PublishValidator {
         // during the build, and not a file planted where
         // the destination was absent; an implicit path may
         // replace its proven prior artifact -- not a marked
-        // copy swapped in afterwards (integrasi32).
+        // copy swapped in afterwards (integration batch 32).
         if (!destination.expectedPresent ||
             static_cast<unsigned long long>(st.st_dev) !=
                 destination.expectedDevice ||
@@ -346,7 +346,7 @@ void publishArtifact(
 
 // LLD is the one writer that cannot take an fd: it publishes
 // its output by renaming a temporary over the -o path
-// (measured integrasi32: a staging name swapped for a
+// (measured integration batch 32: a staging name swapped for a
 // symlink loses only the link and the sentinel target stays
 // byte-identical, but a regular sentinel file swapped onto
 // the staging name is replaced and lost, rc 0). So LLD
@@ -716,7 +716,7 @@ NativeBuildResult buildNativeExecutable(
             rethrowWithBoundary(error);
         }
         // Artifact guard, after admission and before the output
-        // directory or any artifact is created. Setya's rule
+        // directory or any artifact is created. the ratified design rule
         // (26 Dec 2026): an explicitly named output may replace
         // the regular file the user pointed at (a symlink there
         // is followed to its target, link preserved), never a
@@ -799,7 +799,7 @@ NativeBuildResult buildNativeExecutable(
             // component swapped for a symlink after the
             // preflight guard refuses instead of redirecting
             // staging and publish outside the project
-            // (integrasi32: path-based create_directories +
+            // (integration batch 32: path-based create_directories +
             // canonical pin followed the swapped link).
             Fd parentFd = pinDirectory(project.packageRoot);
             const std::vector<std::string> components =
@@ -1047,7 +1047,7 @@ void writeStructuredAuxiliary(
     // creation (or the build-info publish, whose pinned
     // folder is the ensureDirAt result, never a canonicalized
     // path that would follow the swapped link) outside the
-    // project (integrasi32).
+    // project (integration batch 32).
     Fd infoDirFd;
     {
         const auto ensureUnder = [](const Fd& parent,
@@ -1161,7 +1161,7 @@ void writeStructuredAuxiliary(
         return out;
     };
     // Every build-info file carries the claw-artifact-v1
-    // marker (integrasi31): the exact marked format is the
+    // marker (integration batch 31): the exact marked format is the
     // prior-artifact proof guardAuxiliaryFile and the publish
     // validator judge, so a merely similar user file at these
     // implicit paths is refused instead of replaced. The

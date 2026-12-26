@@ -1,9 +1,8 @@
 # README: aturan output, level bukti, dan batas klaim Fast/Safe — 25 Des 2026
 
-Tiga temuan review eksternal atas README (Koda, Muse-nya Fajar
-Melfiano, lingkup terbatas materi publik) divalidasi terhadap
+Tiga temuan review eksternal atas README (audit eksternal independen, lingkup terbatas materi publik) divalidasi terhadap
 README commit `643560d` dan CLI reference, lalu diperbaiki atas
-persetujuan Setya. Dokumentasi saja; tidak ada perubahan compiler.
+persetujuan desain teratifikasi. Dokumentasi saja; tidak ada perubahan compiler.
 
 1. **Aturan output build.** Contoh `./hello.exe` dan kalimat
    ".exe suffix is Claw's default naming convention even on Linux"

@@ -39,7 +39,7 @@ bool isBuiltinContractName(const std::string& name) {
            canonical == "Send" || canonical == "Sync";
 }
 
-// Builtin `Hash`/`Equal` types (Setya, 2026-12-24): the integer
+// Builtin `Hash`/`Equal` types (ratified design decision, 2026-12-24): the integer
 // types, USize, Bool, Char, text and Unit (one fixed constant
 // hash, equality always true -- the only Unit value equals
 // itself, so Set[Unit] holds at most one element and
@@ -169,7 +169,7 @@ std::string builtinNoShowDefaultHint(const ResolvedType& type,
     }
     // Neither `@derive` nor a hand-written `implements` can fix
     // these: the type and the contract are both builtin, so the
-    // orphan rule rejects the block. Decision (Setya,
+    // orphan rule rejects the block. Decision (ratified design decision,
     // 2026-12-23): `Id`/`Arena`/`Pool` have no `Show` at all --
     // the element is shown, never the handle or container.
     if (contract == "Show") {
@@ -347,7 +347,7 @@ void SemanticAnalyzer::registerBuiltinContracts() {
     analysisResult.contractsByName["Default"] = fallback;
     analysisResult.contractMethods["Default.default"] = defaultSig;
 
-    // `Hash`/`Equal` (Setya, 2026-12-24) are the Set/Map key
+    // `Hash`/`Equal` (ratified design decision, 2026-12-24) are the Set/Map key
     // contracts: `fn hash(self: ref) -> UInt64` and
     // `fn equal(self: ref, other: ref Self) -> Bool`. Equal keys
     // must hash equally; iteration order never depends on the
@@ -735,13 +735,13 @@ bool SemanticAnalyzer::satisfiesContractInner(
             return show && allParams(1);
         }
         if (type.name == "Anchor") {
-            // Construction form (Setya, 2026-12-23): an Anchor
+            // Construction form (ratified design decision, 2026-12-23): an Anchor
             // prints as it is constructed, `Anchor.new(payload)`,
             // so it shows exactly when its payload shows. It has
             // no Default: no payload is chosen for the programmer.
             return show && allParams(1);
         }
-        // Decision (Setya, 2026-12-23): `Id[T]`/`Arena[T]`/
+        // Decision (ratified design decision, 2026-12-23): `Id[T]`/`Arena[T]`/
         // `Pool[T, N]` have no `Show` -- the diagnostic tutors
         // taking the element through `get` and showing that
         // element, never the handle or container itself.
@@ -1031,7 +1031,7 @@ void SemanticAnalyzer::checkBoundChecks(
         if (check.contract == "Default" &&
             lookupChoice(check.actual.name) != nullptr) {
             // `@derive(Default)` on a choice is rejected by
-            // design (Setya, 2026-12-23); tutor manual only.
+            // design (ratified design decision, 2026-12-23); tutor manual only.
             hint = " Hint: write `implements " +
                    check.actual.describeDiagnostic() +
                    " with Default { ... }` by hand in the module "

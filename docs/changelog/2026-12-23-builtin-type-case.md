@@ -1,6 +1,6 @@
 # Nama tipe builtin bebas kapital + fmt huruf kecil — 23 Des 2026
 
-Keputusan Setya 23 Des 2026: untuk tipe data, besar kecil hurufnya
+Keputusan desain teratifikasi 23 Des 2026: untuk tipe data, besar kecil hurufnya
 tidak masalah dan artinya sama, karena kapital terus-menerus
 menyulitkan programmer. Cakupan yang disetujui: hanya tipe bawaan
 bebas kapital (`int32`, `string`, `bool`, `vec`, `result`, dan
@@ -61,4 +61,4 @@ merapikan tipe bawaan ke bentuk kecil.
   508 ID, 94 `[diterima compiler]` / 290 `[diputuskan]` / 124
   `[diusulkan]` (atom `G2-PRD-4-CONSTRUCTOR-CASE` aturan lama
   dibatalkan keputusan ini, naik diterima).
-- Gate penuh dan CI Linux dicatat di laporan merge slice ini.
+- Gate penuh dan CI Linux dicatat di laporan merge irisan ini.

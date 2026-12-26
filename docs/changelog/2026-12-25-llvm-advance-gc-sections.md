@@ -1,6 +1,6 @@
 # LLVM advance tahap pertama: release function/data sections + LLD `--gc-sections` — 25 Des 2026
 
-Arahan Setya: pakai fitur canggih LLVM seperti LTO, JIT, Polly, dan
+Arahan desain teratifikasi: pakai fitur canggih LLVM seperti LTO, JIT, Polly, dan
 dead-code elimination, tidak terbatas itu saja, tetapi menyesuaikan
 kebutuhan. Audit pipeline menemukan program Cat satu modul LLVM
 (ThinLTO antar-modul Cat tidak bermakna, inlining lintas file sudah
@@ -27,7 +27,7 @@ Yang ditunda bersyarat, tercatat di
 program+runtime + internalize + globaldce (bentuk LTO yang jujur di
 arsitektur ini), Polly (library ada di SDK, belum ter-link; syarat
 eksperimen `.ll` menang >10% geomean loop), JIT ORC untuk dev-loop
-(keputusan permukaan CLI/config Setya, bukan fallback diam-diam),
-PGO/BOLT, target CPU `native` (keputusan config Setya), O3 vs O2,
+(keputusan permukaan CLI/config yang masih terbuka, bukan fallback diam-diam),
+PGO/BOLT, target CPU `native` (keputusan config yang masih terbuka), O3 vs O2,
 sanitizer/coverage sebagai permukaan produk. Tidak ada yang diklaim
 aktif selain gc-sections di atas. Versi tetap 0.3.0 development build.

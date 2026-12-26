@@ -172,7 +172,7 @@ SourceSpan Parser::spanFromToken(const Token& token) const {
 [[noreturn]] void Parser::failAtCurrent(const std::string& message) {
     // Tutor the three spellings a newcomer writes from habit
     // instead of reporting a bare unexpected token
-    // (integrasi28): Cat has no semicolons, no `=>` branches,
+    // (integration batch 28): Cat has no semicolons, no `=>` branches,
     // and a missing closing brace is named as unclosed with a
     // snippet on the last real token instead of a span past
     // the end of the file with no source line.

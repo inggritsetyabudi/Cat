@@ -79,4 +79,4 @@ pins `Pool[Unit, N]` as a build failure.
 
 Gate (product build, LLVM SDK 23.1.3, SDK clang): frontend runner
 791 counted cases; overflow suite 4 success runs, 46 defect traps;
-full product ctest recorded in the lane report.
+full product ctest recorded in the slice report.

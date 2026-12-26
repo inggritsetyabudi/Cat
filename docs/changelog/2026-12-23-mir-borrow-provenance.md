@@ -2,7 +2,7 @@
 
 Slice MIR paralel sesudah gate move/borrow (19 Des) dan tracked
 calls/scrutinee (23 Des), digabung dengan slice root parameter
-(`2026-12-23-mir-param-root-borrows.md`) dan integrasi10
+(`2026-12-23-mir-param-root-borrows.md`) dan batch integrasi 10
 (return `ref Array`, dispatch `Default` tulisan tangan):
 provenance borrow yang sebelumnya dihitung
 `untracked-borrow-bindings` kini diikuti sampai root pemiliknya.
@@ -82,12 +82,12 @@ dengan diagnostik tutor.
   gate MIR `drop-while-borrowed` sebelum penolakan staged
   admission; sentinel native-nya diperbarui. Framing gate
   "internal error / compiler bug" untuk temuan definite tidak
-  berubah di slice ini.
+  berubah di irisan ini.
 - Tidak ada label G2 yang naik (G2-PRD-9-DATAFLOW tetap
   `[diputuskan]`) dan tidak ada perubahan sintaks; baris
   lampiran sintaks MIR gate diperbarui teksnya; hitungan
   lampiran tree gabungan 188 entri (N=114 C=8 R=64 ?=2, dua
-  entri R->N dari irisan integrasi10, bukan dari slice ini) dan
+  entri R->N dari irisan batch integrasi 10, bukan dari irisan ini) dan
   ledger G2 507 ID (92 diterima / 291 diputuskan / 124
   diusulkan).
 
@@ -108,7 +108,7 @@ dengan diagnostik tutor.
   0, argumen call/receiver untracked 0, `scan-borrows` 94,
   move terinfer 182, scrutinee mengonsumsi 52. Definite = 1,
   yaitu true positive fixture escape di atas; tidak ada
-  penolakan baru atas fixture sah. (Angka slice ini sendiri
+  penolakan baru atas fixture sah. (Angka irisan ini sendiri
   sebelum gabungan: 462 mencapai MIR, terlacak 782, untracked
   118 -> 0 dari basis f86c876.)
 - Gate tree gabungan: build produk (LLVM 23.1.3, clang SDK) dan

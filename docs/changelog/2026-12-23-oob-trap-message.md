@@ -1,6 +1,6 @@
 # Pesan trap OOB bernama — 23 Des 2026
 
-Di atas `d2004ef` (main #110). Lokal, belum push.
+Di atas `d2004ef` (main #110). Dikerjakan lokal; saat catatan ditulis belum di-push.
 
 ## Masalah
 
@@ -72,7 +72,7 @@ rc=132 (SIGILL), stderr kosong, debug dan release.
   rekursi tak hingga tetap SIGSEGV tanpa pesan (terbukti rc=139
   debug+release). Tidak ada batas kedalaman/perilaku yang
   teratifikasi di PRD/dokumen, dan tiap bentuk guard butuh
-  keputusan Setya (lihat laporan lane): batas kedalaman
+  keputusan desain teratifikasi (lihat laporan irisan): batas kedalaman
   panggilan (angka? debug saja atau release juga? memutus
   rekursi sah yang dalam, tidak menjamin frame besar), probe
   stack-pointer per panggilan (margin? basis stack thread

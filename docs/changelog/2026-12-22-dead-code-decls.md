@@ -1,6 +1,6 @@
 # Dead code CAT0301: unused private declarations — 22 December 2026 (local)
 
-Setya's dead-code rule (19 Dec: amber `warning[CAT0301]` in
+the ratified dead-code rule (19 Dec: amber `warning[CAT0301]` in
 check/debug, `error[CAT0301]` in `--release`, rejected until
 fixed) now covers declarations that were previously silent in
 every profile, release included: a private `shape`, `choice`,

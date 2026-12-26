@@ -1,4 +1,4 @@
-// as_c_str (Setya, 2026-12-26): borrowed raw CStr for foreign
+// as_c_str (ratified design decision, 2026-12-26): borrowed raw CStr for foreign
 // use only, must-use Result discriminated with try/pick.
 foreign c {
     fn strlen(s: raw CStr) -> USize

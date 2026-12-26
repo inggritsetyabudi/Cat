@@ -38,7 +38,10 @@ struct PickBranch;
 struct ClosureExpr;
 struct BinaryExpr;
 struct FStringExpr;
-struct MemberExpr;
+struct TupleExpr;
+struct ArrayExpr;
+struct BorrowExpr;
+struct UnaryExpr;
 
 struct NamedBorrowScope {
     std::string name;
@@ -396,7 +399,7 @@ private:
     bool validateAnchorPayloadType(const ResolvedType& type, const AstNode* node, std::string_view context);
     bool validateArenaPayloadType(const ResolvedType& type, const AstNode* node);
     // True when dropping a value of `type` has an observable
-    // effect. Pool[T, N] follows its payload T (Setya static
+    // effect. Pool[T, N] follows its payload T (ratified design decision static
     // decision): Pool[Node, N] with a plain Node needs no drop,
     // Pool[String, N] does. Classification follows the API, not
     // the inline-storage implementation.
@@ -489,7 +492,7 @@ private:
     void validateDeriveFields(const ModuleDecl* module);
     std::optional<MethodSignature> contractMethodSignature(
         const ResolvedType& receiverType, const std::string& methodName) const;
-    // Set/Map key gate (Setya, 2026-12-24): a key type must
+    // Set/Map key gate (ratified design decision, 2026-12-24): a key type must
     // implement both builtin `Hash` and `Equal` wherever a
     // Set/Map is constructed or a key method is called. Reports
     // one CAT0109 naming every missing contract with the
@@ -757,6 +760,65 @@ private:
         // Span of the unary '-' when allowNegativeIntegerMagnitude,
         // so a negated-literal range error underlines `-1`, not `1`.
         SourceSpan negatedSpan = {});
+    // Per-node-kind helpers split out of analyzeExpr so a
+    // recursion level carries only that kind's locals (the
+    // monolithic -O0 frame overflowed the stack on legal
+    // deep chains). Each returns true when it took the
+    // branch's early return (exprTypes already recorded);
+    // false falls through to analyzeExpr's shared tail.
+    bool analyzeTupleExpr(TupleExpr* tupleExpr, Expr* expr,
+                          const ResolvedType* expectedType,
+                          ResolvedType& type);
+    bool analyzeArrayExpr(ArrayExpr* arrayExpr, Expr* expr,
+                          const ResolvedType* expectedType,
+                          ResolvedType& type);
+    bool analyzeShapeInitExpr(ShapeInitExpr* shapeInit, Expr* expr,
+                              const ResolvedType* expectedType,
+                              ResolvedType& type);
+    bool analyzeIdentExpr(IdentExpr* ident, Expr* expr,
+                          const ResolvedType* expectedType,
+                          ResolvedType& type);
+    bool analyzeIndexExpr(IndexExpr* index, Expr* expr,
+                          const ResolvedType* expectedType,
+                          ResolvedType& type);
+    bool analyzeBorrowExpr(BorrowExpr* borrow, Expr* expr,
+                           const ResolvedType* expectedType,
+                           ResolvedType& type);
+    bool analyzeUnaryExpr(UnaryExpr* unary, Expr* expr,
+                          const ResolvedType* expectedType,
+                          ResolvedType& type);
+    bool analyzeBinaryExpr(BinaryExpr* binary, Expr* expr,
+                           const ResolvedType* expectedType,
+                           ResolvedType& type);
+    bool analyzeRangeExpr(BinaryExpr* binary, Expr* expr,
+                          const ResolvedType* expectedType,
+                          ResolvedType& type);
+    bool analyzeInExpr(BinaryExpr* binary, Expr* expr,
+                       const ResolvedType* expectedType,
+                       ResolvedType& type);
+    void analyzeBareBinaryOperands(BinaryExpr* binary,
+                                   bool isComparison,
+                                   const ResolvedType* operandExpected,
+                                   ResolvedType& leftType,
+                                   ResolvedType& rightType);
+    void analyzeBinaryOperands(BinaryExpr* binary,
+                               const ResolvedType* expectedType,
+                               bool& isLogical, bool& isComparison,
+                               const ResolvedType*& operandExpected,
+                               ResolvedType& leftType,
+                               ResolvedType& rightType);
+    bool analyzeBinaryResult(BinaryExpr* binary, Expr* expr,
+                             bool isLogical, bool isComparison,
+                             const ResolvedType* operandExpected,
+                             ResolvedType& leftType,
+                             ResolvedType& rightType,
+                             ResolvedType& type);
+    bool analyzeMemberExpr(MemberExpr* member, Expr* expr,
+                           const ResolvedType* expectedType,
+                           ResolvedType& type);
+    void analyzeMemberResult(MemberExpr* member,
+                             const ResolvedType& objectType,
+                             ResolvedType& type);
     ResolvedType analyzeIfExpr(IfExpr* ifExpr, const ResolvedType* expectedType, bool valueRequired);
     // Closure / f-string (PRD section 22 points 10-11), implemented
     // in sema_closure_fstring.cpp.

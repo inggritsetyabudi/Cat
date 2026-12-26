@@ -1,7 +1,7 @@
 # Payload choice borrowed ditolak — 23 Des 2026
 
 Di atas `8878aef` (isi main remote `80c39a6`, PR #94), lalu
-terintegrasi di atas integrasi12 (main `4fad7a2`, PR #95).
+terintegrasi di atas batch integrasi 12 (main `4fad7a2`, PR #95).
 
 ## Bug
 
@@ -61,10 +61,10 @@ owned-payload yang sudah ada).
   pasangan sah `Span` lokal lolos dan mutasi owner di bawah
   `Maybe[Span]` lokal tetap `CAT0202`.
 - Lampiran sintaks: +1 entri R kelompok 2 (gabungan
-  integrasi12 193 entri, 117/8/66/2), guard hijau.
+  integration batch 12 193 entri, 117/8/66/2), guard hijau.
 - Gate lokal (SDK clang 23.1.3 sesudah VM reset menghapus clang
   apt; CI Linux membuktikan clang 18): build produk rc=0
-  0 warning, frontend 976 counted cases (983 sesudah integrasi12), ctest produk 12/12
+  0 warning, frontend 976 counted cases (983 sesudah batch integrasi 12), ctest produk 12/12
   (satu timeout kontensi `native-direct-integration` lolos
   rerun tunggal 218 dtk), build no-LLVM rc=0 0 warning, ctest
   no-LLVM 4/4, guard lampiran hijau.

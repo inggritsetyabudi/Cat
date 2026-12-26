@@ -38,7 +38,7 @@ staged (contoh residual di bawah).
   nama-modul unik → path dari driver), bukan file entry.
   Build masih menunjuk file entry untuk temuan modul impor
   karena batas MIR→LIR tidak membawa path — residual jujur,
-  bukan diubah di slice ini.
+  bukan diubah di irisan ini.
 - Kode diagnostik gerbang MIR kini eksplisit di
   `enforceMirCheck`: `move-while-borrowed` = `CAT0201`,
   konflik borrow lain = `CAT0202` (sama seperti yang dulu

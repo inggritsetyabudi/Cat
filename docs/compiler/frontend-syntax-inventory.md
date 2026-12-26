@@ -1,8 +1,8 @@
 # Inventaris bentuk sintaks frontend Cat — audit kelengkapan sema/HIR/MIR/LIR
 
 **Tanggal audit:** 19 Desember 2026. **Basis:** `origin/main` `4f413f4`
-(Merge PR #50), branch `work/cat-frontend-inventory-20261219`.
-**Arahan Setya 19 Des 2026 16:42:** prioritas menyelesaikan sema,
+(Merge PR #50), working branch.
+**Arahan desain teratifikasi 19 Des 2026 16:42:** prioritas menyelesaikan sema,
 error/diagnostik, `dead_code`, dan semua aturan yang disepakati/tertulis
 dalam bentuk sema/HIR/MIR/LIR mencakup **semua** bentuk sintaks, tiap
 bentuk diproses/dilacak sempurna; produksi binary executable **tidak**
@@ -11,8 +11,8 @@ benar; runtime C/legacy harus benar-benar pensiun (bottleneck masa
 depan); tanpa penurunan standar/penyederhanaan; kejujuran absolut —
 tidak mengklaim yang belum terbukti.
 
-**Otoritas:** PRD (`docs/design/prd/PRD.md`) + dokumen desain Setya adalah
-otoritas inventaris; keputusan chat Setya yang tercatat
+**Otoritas:** PRD (`docs/design/prd/PRD.md`) + dokumen desain penulis adalah
+otoritas inventaris; keputusan chat penulis yang tercatat
 (`~/memory/topics/cat.md`, `MEMORY.md`) juga otoritatif dan keputusan
 eksplisit yang lebih baru menang atas teks PRD basi. Setiap konflik
 PRD vs kode/SPEC/desain/keputusan ditandai **[conflict]** dengan sumber
@@ -44,7 +44,7 @@ kode CAT, dispatch per lapisan, dan hitungan fixture langsung dari
 tree, lalu menggagalkan diri bila ada AST struct/TokenKind/kode
 CAT/MirInst/LirInst yang tidak disebut dokumen ini atau fixture yang
 dikutip tidak ada. Angka di bawah direkonsiliasi 26 Des 2026 pada
-basis `ecb1fe60` (integrasi28) dengan skrip yang sama; baris bentuk
+basis `ecb1fe60` (batch integrasi 28) dengan skrip yang sama; baris bentuk
 yang terbukti basi terhadap basis itu diperbaiki di rekonsiliasi
 yang sama, bagian [conflict]/probe bertanggal dibaca sebagai catatan
 tanggalnya, bukan keadaan kini.
@@ -110,7 +110,7 @@ baca kode):
 
 Setiap butir: sumber otoritas vs keadaan kode/SPEC, persisnya, pada
 audit dasar. **Pembaruan rekonsiliasi 19 Des 2026:** 13 keputusan final
-Setya dan revisi Arena kini tercatat sebagai PRD §22 (sintaks Cat
+penulis dan revisi Arena kini tercatat sebagai PRD §22 (sintaks Cat
 sebenarnya; contoh dokumen sumber hanya ilustrasi). Butir 1–8 dan
 10–15 tertutup sebagai **keputusan desain** oleh §22 — celah
 implementasi per baris bentuk di bawah tidak berubah dan tidak ada
@@ -137,10 +137,10 @@ zero-size count-only menyusul.
    (legacy), tanpa kunci link. Tercatat persis sebagai konflik di
    `~/memory/topics/cat.md` (CAT FOREIGN, 12 Des): "Konflik legacy vs
    PRD: PRD melarang signature di claw.toml, jalur hidup justru dari
-   situ, tidak ada kunci link — [conflict] keputusan Setya."
+   situ, tidak ada kunci link — [conflict] keputusan desain teratifikasi."
    SPEC.md/STATUS.md jujur menyebut `foreign c` staged. Belum ada
-   keputusan Setya yang menutupnya; eskalasi foreign penuh berdiri.
-   **Resolusi 19 Des 2026 (PRD §22 butir 6):** diputuskan — signature hanya di `foreign c { ... }` di kode, `claw.toml` hanya penautan. **Pembaruan 21 Des 2026:** `foreign c` terparse/terlacak frontend (19 Des) dan irisan skalarnya ter-lower native melawan libc default (panggilan hanya di `raw { }`). **Pembaruan 26 Des 2026 (keputusan Setya):** parameter `raw CStr` pinjaman dari `as_c_str()` -> `Result[raw CStr, CStrError]` native terkurung argumen foreign di `raw` (interior NUL/view tak berterminator `Fail` bernama, tanpa alokasi/salinan), return `raw CStr`/callback/variadic tetap `CAT0115`, dan `[link] libraries = [...]` menautkan nama pustaka polos tervalidasi termasuk libm; search path belum diputuskan. **Pembaruan 24 Des 2026:** entri signature di `claw.toml` dihapus total (breaking); entri berbentuk signature adalah error generik kunci config tak dikenal yang menutor `foreign c` di kode. Butir ini tertutup.
+   keputusan desain teratifikasi yang menutupnya; eskalasi foreign penuh berdiri.
+   **Resolusi 19 Des 2026 (PRD §22 butir 6):** diputuskan — signature hanya di `foreign c { ... }` di kode, `claw.toml` hanya penautan. **Pembaruan 21 Des 2026:** `foreign c` terparse/terlacak frontend (19 Des) dan irisan skalarnya ter-lower native melawan libc default (panggilan hanya di `raw { }`). **Pembaruan 26 Des 2026 (keputusan desain teratifikasi):** parameter `raw CStr` pinjaman dari `as_c_str()` -> `Result[raw CStr, CStrError]` native terkurung argumen foreign di `raw` (interior NUL/view tak berterminator `Fail` bernama, tanpa alokasi/salinan), return `raw CStr`/callback/variadic tetap `CAT0115`, dan `[link] libraries = [...]` menautkan nama pustaka polos tervalidasi termasuk libm; search path belum diputuskan. **Pembaruan 24 Des 2026:** entri signature di `claw.toml` dihapus total (breaking); entri berbentuk signature adalah error generik kunci config tak dikenal yang menutor `foreign c` di kode. Butir ini tertutup.
 2. **[conflict] Annotation bawaan v1 (PRD §15) vs tidak ada token `@`.**
    PRD §15: "Untuk v1, hanya annotation bawaan compiler:
    `@constructor`, `@test`, `@deprecated`" dan §1 "`new` otomatis lewat
@@ -150,11 +150,11 @@ zero-size count-only menyusul.
    yang dinyatakan PRD.
    **Resolusi 19 Des 2026 (PRD §22 butir 7):** diputuskan — annotation wajib `@`, tak dikenal adalah error, `@derive(Show, Default)` bergabung dengan bawaan. Implementasi belum berubah: tidak ada token `@`.
 2. **[tertutup 19 Des 2026] Annotation bawaan v1 (PRD §15).**
-   Keputusan final Setya poin 7: annotation wajib `@`, tak dikenal
+   Final ratified design decision poin 7: annotation wajib `@`, tak dikenal
    error. Terimplementasi daftar tertutup `@constructor`/`@test`/
    `@deprecated` (G2-PRD-6-KEPUTUSAN-FE1); `@derive`/`@inline` tetap
    tak dikenal sampai diratifikasi — konflik arah dokumen keputusan
-   poin 3 vs daftar tertutup PRD §15 menunggu Setya.
+   poin 3 vs daftar tertutup PRD §15 awaiting a design decision.
 3. **[conflict] Generic function + `with` bounds (PRD §13) vs parser.**
    PRD §13 contoh `fn largest[T with Comparable](a: T, b: T) -> T`.
    `parseFnDeclaration` tidak memparse daftar parameter tipe sama
@@ -172,7 +172,7 @@ zero-size count-only menyusul.
    PRD §4: `choice Shape { circle(Float64), rect(Float64, Float64),
    none }`. Parser mewajibkan `nama: Tipe` per payload
    (`consumeNameToken("Expected payload name")` lalu `:`), jadi contoh
-   PRD persis tidak terparse. Belum ditemukan keputusan Setya yang
+   PRD persis tidak terparse. Belum ditemukan keputusan desain teratifikasi yang
    mengubah bentuk payload menjadi bernama.
    **Resolusi 19 Des 2026 (PRD §22 butir 8):** diputuskan — payload hanya posisional, nama field lewat shape pembungkus. Implementasi berlawanan hari ini (parser mewajibkan bernama); migrasi fixture pekerjaan tersendiri.
 6. **[conflict] Operator grup C/D (PRD §6) vs tidak ada token.**
@@ -186,11 +186,11 @@ zero-size count-only menyusul.
    terimplementasi — lihat butir 12).
    **Resolusi 19 Des 2026 (PRD §22 butir 9):** diputuskan — bitwise di atas perbandingan, overshift panic semua mode, `>>` aritmetik bertanda/logika tak bertanda, `is` hanya uji varian `choice` (bukan alamat `ref`). Implementasi belum berubah: tidak ada token.
 5. **[tertutup 19 Des 2026] Payload choice posisional (PRD §4).**
-   Keputusan final Setya poin 8: payload hanya posisional; bernama di
+   Keputusan desain final teratifikasi poin 8: payload hanya posisional; bernama di
    deklarasi/pattern/konstruksi ditolak berkode + hint shape. Repo
    dimigrasi; contoh PRD §4 kini terparse persis.
 6. **[tertutup sebagian 19 Des 2026] Operator grup C/D (PRD §6).**
-   Keputusan final Setya poin 9: bitwise `& | ^ ~ << >>` (+compound)
+   Final ratified design decision poin 9: bitwise `& | ^ ~ << >>` (+compound)
    dan `is` uji varian terimplementasi backend default, overshift defect
    semua mode. Postfix `!` tetap belum ada token konsumsi parser —
    sisa grup D di luar irisan ini.
@@ -201,20 +201,20 @@ zero-size count-only menyusul.
    milestone §18 tidak menjadwalkannya. STATUS menyebut closures
    belum tersedia. Keputusan semantik tanpa bentuk = terbuka.
    **Resolusi 19 Des 2026 (PRD §22 butir 10):** diputuskan — `|x| x * 2`, `|x, y| -> { ... }`, tangkapan pinjam, `move |x| ...` milik, closure lolos wajib `move`, tipe fungsi `fn(Int32, Int32) -> Int32`. Irisan frontend terimplementasi (parser/sema/ownership/HIR/MIR/LIR tag `Closure.*`, fixture `closure_fstring/`); lowering native ditolak bernama di admission.
-8. **[conflict] F-string: PRD §18 v0.4 vs keputusan Setya 18 Des.**
+8. **[conflict] F-string: PRD §18 v0.4 vs keputusan desain teratifikasi 18 Des.**
    PRD §12 menunda f-string/interpolasi; PRD §18 tetap mencantumkan
-   f-string di v0.4. Keputusan chat Setya 18 Des 2026
+   f-string di v0.4. Keputusan chat keputusan desain teratifikasi 18 Des 2026
    (`MEMORY.md`): "F-string f\"\" dibahas nanti kalau sudah sampai
    tahapnya" — lebih baru, menang atas jadwal v0.4. Kode: tidak ada
    f-string. Ditandai konflik agar jadwal PRD tidak dibaca sebagai
    janji v0.4.
    **Resolusi 19 Des 2026 (PRD §22 butir 11):** diputuskan — `f"...{expr}..."`, `{{`/`}}` literal, ekspresi wajib `Show`, **tanpa mini-bahasa format** (revisi eksplisit dari ringkasan `{expr:spec}`); penundaan 18 Des dan jadwal v0.4 superseded sebagai keputusan bentuk. Implementasi belum dimulai.
 9. **[conflict] Aritmetika Char + Unit-sebagai-nilai: terbuka, eskalasi
-   Setya.** SPEC menolak aritmetika Char dan Unit tersimpan; PRD §8
+   penulis.** SPEC menolak aritmetika Char dan Unit tersimpan; PRD §8
    menetapkan `()` = Unit dan tuple satu elemen `(a,)` tanpa membatasi
    Unit hanya return. `~/memory/topics/cat.md` (pematangan 15–16 Des):
-   "aritmetika Char ditolak (hidupkan perlu desain cek scalar Setya),
-   Unit nilai penuh keputusan semantik Setya". Belum diputuskan;
+   "aritmetika Char ditolak (hidupkan perlu desain cek scalar teratifikasi),
+   Unit nilai penuh keputusan semantik baru". Belum diputuskan;
    penolakan hari ini jujur bernama, bukan keputusan desain final.
    **Resolusi sebagian 19 Des 2026 (PRD §22 butir 12):** `Unit`/`()` diputuskan sebagai nilai yang boleh disimpan dan fn tanpa tipe kembalian mengembalikan `Unit` (implementasi masih menolak `Unit` tersimpan); `Char` scalar dan `String` tak terindeks bilangan ditegaskan. **Aritmetika `Char` tetap terbuka** — tidak diputuskan butir ini.
 10. **[conflict] Overflow debug defect + `checked_*`/`wrapping_*`/
@@ -224,21 +224,21 @@ zero-size count-only menyusul.
     debug/release bahasa yang bisa dipilih (SPEC/STATUS menyatakan
     staged), grep `checked_`/`wrapping_`/`saturating_` di sema/IR = 0.
     Pembagi nol defect sudah sesuai PRD §6 (keputusan 18 Okt 2026).
-   **Resolusi 19 Des 2026 (PRD §22 butir 13):** diputuskan — overflow panic semua mode termasuk release, bagi nol panic, `checked_*`/`wrapping_*`/`saturating_*` eksplisit, cek keamanan dipertahankan di release (memutuskan benturan efisiensi-vs-Safe); kebijakan wrapping release superseded. Terimplementasi 19 Des 2026 backend default (PR #54, `G2-PRD-22-OVERFLOW` `[diterima compiler]`); pilihan semantik tak-terenumerasi (enumerasi add/sub/mul/div/rem/neg, `checked_rem(MIN, -1)` = `Some(0)`, cast `as` perubahan tanda defect, `checked_div`/`checked_rem` nol = `None`, wrapping/saturating div/rem nol tetap defect) diratifikasi Setya 19 Des 2026 23:54 WIB.
+   **Resolusi 19 Des 2026 (PRD §22 butir 13):** diputuskan — overflow panic semua mode termasuk release, bagi nol panic, `checked_*`/`wrapping_*`/`saturating_*` eksplisit, cek keamanan dipertahankan di release (memutuskan benturan efisiensi-vs-Safe); kebijakan wrapping release superseded. Terimplementasi 19 Des 2026 backend default (PR #54, `G2-PRD-22-OVERFLOW` `[diterima compiler]`); pilihan semantik tak-terenumerasi (enumerasi add/sub/mul/div/rem/neg, `checked_rem(MIN, -1)` = `Some(0)`, cast `as` perubahan tanda defect, `checked_div`/`checked_rem` nol = `None`, wrapping/saturating div/rem nol tetap defect) diratifikasi desain 19 Des 2026 23:54 WIB.
 11. **[conflict] Koleksi umum PRD §2 vs subset plain-scalar.**
     PRD §2: `Array[T, N]`, `vec[]`, `set()`, `map{}`, `Queue.new()`
     umum. Kode: Array elemen hanya Int32/UInt8/Id[T]; Vec/Span hanya
     plain scalar + Id[T]; `set(...)`/`map{...}` ditolak bernama staged
     di parser; Queue ditolak staged. SPEC/STATUS jujur soal batas ini;
     konfliknya dengan permukaan PRD §2 yang umum, bukan dengan
-    kejujuran docs. Push/pop Vec diratifikasi Setya 19 Des (PRD §2
+    kejujuran docs. Push/pop Vec diratifikasi desain 19 Des (PRD §2
     diperbarui) dan terimplementasi — bukan konflik.
    **Resolusi 19 Des 2026 (PRD §22 butir 5):** diputuskan — elemen `Array`/`Vec`/`Set`/`Map`/`Arena` bebas termasuk drop urutan terbalik, indeks pinjam, `replace` memindah keluar. Implementasi frontend kini melacak elemen bebas + `replace` (lowering drop glue/storage ditolak bernama di admission); kontrak hash/kesamaan kunci `Set`/`Map` tidak dicakup keputusan ini.
 12. **[conflict] Kalimat SPEC basi soal `as`.** SPEC bagian operator:
     "Bitwise operators, `as` casts, `is`, postfix `!`, and a complete
     overload system must not be inferred from the approved future
     operator table." Padahal SPEC sendiri di bagian modul dan PRD §17/
-    keputusan Setya 18 Des menetapkan `as` casting terimplementasi
+    keputusan desain teratifikasi 18 Des menetapkan `as` casting terimplementasi
     (saturating float→int, truncate int→int release, Char bukan
     target). Kalimat operator itu bertentangan dengan SPEC sendiri +
     kode. Perbaikan docs trivial diusulkan, tidak dilakukan diam-diam
@@ -253,7 +253,7 @@ zero-size count-only menyusul.
     range indexing koleksi ditolak; method tak dikenal di Span adalah error umum bertutor `span`/`try_span` dari owner (`revise_bad_span_unknown_method.cat`).
     `docs/compiler/builtin-methods.md` mencatat perbedaan PRD ini
     sebagai "requiring design reconciliation".
-   **Resolusi 19 Des 2026 (PRD §22 butir 4):** diputuskan — `x.span(a, b)` panic / `x.try_span(a, b)` `Maybe`, borrow dataflow, cek batas semua mode; indexing range koleksi untuk Span superseded, view range byte `Str` tetap. Implementasi `span(a, b)`/`try_span` selesai 20 Des 2026 backend default elemen plain-scalar/Id[T] (trap diam seperti cek batas indeks, pilihan koordinator belum ratifikasi terpisah); `span()` seluruh koleksi lama dipertahankan (konflik permukaan dicatat).
+   **Resolusi 19 Des 2026 (PRD §22 butir 4):** diputuskan — `x.span(a, b)` panic / `x.try_span(a, b)` `Maybe`, borrow dataflow, cek batas semua mode; indexing range koleksi untuk Span superseded, view range byte `Str` tetap. Implementasi `span(a, b)`/`try_span` selesai 20 Des 2026 backend default elemen plain-scalar/Id[T] (trap diam seperti cek batas indeks, pilihan implementasi belum ratifikasi terpisah); `span()` seluruh koleksi lama dipertahankan (konflik permukaan dicatat).
 14. **[conflict] Kontrak bawaan `Show`/`Default`/`Send`/`Sync`
     (PRD §10/§20.3) vs tidak ada kontrak bawaan.**
     PRD menamai kontrak konversi teks `Show`, nilai awal `Default`
@@ -269,12 +269,12 @@ zero-size count-only menyusul.
     adalah cek kedua level-liveness dengan hitungan untracked
     (`claw mir-check`: untracked-drops/call-args/borrow-bindings);
     STATUS menyatakan ini bukan checker dataflow v0.7 selesai.
-    Keputusan Setya 18 Des: cek sederhana di semantic+HIR, pemeriksaan
+    Keputusan desain teratifikasi 18 Des: cek sederhana di semantic+HIR, pemeriksaan
     utama CFG/dataflow di MIR — HIR hari ini emitter teks tanpa cek
     ownership apa pun, jadi separuh kontrak penempatan itu belum
     terwujud (lihat §HIR).
    **Resolusi desain 19 Des 2026 (PRD §22 butir 5):** spesifikasi borrow adalah dataflow; pemeriksa leksikal hanya perancah yang menolak lebih banyak. Keadaan implementasi (leksikal primer + gerbang MIR parsial, HIR tanpa cek) belum berubah.
-16. **[conflict — tertutup Fase 3 20 Des 2026] Runtime C/legacy vs arahan pensiun.** Arahan Setya
+16. **[conflict — tertutup Fase 3 20 Des 2026] Runtime C/legacy vs arahan pensiun.** Arahan desain teratifikasi
     19 Des 16:42: runtime C/legacy harus benar-benar pensiun.
     Rencana `RENCANA-PENSIUN-RUNTIME-C.md` (audit main `4f413f4`):
     runtime C 680 baris hanya dipakai backend legacy clang;
@@ -324,7 +324,7 @@ field `owner.map` tetap boleh).
 | F-LEX-08 | literal string UTF-8 Str + escape sama, NUL length-aware, tanpa raw newline (PRD §12) | ● | ● | ● | ● | — | CAT0002 | `revise_string_escapes.cat`, `revise_bad_string_*.cat`, `revise_bad_string_raw_newline.cat` |
 | F-LEX-09 | f-string `f"..."` interpolasi (PRD §22 butir 11) | ● | ● | ● | ● | ○ | CAT01xx | lexer bermode nested (token FStringStart/FStringMiddle/FStringEnd, FStringError untuk bentuk rusak) + `{{`/`}}`, AST FStringExpr/FStringPart, sema wajib Show tanpa mini-bahasa format, HIR/MIR/LIR tag `FString.format`; interpolasi Show builtin lowering native ke `String` owned di backend default (`revise_fstring_native.cat`), interpolasi Show pengguna/derive ditolak bernama; fixture `closure_fstring/` |
 | F-LEX-10 | raw string | ✕ | — | — | — | — | CAT0002 generik | PRD §12: tidak ada raw string di v1 — penolakan generik, bukan bernama |
-| F-LEX-11 | kata di luar kosakata keyword = identifier biasa (generic `of` dikecualikan Setya 20 Des 2026) | ◐ | ◐ | — | — | — | CAT0002/CAT01xx | Tidak ada daftar kata legacy terlarang di lexer: kata non-keyword hidup sebagai identifier (probe P1: nama bebas di posisi `val` lolos check), penolakan kontekstual generik di posisi deklarasi/tipe. `of` boleh dipakai dengan penyesuaian desain saat ini; bentuk penyesuaiannya keputusan terbuka Setya, tidak dipin ditolak; render MIR `Result of T, E` representasi internal |
+| F-LEX-11 | kata di luar kosakata keyword = identifier biasa (generic `of` dikecualikan oleh keputusan desain teratifikasi 20 Des 2026) | ◐ | ◐ | — | — | — | CAT0002/CAT01xx | Tidak ada daftar kata legacy terlarang di lexer: kata non-keyword hidup sebagai identifier (probe P1: nama bebas di posisi `val` lolos check), penolakan kontekstual generik di posisi deklarasi/tipe. `of` boleh dipakai dengan penyesuaian desain saat ini; bentuk penyesuaiannya keputusan desain yang masih terbuka, tidak dipin ditolak; render MIR `Result of T, E` representasi internal |
 | F-LEX-12 | nesting/chain sangat dalam | ✕ | — | — | — | — | CAT0002 | guard parser 256, rantai biner/postfix 512, cap recovery 100; `revise_bad_deep_nesting.cat` |
 
 ## B. Tipe (TypeNode)
@@ -351,10 +351,10 @@ bound generik.
 | F-TYPE-13 | `Set[T]` `Map[K,V]` `Queue[T]` | ● | ● | ● | ● | ● | CAT01xx | tipe/storage/field Set/Map/Queue native buffer urutan-insertion (layout 24 byte sama Vec), literal/metode/scan native exact debug+release `revise_set_map_queue_native.cat`; literal Queue/`Queue.new()` ditolak bernama bertutor `Queue[T].default()` + `push` |
 | F-TYPE-14 | `Result[T,E]` `Maybe[T]` must-use (AGENTS/PRD §5) | ● | ● | ● | ● | — | CAT01xx | `revise_maybe.cat`, `revise_error_handling.cat`, `revise_bad_unused_result.cat`, `revise_bad_unused_maybe.cat`, `revise_ignore_must_use.cat` |
 | F-TYPE-15 | `Anchor[T]` sel heap stabil | ● | ◐ | ● | ● | — | CAT01xx | `revise_anchor.cat`, `revise_bad_anchor_*.cat`; nested payload terbatas |
-| F-TYPE-16 | `Arena[T]` `Id[T]` `ArenaError` final (PRD §21, Setya 19 Des) | ● | ● | ◐ | ● | — | CAT01xx | `compiler/claw_tests/semantic/fixtures/arena_final/`; `Pool[T, N]` API identik Arena, lowering inline native di backend default (F-BUILTIN-06); nama associated tak dikenal di Arena adalah error konstruktor generik bertutor `Arena[T].new()`, `bump` bukan bagian desain; HIR mencetak sebagai call/member biasa, tanpa node khusus |
+| F-TYPE-16 | `Arena[T]` `Id[T]` `ArenaError` final (PRD §21, penulis 19 Des) | ● | ● | ◐ | ● | — | CAT01xx | `compiler/claw_tests/semantic/fixtures/arena_final/`; `Pool[T, N]` API identik Arena, lowering inline native di backend default (F-BUILTIN-06); nama associated tak dikenal di Arena adalah error konstruktor generik bertutor `Arena[T].new()`, `bump` bukan bagian desain; HIR mencetak sebagai call/member biasa, tanpa node khusus |
 | F-TYPE-17 | `Never` (cabang return/defect, PRD §3) | ○ | ● | ◐ | ● | — | — | tidak bisa ditulis pengguna — probe P2: `-> Never` ditolak `error[CAT01xx]: Unknown type: Never`; internal sema/MIR |
 | F-TYPE-18 | tipe fungsi `fn(A) -> R` / closure | ● | ● | ● | ● | ○ | CAT01xx | §22 butir 10: tangkapan pinjam/move, escape wajib move (simpan langsung CAT0114 di check, lewat parameter/method/generik/share/dispatch bound-contract CAT0202 di check dari ringkasan param-escape sensitif-instansiasi MIR; instansiasi bound yang hanya memanggil tetap sah), panggilan nilai fn-type; lowering native tangkapan pinjam skalar/agregat plain dan tangkapan `move` owned/agregat (mutasi persisten lewat slot environment), tangkapan pinjam owned dan signature owned/agregat ditolak bernama; fixture `closure_fstring/`, `revise_closure_owned_native.cat` |
-| F-TYPE-19 | tipe raw/foreign `raw CStr`, Addr/RawPtr/Fn (PRD §15) | ◐ | ● | ● | ● | — | CAT0115 | [conflict] butir 1; `raw CStr` hanya parameter `foreign c` dari payload `as_c_str()` -> `Result[raw CStr, CStrError]` terkurung raw/foreign (Setya 26 Des 2026, native exact), anotasi/return/simpan/capture ditolak bernama, Addr/RawPtr/RawMut/OwnedCStr tetap ditolak bernama |
+| F-TYPE-19 | tipe raw/foreign `raw CStr`, Addr/RawPtr/Fn (PRD §15) | ◐ | ● | ● | ● | — | CAT0115 | [conflict] butir 1; `raw CStr` hanya parameter `foreign c` dari payload `as_c_str()` -> `Result[raw CStr, CStrError]` terkurung raw/foreign (keputusan desain teratifikasi 26 Des 2026, native exact), anotasi/return/simpan/capture ditolak bernama, Addr/RawPtr/RawMut/OwnedCStr tetap ditolak bernama |
 | F-TYPE-20 | `Self` receiver | ● | ● | ◐ | ● | — | CAT01xx | ditutup 21 Des 2026: `Self` di luar contract/implements ditolak bernama+tutor (`revise_bad_self_outside_contract.cat`); di dalam signature/body implements + signature contract tetap sah; nama internal telanjang `Fn`/`Tuple` juga ditolak bernama (`revise_bad_bare_fn_type.cat`, `revise_bad_bare_tuple_type.cat`), bentuk sah `fn(A) -> R` / `(A, B)` |
 
 ## C. Deklarasi (Decl: FnDecl ShapeDecl ChoiceDecl ImplementsDecl ContractDecl StaticDecl; ImportDecl; ModuleDecl)
@@ -366,21 +366,21 @@ bound generik.
 | F-DECL-03 | generic fn `fn f[T](...) with T: Contract` (PRD §22 butir 1) | ● | ● | ● | ● | — | CAT01xx | irisan frontend generik: bound (AST TypeBound) dicek saat definisi, inferensi/argumen tipe eksplisit, instansiasi dilacak HIR/MIR/LIR (`generic_contracts/`); ejaan lama `[T with C]` ditolak; lowering native monomorphization irisan 1-3 (fn bebas dan metode generik, argumen tipe konkret termasuk owned/agregat, bound builtin dan kontrak pengguna, closure yang menyebut parameter tipe diinstansiasi per argumen konkret) eksekusi; tangkapan carrier `ref T` dan signature owned pada argumen owned staged bernama. |
 | F-DECL-04 | receiver `self` / `self: ref` / `self: ref mut` / `self: Tipe` | ● | ● | ◐ | ● | — | CAT01xx | `revise_bad_implements_mut_on_val.cat`; HIR mencetak param tanpa penanda receiver khusus |
 | F-DECL-05 | `shape Name[T] { share? field: T }`, field borrowed dilarang | ● | ● | ● | ● | ○ | CAT01xx | `revise_bad_shape_ref_field.cat`, `revise_bad_shape_*_name.cat` (nama builtin cadangan); visibilitas field ditegakkan 22 Des 2026: field non-`share` privat modul pendefinisi (baca/tulis/borrow lintas modul ditolak CAT01xx + hint, view shape dikecualikan sementara — permukaan terpisah dari literal view yang ditutup 22 Des 2026, belum diputuskan), `revise_cross_module_fields`, `revise_bad_cross_module_private_field_*`; shape privat nol-referensi dilaporkan CAT0301 sejak 22 Des 2026 (`revise_dead_code_decls.cat`), field privat tak pernah dibaca juga, dengan guard share/derive-Show/view |
-| F-DECL-06 | `view shape Name[s] { ... }` lokal + `share view shape` + literal `Name[s] { ... }` hanya modul pendefinisi | ● | ● | ● | ● | ○ | CAT01xx | `revise_view_shape_scope.cat`, `revise_bad_view_shape_*.cat`; literal view lintas modul ditolak outright 22 Des 2026 (keputusan Setya), konstruksi luar modul lewat `share fn` factory (`revise_scoped_workspace`, `revise_bad_cross_module_view_literal`) |
-| F-DECL-07 | `choice Name[T] { tag, tag(T) }` varian kecil, payload posisional saja | ● | ● | ● | ● | ○ | CAT0002/CAT01xx | keputusan final Setya 19 Des 2026 poin 8 menutup [conflict] butir 5: payload bernama di deklarasi/pattern/konstruksi ditolak bernama + hint bungkus shape (`revise_choice_positional_payload.cat`, `revise_bad_choice_named_payload_*.cat`); fixture lama dimigrasi ke posisional; choice privat nol-referensi dan varian tak pernah dibangun dilaporkan CAT0301 sejak 22 Des 2026 (guard `@derive(Default)`/`share`) |
+| F-DECL-06 | `view shape Name[s] { ... }` lokal + `share view shape` + literal `Name[s] { ... }` hanya modul pendefinisi | ● | ● | ● | ● | ○ | CAT01xx | `revise_view_shape_scope.cat`, `revise_bad_view_shape_*.cat`; literal view lintas modul ditolak outright 22 Des 2026 (keputusan desain teratifikasi), konstruksi luar modul lewat `share fn` factory (`revise_scoped_workspace`, `revise_bad_cross_module_view_literal`) |
+| F-DECL-07 | `choice Name[T] { tag, tag(T) }` varian kecil, payload posisional saja | ● | ● | ● | ● | ○ | CAT0002/CAT01xx | keputusan desain final teratifikasi 19 Des 2026 poin 8 menutup [conflict] butir 5: payload bernama di deklarasi/pattern/konstruksi ditolak bernama + hint bungkus shape (`revise_choice_positional_payload.cat`, `revise_bad_choice_named_payload_*.cat`); fixture lama dimigrasi ke posisional; choice privat nol-referensi dan varian tak pernah dibangun dilaporkan CAT0301 sejak 22 Des 2026 (guard `@derive(Default)`/`share`) |
 | F-DECL-08 | `contract Name[T] { fn ... }` signature saja | ● | ● | ◐ | ○ | ○ | CAT0002/CAT01xx | signature divalidasi; **body metode ditolak bernama di parser sejak 21 Des 2026** (`revise_bad_contract_method_body.cat`) — contract bukan default method, implementasi di `implements`. HIR mencetak signature; MIR tanpa representasi contract. Probe P6 lama: body buruk lolos check |
 | F-DECL-09 | `implements Name[T] { fn ... }` metode | ● | ● | ● | ● | ○ | CAT01xx | metode dianalisis + di-lowering MIR sebagai `Name.method`, HIR mencetak `hir.implements` + metode (baris lama yang menyebut dibuang sudah basi, terverifikasi 22 Des 2026); metode inheren privat tak terjangkau dilaporkan CAT0301 (22 Des 2026), metode contract/share root dispatch |
-| F-DECL-10 | `implements Name with Contract`, generik `implements Box[T] with Show with T: Show` (PRD §22 butir 2) | ● | ● | ● | ● | ○ | CAT01xx | irisan frontend generik: orphan rule, overlap generik-vs-konkret dan derive-vs-manual ditolak, tanpa specialization (`generic_contracts/`); pin ejaan `with` ganda menunggu ratifikasi Setya; lowering metode generik staged bernama. |
-| F-DECL-11 | `share fn/shape/choice/contract` export; hanya share bisa diimport (Setya 18 Des; contract 22 Des 2026) | ● | ● | ◐ | ● | — (exempt) | CAT0003/CAT01xx | `revise_bad_private_item_import`, `revise_bad_private_type_export`; `share fn` di dalam `implements` mengekspor method itu bersama shape-nya (21 Des 2026); blok inherent pada tipe impor = orphan ditolak bernama (22 Des 2026, `revise_bad_cross_module_orphan_inherent`); `share contract` diekspor-diimpor dengan identitas modul pendefinisi (alias = kontrak sama, nama sama modul lain = kontrak beda) dan implementasi manual menyeberang bersama share shape/contract-nya (`revise_cross_module_contracts`, `revise_cross_module_contract_bounds`, `revise_same_name_contracts`); HIR mencetak `share` sejak 22 Des 2026 |
-| F-DECL-12 | `share implements` ditolak / `share contract` diekspor | ● | ● | ◐ | ● | — | CAT0002 | `share implements` tetap ditolak bernama+tutor di parser sejak 21 Des 2026 (`revise_bad_share_implements.cat`) karena blok implements bukan item impor; `share contract` diterima dan diekspor-diimpor sejak keputusan Setya 22 Des 2026 (`revise_share_contract.cat`, `revise_cross_module_contracts`); `share fn` di implementasi contract ditolak karena implementasi diekspor sebagai satu unit. Probe P7 lama: share dibuang diam-diam, nol efek |
+| F-DECL-10 | `implements Name with Contract`, generik `implements Box[T] with Show with T: Show` (PRD §22 butir 2) | ● | ● | ● | ● | ○ | CAT01xx | irisan frontend generik: orphan rule, overlap generik-vs-konkret dan derive-vs-manual ditolak, tanpa specialization (`generic_contracts/`); pin ejaan `with` ganda menunggu ratifikasi desain; lowering metode generik staged bernama. |
+| F-DECL-11 | `share fn/shape/choice/contract` export; hanya share bisa diimport (keputusan desain teratifikasi 18 Des; contract 22 Des 2026) | ● | ● | ◐ | ● | — (exempt) | CAT0003/CAT01xx | `revise_bad_private_item_import`, `revise_bad_private_type_export`; `share fn` di dalam `implements` mengekspor method itu bersama shape-nya (21 Des 2026); blok inherent pada tipe impor = orphan ditolak bernama (22 Des 2026, `revise_bad_cross_module_orphan_inherent`); `share contract` diekspor-diimpor dengan identitas modul pendefinisi (alias = kontrak sama, nama sama modul lain = kontrak beda) dan implementasi manual menyeberang bersama share shape/contract-nya (`revise_cross_module_contracts`, `revise_cross_module_contract_bounds`, `revise_same_name_contracts`); HIR mencetak `share` sejak 22 Des 2026 |
+| F-DECL-12 | `share implements` ditolak / `share contract` diekspor | ● | ● | ◐ | ● | — | CAT0002 | `share implements` tetap ditolak bernama+tutor di parser sejak 21 Des 2026 (`revise_bad_share_implements.cat`) karena blok implements bukan item impor; `share contract` diterima dan diekspor-diimpor sejak keputusan desain teratifikasi 22 Des 2026 (`revise_share_contract.cat`, `revise_cross_module_contracts`); `share fn` di implementasi contract ditolak karena implementasi diekspor sebagai satu unit. Probe P7 lama: share dibuang diam-diam, nol efek |
 | F-DECL-13 | `static name: T = literal` scalar whitelist + `Pool[T, N]` payload tanpa drop dengan `take()`, nama kecil (PRD §20.6, §22 butir 14) | ● | ● | ● | ● | ○ | CAT01xx | `revise_bad_static.cat`, `revise_static_str_return.cat`, `revise_bad_maturity_static_string.cat`; HIR mencetak `hir.static` sejak 22 Des 2026 (sebelumnya dibuang diam-diam); static privat nol-referensi dilaporkan CAT0301 sejak 22 Des 2026 (termasuk Pool tak pernah `take()`); inisialisasi non-literal ditolak |
 | F-DECL-14 | `import a.b.c` namespace + `as alias` | ● | ● | ◐ | ● | ● | CAT0003 | `revise_module_aliases/`; HIR mencetak alias import sejak 22 Des 2026; unused import dilaporkan CAT0301 sejak 22 Des 2026 (`revise_dead_code_unused_import/`) |
-| F-DECL-15 | `import a.b.{ item, Shape as Alias }` | ● | ● | ● | ● | ● | CAT0003 | import shape/choice/contract wajib kapital (Setya 18 Des); `revise_bad_case_module_*`; item grup tak terpakai dilaporkan per nama CAT0301 (22 Des 2026) |
-| F-DECL-16 | `import work.module.name` / `work.module.{...}` / `work.module.Shape` | ● | ● | ◐ | ● | ● | CAT0003 | `work` = root workspace (Setya 18 Des); terparse sebagai path biasa, sema/workspace yang memberi arti; item langsung tak terpakai dilaporkan CAT0301 (22 Des 2026) |
+| F-DECL-15 | `import a.b.{ item, Shape as Alias }` | ● | ● | ● | ● | ● | CAT0003 | import shape/choice/contract wajib kapital (keputusan desain teratifikasi 18 Des); `revise_bad_case_module_*`; item grup tak terpakai dilaporkan per nama CAT0301 (22 Des 2026) |
+| F-DECL-16 | `import work.module.name` / `work.module.{...}` / `work.module.Shape` | ● | ● | ◐ | ● | ● | CAT0003 | `work` = root workspace (keputusan desain teratifikasi 18 Des); terparse sebagai path biasa, sema/workspace yang memberi arti; item langsung tak terpakai dilaporkan CAT0301 (22 Des 2026) |
 | F-DECL-17 | `import super.{ item }` satu level (PRD §17) | ● | ● | ◐ | ● | ● | CAT0003 | `revise_super_import/`, `revise_bad_super_directory/`; `import super.name` tanpa kurung tidak terparse — probe P8: `error[CAT0002]: Expected '{' for import items`; item super tak terpakai dilaporkan CAT0301 (22 Des 2026) |
 | F-DECL-18 | siklus import, alias ganda, path tak teratasi, bocor tipe privat | ● | ● | — | — | — | CAT0003 | `revise_bad_module_cycle/`, `revise_bad_duplicate_module_aliases/` |
-| F-DECL-19 | `foreign c { fn ... }` (PRD §15, §22 butir 6) | ● | ● | ● | ● | — (exempt) | CAT0002/CAT0115 | keputusan Setya 19 Des 2026 poin 6 + 26 Des 2026: signature hanya di kode, claw.toml `[link] libraries`; parser menolak bahasa selain c/body/self/share/annotation/blok kosong bernama, sema external contract raw-only (panggilan hanya raw; skalar terbukti + parameter `raw CStr` pinjaman `as_c_str()` terkurung, return CStr/callback/variadic `CAT0115`), HIR `hir.foreign c fn`, MIR/LIR metadata external, admission+builder lowering native libc default dan pustaka `[link] libraries` tervalidasi termasuk libm `fabs`/`fabsf` exact debug+release, panggilan dependensi tak bertipe ditolak bernama di admission; entri signature di `claw.toml` error generik kunci tak dikenal bertutor `foreign c` (`compiler/claw_tests/semantic/fixtures/foreign_c/`, `revise_foreign_c_cstr_native.cat`, `revise_foreign_c_link_m/`) |
-| F-DECL-20 | annotation `@constructor/@test/@deprecated` (PRD §15) | ● | ● | ● | ● | ● | CAT0002/CAT01xx | keputusan final Setya 19 Des 2026 poin 7 menutup [conflict] butir 2: token `@` (TokenKind At), daftar tertutup PRD §15, annotation tak dikenal (`@derive`/`@inline`) error bernama tidak diabaikan, tanpa `@` ditolak bernama, argumen/duplikat/target salah ditolak; `@constructor` shape non-generik membangkitkan `new` di modul yang sama, `@test` fn root dead-code, `@deprecated` fn/metode warning di call site (`revise_annotation_builtins.cat`, `revise_annotation_deprecated.cat`, `revise_bad_annotation_*.cat`) |
+| F-DECL-19 | `foreign c { fn ... }` (PRD §15, §22 butir 6) | ● | ● | ● | ● | — (exempt) | CAT0002/CAT0115 | keputusan desain teratifikasi 19 Des 2026 poin 6 + 26 Des 2026: signature hanya di kode, claw.toml `[link] libraries`; parser menolak bahasa selain c/body/self/share/annotation/blok kosong bernama, sema external contract raw-only (panggilan hanya raw; skalar terbukti + parameter `raw CStr` pinjaman `as_c_str()` terkurung, return CStr/callback/variadic `CAT0115`), HIR `hir.foreign c fn`, MIR/LIR metadata external, admission+builder lowering native libc default dan pustaka `[link] libraries` tervalidasi termasuk libm `fabs`/`fabsf` exact debug+release, panggilan dependensi tak bertipe ditolak bernama di admission; entri signature di `claw.toml` error generik kunci tak dikenal bertutor `foreign c` (`compiler/claw_tests/semantic/fixtures/foreign_c/`, `revise_foreign_c_cstr_native.cat`, `revise_foreign_c_link_m/`) |
+| F-DECL-20 | annotation `@constructor/@test/@deprecated` (PRD §15) | ● | ● | ● | ● | ● | CAT0002/CAT01xx | keputusan desain final teratifikasi 19 Des 2026 poin 7 menutup [conflict] butir 2: token `@` (TokenKind At), daftar tertutup PRD §15, annotation tak dikenal (`@derive`/`@inline`) error bernama tidak diabaikan, tanpa `@` ditolak bernama, argumen/duplikat/target salah ditolak; `@constructor` shape non-generik membangkitkan `new` di modul yang sama, `@test` fn root dead-code, `@deprecated` fn/metode warning di call site (`revise_annotation_builtins.cat`, `revise_annotation_deprecated.cat`, `revise_bad_annotation_*.cat`) |
 | F-DECL-21 | entry `fn main` root main.cat, claw.toml entry, single-file tanpa claw.toml | ● | ● | — | ● | — (exempt) | CAT0004 | `revise_bad_double_main.cat`, `revise_bad_non_entry_main/`, `revise_bad_main_*.cat`, `revise_bad_call_main.cat`; main.cat tidak bisa diimport |
 | F-DECL-22 | nama tipe cadangan builtin (Arena/Id/Vec/Result/... dideklarasikan pengguna) | ● | ✕ | — | — | — | CAT01xx | `revise_bad_shape_arena_name.cat` dkk.; PRD §21 Arena/Id cadangan |
 
@@ -426,20 +426,20 @@ pemakaian nama (literal tidak membawa nama).
 | F-EXPR-04 | array literal `[a, b, c]`, kosong butuh konteks | ● | ◐ | ● | ● | ● | CAT01xx | `revise_bad_fixed_array_*.cat`; elemen F-TYPE-10 |
 | F-EXPR-05 | `vec[a, b]`, `vec[]` butuh konteks Vec | ● | ◐ | ● | ● | ● | CAT01xx | `revise_bad_vec_*.cat`; ArrayExpr.isVec |
 | F-EXPR-06 | `set(a, b)` / `map{k: v}` (PRD §2) | ● | ● | ● | ● | ● | CAT01xx | literal Set/Map native sejak 24 Des 2026, dievaluasi insert berurutan (duplikat Set mempertahankan kunci/posisi pertama, Map nilai terakhir), bentuk kosong butuh konteks bertipe; literal Queue tetap staged bernama bertutor `Queue[T].default()` + `push`; `revise_set_map_queue_native.cat` |
-| F-EXPR-07 | shape literal `Name { field: v }` / `Name[s] { ... }` hanya modul pendefinisi (PRD §1) | ● | ● | ● | ● | ● | CAT01xx | field lengkap/ganda/tipe dicek; aturan modul-pendefinisi ditegakkan sejak 21 Des 2026 (probe P9 ditutup): literal lintas modul ditolak CAT01xx + hint `Type.new(...)`, `share fn` method + `@constructor` shape `share` diekspor; literal view lintas modul ditolak outright 22 Des 2026 (keputusan Setya) dengan hint `share fn` factory, literal view lokal tetap sah; `revise_cross_module_methods`, `revise_bad_cross_module_shape_literal`, `revise_bad_cross_module_view_literal`; ShapeInitField |
+| F-EXPR-07 | shape literal `Name { field: v }` / `Name[s] { ... }` hanya modul pendefinisi (PRD §1) | ● | ● | ● | ● | ● | CAT01xx | field lengkap/ganda/tipe dicek; aturan modul-pendefinisi ditegakkan sejak 21 Des 2026 (probe P9 ditutup): literal lintas modul ditolak CAT01xx + hint `Type.new(...)`, `share fn` method + `@constructor` shape `share` diekspor; literal view lintas modul ditolak outright 22 Des 2026 (keputusan desain teratifikasi) dengan hint `share fn` factory, literal view lokal tetap sah; `revise_cross_module_methods`, `revise_bad_cross_module_shape_literal`, `revise_bad_cross_module_view_literal`; ShapeInitField |
 | F-EXPR-08 | borrow `ref expr` / `ref mut expr` / `ref[s] expr` | ● | ● | ● | ● | ● | CAT0200/CAT0202 | BorrowExpr; `revise_bad_borrow_temporary.cat`, `revise_span_borrow.cat` |
 | F-EXPR-09 | unary `-x`, `not x` | ● | ● | ● | ● | ● | CAT01xx | `revise_bad_operator_not_operand.cat`; Char unary minus ditolak (butir 9) |
 | F-EXPR-10 | biner `+ - * / %` + pembagi nol defect + overflow panic semua mode | ● | ● | ● | ● | ● | CAT01xx | `revise_bad_operator_modulo_float.cat`; Keputusan §22 butir 13 terimplementasi 19 Des 2026: `+ - *` tercek intrinsic with-overflow, `MIN / -1` defect overflow, `MIN % -1` = 0, compound ikut jalur sama; `run_overflow_tests.py` + `run_division_by_zero_tests.py` backend default + `--release`. |
 | F-EXPR-11 | perbandingan `== != < <= > >=` non-asosiatif, `and`/`or` short-circuit | ● | ● | ● | ● | ● | CAT0002/CAT01xx | `revise_bad_operator_comparison_chain.cat`, `revise_bad_maturity_bool_ordering.cat`, `revise_bad_maturity_span_equality.cat`; equal/compare kustom wajib Bool/Int32 |
 | F-EXPR-12 | `x in range`, range `a..b` / `a..=b` non-asosiatif (PRD §7) | ● | ● | ● | ● | ● | CAT0002/CAT01xx | `revise_bad_range_comparison.cat`, `revise_bad_int32_range_chain.cat`; presedensi parser: or<and<cmp/in<add<mul<as, range terlemah — sesuai relatif PRD §6 untuk grup yang ada |
-| F-EXPR-13 | cast `x as Tipe` (Setya 18 Des, PRD §20.2) | ● | ● | ◐ | ● | ● | CAT01xx | parser menyimpan TypeNode target utuh di UnaryExpr sejak 22 Des 2026 (probe P10 ditutup): target wajib nama numerik polos — `x as ref T`/`ref mut T`/`ref[s] T` dan `x as Int64[Int32]` ditolak bernama CAT01xx menyebut ejaan penuh + hint tutor, tidak lagi dibuang diam-diam jadi cast polos (`revise_bad_cast_*_target.cat`); target non-numerik (`Vec[Int32]`, `String`, tuple, fn, raw) ditolak menyebut ejaan penuh. Char bukan target, `Char.from` F-BUILTIN-03 |
+| F-EXPR-13 | cast `x as Tipe` (keputusan desain teratifikasi 18 Des, PRD §20.2) | ● | ● | ◐ | ● | ● | CAT01xx | parser menyimpan TypeNode target utuh di UnaryExpr sejak 22 Des 2026 (probe P10 ditutup): target wajib nama numerik polos — `x as ref T`/`ref mut T`/`ref[s] T` dan `x as Int64[Int32]` ditolak bernama CAT01xx menyebut ejaan penuh + hint tutor, tidak lagi dibuang diam-diam jadi cast polos (`revise_bad_cast_*_target.cat`); target non-numerik (`Vec[Int32]`, `String`, tuple, fn, raw) ditolak menyebut ejaan penuh. Char bukan target, `Char.from` F-BUILTIN-03 |
 | F-EXPR-14 | index `xs[i]`, `text[a..b]`, `text[a..=b]` | ● | ◐ | ● | ● | ● | CAT01xx | bounds-check; Str range Range[Int32] byte UTF-8; Span range: [conflict] butir 13; `revise_bad_str_*_range_index.cat` Keputusan §22 butir 4: span(a, b)/try_span(a, b) untuk Span koleksi; range Str tetap. |
 | F-EXPR-15 | call `f(args)` posisional, method `x.m(args)`, konstruktor `Name.new(...)`, varian `Ok(v)` | ● | ● | ● | ● | ● | CAT01xx | CallExpr+MemberExpr; trailing comma argumen tidak terparse (probe); `Arena[T].new()` dikodekan IndexExpr khusus parser |
 | F-EXPR-16 | member `x.field`, proyeksi tuple `t.0`, `x.0.1` | ● | ◐ | ● | ● | ● | CAT01xx | partial move field owned ditolak; `revise_bad_tuple_projection.cat`, `revise_bad_member_assign_immutable_hint.cat` |
 | F-EXPR-17 | `if cond { } else if { } else { }` sebagai nilai, else wajib (PRD §3) | ● | ● | ● | ● | ● | CAT01xx | `revise_bad_if_value_*.cat`, `revise_bad_inline_*.cat`; posisi operan/argumen/tail teruji komposisi |
 | F-EXPR-18 | `pick value { pattern { } ... }` sebagai nilai, exhaustive (PRD §3/§4) | ● | ● | ● | ● | ◐ | CAT01xx | PickBranch+PickPattern; binding pattern bersarang tak pernah dibaca dilaporkan CAT0301 (nama polos puncak cabang bisa tag varian, tidak dilaporkan; `_` dikecualikan); `revise_bad_pick_value_*.cat` |
-| F-EXPR-19 | bitwise `& \| ^ ~ << >>` + compound `&= \|= ^= <<= >>=` (PRD §6 grup C) | ● | ● | ● | ● | ● | CAT01xx | keputusan final Setya 19 Des 2026 poin 9 menutup [conflict] butir 6 (bitwise): presedensi di atas perbandingan (`a & b == c` = `(a & b) == c`), operan integer satu tipe, `>>` aritmetik signed/logika unsigned, overshift/negatif defect runtime semua mode backend default; token Amp/Pipe/Caret/Tilde/ShiftLeft/ShiftRight + compound AmpEqual/PipeEqual/CaretEqual/ShiftLeftEqual/ShiftRightEqual (`revise_bitwise_operators.cat`, `revise_bitwise_is_annotation.cat`, `run_shift_defect_tests.py`) |
-| F-EXPR-20 | `value is variant` uji varian choice → Bool | ● | ● | ● | ● | ● | CAT0002/CAT01xx | keputusan final Setya 19 Des 2026 poin 9 menggantikan arti ref-identity PRD §6 lama: hanya varian choice (termasuk Result/Maybe), tanpa binding/konsumsi, misuse non-choice/varian tak dikenal/binding ditolak bernama + hint `pick` (`revise_is_operator.cat`, `revise_bad_is_*.cat`); keyword `is` (`KwIs`) |
+| F-EXPR-19 | bitwise `& \| ^ ~ << >>` + compound `&= \|= ^= <<= >>=` (PRD §6 grup C) | ● | ● | ● | ● | ● | CAT01xx | keputusan desain final teratifikasi 19 Des 2026 poin 9 menutup [conflict] butir 6 (bitwise): presedensi di atas perbandingan (`a & b == c` = `(a & b) == c`), operan integer satu tipe, `>>` aritmetik signed/logika unsigned, overshift/negatif defect runtime semua mode backend default; token Amp/Pipe/Caret/Tilde/ShiftLeft/ShiftRight + compound AmpEqual/PipeEqual/CaretEqual/ShiftLeftEqual/ShiftRightEqual (`revise_bitwise_operators.cat`, `revise_bitwise_is_annotation.cat`, `run_shift_defect_tests.py`) |
+| F-EXPR-20 | `value is variant` uji varian choice → Bool | ● | ● | ● | ● | ● | CAT0002/CAT01xx | keputusan desain final teratifikasi 19 Des 2026 poin 9 menggantikan arti ref-identity PRD §6 lama: hanya varian choice (termasuk Result/Maybe), tanpa binding/konsumsi, misuse non-choice/varian tak dikenal/binding ditolak bernama + hint `pick` (`revise_is_operator.cat`, `revise_bad_is_*.cat`); keyword `is` (`KwIs`) |
 | F-EXPR-21 | postfix `x!` rewrite/macro (PRD §15 v1.x) | ○ | ○ | ○ | ○ | — | CAT0002 generik | Bang dilex, parser tidak mengonsumsi; staging v1.x dinyatakan PRD — penolakan generik, bukan bernama |
 | F-EXPR-22 | closure / fn sebagai nilai | ● | ● | ● | ● | ○ | CAT01xx | F-TYPE-18; AST ClosureExpr/ClosureParam/ClosureCapture; badan closure di-outline sebagai fn MIR terpisah `closure#N` (tag `Closure.create`/`create_move`/`Closure.call`), lowering native tangkapan pinjam skalar/agregat plain dan tangkapan `move` owned/agregat, sisanya (tangkapan pinjam owned, signature owned/agregat/borrowed, storage payload/koleksi) ditolak bernama |
 
@@ -465,13 +465,13 @@ keluarga bentuknya; registrasi sema ≠ lowering terbukti.
 | ID | Bentuk | Parser | Sema+Own | HIR | MIR→LIR | Dead | Diag | Bukti / catatan |
 |---|---|---|---|---|---|---|---|---|
 | F-BUILTIN-01 | `print(x)` / `println(x)` satu argumen domain terbatas | ● | ● | ● | ● | ● | CAT01xx | agregat/Unit/Float128 ditolak di lokasi argumen; `compiler/claw_tests/semantic/run_inline_value_errors.py` |
-| F-BUILTIN-02 | `String.as_str`, `clone`, `len/is_empty/capacity`; `String.from(...)` staged non-`Str` | ● | ● | ● | ● | ● | CAT01xx | `revise_bad_string_*.cat`, `revise_bad_string_has_capacity.cat`; `String.from` diperluas ke sumber selain `Str` saja (Setya 2026-12-23): argumen `Str`/literal ditolak bertutor `value.to_string()`, sumber non-`Str` belum ada yang diratifikasi (`Char`/`UInt8`/`Span[UInt8]`/`String` staged bernama, tanpa tag MIR/jalur backend), `revise_bad_string_from_*` |
+| F-BUILTIN-02 | `String.as_str`, `clone`, `len/is_empty/capacity`; `String.from(...)` staged non-`Str` | ● | ● | ● | ● | ● | CAT01xx | `revise_bad_string_*.cat`, `revise_bad_string_has_capacity.cat`; `String.from` diperluas ke sumber selain `Str` saja (keputusan desain teratifikasi 2026-12-23): argumen `Str`/literal ditolak bertutor `value.to_string()`, sumber non-`Str` belum ada yang diratifikasi (`Char`/`UInt8`/`Span[UInt8]`/`String` staged bernama, tanpa tag MIR/jalur backend), `revise_bad_string_from_*` |
 | F-BUILTIN-03 | `Char.from(UInt32) -> Maybe[Char]`, `x.to[T]()` | ● | ● | ● | ● | ● | CAT01xx | Char.from ada `revise_bad_char_from_arg.cat`; `to[T]` PRD §20.2/§22.13 terimplementasi 21 Des 2026 integer→integer `Maybe[T]` must-use exact debug+release (`revise_to_conversion.cat`); `to[Char]`/float ditolak bernama+tutor (`revise_bad_to_char.cat`, `revise_bad_to_float.cat`, `revise_bad_to_discard.cat`) |
-| F-BUILTIN-04 | Str `len/is_empty/starts_with/ends_with/contains/get(range)/as_str/to_string` | ● | ● | ● | ● | ● | CAT01xx/CAT0201 | `revise_str_search_methods.cat`, `revise_str_text_walk.cat` (pengganti pertanyaan posisi byte: starts/ends/scan/range/contains exact native), `revise_bad_string_subview_method.cat` (method sub-view tak dikenal di String = diagnostik umum yang sama bertutor range view; tidak ada nama terhapus yang dikhususkan, audit 24 Des 2026), `revise_bad_str_unknown_method.cat` (method tak dikenal di teks = diagnostik umum bertutor search/scan/range; Cat tanpa method posisi byte, Setya 2026-12-20, nama lama dihapus dari permukaan aktif 2026-12-23) + method tak dikenal di Span error umum bertutor span/try_span dari owner (`revise_bad_span_unknown_method.cat`); pasangan konversi as_str/to_string (Setya 2026-12-23) `revise_str_string_conversion.cat` + workspace exact debug+release, `revise_bad_str_as_str_*`, `revise_bad_string_to_string.cat` — as_str pinjaman identitas tanpa alokasi terikat sumber sama, to_string alloc+copy owned bebas sumber — satu-satunya ejaan `Str` ke `String`; `String.from` hanya sumber non-`Str` dan staged bernama (keputusan Setya 2026-12-23, konflik tumpang tindih selesai, PRD §12) |
+| F-BUILTIN-04 | Str `len/is_empty/starts_with/ends_with/contains/get(range)/as_str/to_string` | ● | ● | ● | ● | ● | CAT01xx/CAT0201 | `revise_str_search_methods.cat`, `revise_str_text_walk.cat` (pengganti pertanyaan posisi byte: starts/ends/scan/range/contains exact native), `revise_bad_string_subview_method.cat` (method sub-view tak dikenal di String = diagnostik umum yang sama bertutor range view; tidak ada nama terhapus yang dikhususkan, audit 24 Des 2026), `revise_bad_str_unknown_method.cat` (method tak dikenal di teks = diagnostik umum bertutor search/scan/range; Cat tanpa method posisi byte, penulis 2026-12-20, nama lama dihapus dari permukaan aktif 2026-12-23) + method tak dikenal di Span error umum bertutor span/try_span dari owner (`revise_bad_span_unknown_method.cat`); pasangan konversi as_str/to_string (keputusan desain teratifikasi 2026-12-23) `revise_str_string_conversion.cat` + workspace exact debug+release, `revise_bad_str_as_str_*`, `revise_bad_string_to_string.cat` — as_str pinjaman identitas tanpa alokasi terikat sumber sama, to_string alloc+copy owned bebas sumber — satu-satunya ejaan `Str` ke `String`; `String.from` hanya sumber non-`Str` dan staged bernama (keputusan desain teratifikasi 2026-12-23, konflik tumpang tindih selesai, PRD §12) |
 | F-BUILTIN-05 | Vec `len/is_empty/capacity/span/span(a,b)/try_span/push/try_push/pop/replace` | ● | ● | ● | ● | ◐ | CAT01xx | span/span(a,b)/try_span/replace native untuk elemen ter-resolve native termasuk owned; truncate/clear/reserve/shrink_to_fit/has_capacity ditolak bernama staged |
 | F-BUILTIN-06 | Arena+Pool `new/alloc/try_alloc/get/get_mut/try_get/try_get_mut/reset/len`, static `take()`, Id `==`/`!=` | ● | ● | ◐ | ● | ◐ | CAT01xx | F-TYPE-16; Pool API identik, lowering inline native backend default; tanpa `free` per slot; static Pool payload tanpa drop diterima lewat `take()` (flag atomik, kedua panic); payload drop ditolak bernama |
 | F-BUILTIN-07 | Anchor `new/get`, Array/Vec `span()`/`span(a,b)`/`try_span`/`replace` | ● | ◐ | ● | ● | ◐ | CAT01xx | F-TYPE-15; Span dari koleksi lokal return ditolak; span/try_span/replace native untuk elemen ter-resolve native termasuk owned |
-| F-BUILTIN-08 | Set/Map/Queue literal/metode/scan native (`Hash`+`Equal`+urutan insertion, keputusan Setya 24 Des 2026); `Set[T].default()`/`Map[K, V].default()`/`Queue[T].default()` kosong, literal Queue staged, `Queue.new()` bukan bentuk Cat; Vec/Set/Map/Queue tanpa konstruktor `new`/`from` | ● | ● | ● | ● | ● | CAT01xx | literal/metode/scan/storage Set/Map/Queue native exact debug+release `revise_set_map_queue_native.cat` + OOM fault-injection (PRD bagian akhir, spec/semantics butir 15); nama associated tak dikenal error generik bertutor literal/default; `revise_bad_queue_new_staged.cat`, `revise_bad_vec_unknown_constructor.cat` |
+| F-BUILTIN-08 | Set/Map/Queue literal/metode/scan native (`Hash`+`Equal`+urutan insertion, keputusan desain teratifikasi 24 Des 2026); `Set[T].default()`/`Map[K, V].default()`/`Queue[T].default()` kosong, literal Queue staged, `Queue.new()` bukan bentuk Cat; Vec/Set/Map/Queue tanpa konstruktor `new`/`from` | ● | ● | ● | ● | ● | CAT01xx | literal/metode/scan/storage Set/Map/Queue native exact debug+release `revise_set_map_queue_native.cat` + OOM fault-injection (PRD bagian akhir, spec/semantics butir 15); nama associated tak dikenal error generik bertutor literal/default; `revise_bad_queue_new_staged.cat`, `revise_bad_vec_unknown_constructor.cat` |
 | F-BUILTIN-09 | `checked_*/wrapping_*/saturating_*` integer, `Default.default()`, `show()`/`@derive(Show, Default)`, Send/Sync | ● | ● | ● | ● | ● | CAT01xx | §22 butir 3+13: 18 method × 11 tipe integer (add/sub/mul/div/rem/neg) terimplementasi backend default debug+release, checked `Maybe[T]`, receiver float/Char/Bool/Unit ditolak bernama; `revise_overflow_checked_methods.cat`, `revise_bad_checked_*.cat`, `scalar_final/revise_overflow_methods.cat`, `run_overflow_tests.py`. Show builtin skalar/teks/Unit, `@derive(Show)` bentuk konstruksi (23 Des 2026), dan Default builtin skalar/teks/Unit + kontainer (Vec/Set/Map/Queue kosong, Array per elemen, Maybe None) + shape `@derive(Default)` per field (generik pada argumen konkret) lowering native backend default (`revise_builtin_show_default.cat`, `revise_derive_show_native.cat`, `revise_derive_default_native.cat`), derive choice Default ditolak by design, Show kontainer (`Vec`/`Array`/`Span` literal koleksi, `Range` `1..3`), field tulisan tangan dispatch, dan `ArenaError` nama varian native (`revise_container_show_native.cat`), `Set`/`Map`/`Queue` Show staged bernama, ditolak di `claw check` `CAT0109` tutor `scan`/`len()` di semua posisi Show (`.show()`/f-string/field `@derive(Show)`/bound `T: Show`/bersarang/lintas modul); Send/Sync turunan otomatis, manual ditolak (`generic_contracts/`). |
 
 ## Diagnostik: kode, tutor, tanpa lifetime
@@ -483,7 +483,7 @@ CAT0001, parse CAT0002, module CAT0003, entry CAT0004, doc CAT0007,
 dead-code CAT0301, config CAT0005 (`claw.toml`/`claw.yaml` invalid, 25 Des 2026), sisanya CAT0000;
 CAT0008 hanya ringkasan release di `compiler/claw_driver/main.cpp`.
 Semantik bukan
-lagi satu ember (ember lama pensiun 24 Des 2026, keputusan Setya
+lagi satu ember (ember lama pensiun 24 Des 2026, keputusan desain teratifikasi
 atas peta audit 23 Des): setiap site pelaporan sema membawa kode
 kategori eksplisit `Diagnostic::code` — CAT0101 mismatch tipe,
 CAT0102 nama tak dikenal, CAT0103 field/method/member tak dikenal,
@@ -525,13 +525,13 @@ CAT0200. Konsekuensi jujur:
 - `= note:`/label sekunder hanya dirender `formatBuildDiagnostic`
   (jalur `build`); jalur `check` memakai `formatDiagnostic` yang
   membuang primaryLabel/secondaryLabels. Note yang dijanjikan desain
-  CLI Setya karena itu tidak muncul di `check`.
+  CLI penulis karena itu tidak muncul di `check`.
 - **Tanpa lifetime: terbukti.** Grep `lifetime` di seluruh
   `compiler/**/*.cpp|h` hanya menemukan komentar internal yang justru
   melarangnya di permukaan; tidak ada string diagnostik pengguna yang
-  menyebut lifetime. Sesuai filosofi Setya 18 Des dan
+  menyebut lifetime. Sesuai filosofi penulis 18 Des dan
   `spec/ownership/README.md`.
-- Bahasa diagnostik English (keputusan Setya 18 Des): pesan compiler
+- Bahasa diagnostik English (keputusan desain teratifikasi 18 Des): pesan compiler
   yang diaudit berbahasa Inggris; contoh diagnostik PRD berbahasa
   Indonesia adalah target historis, bukan output.
 
@@ -564,7 +564,7 @@ generik, atau f-string tidak dilaporkan (pengaman false-positive
 terhadap registrasi impl yang menyeberang bersama import;
 `revise_dead_code_unused_import/` +
 `revise_dead_code_unused_import_clean/`). Warning amber
-check/debug, error release + CAT0008. Teks sesuai persetujuan Setya
+check/debug, error release + CAT0008. Teks sesuai ratified design approval
 19 Des.
 
 Yang **tidak** dilaporkan — celah terhadap arahan "semua bentuk
@@ -579,7 +579,7 @@ tidak dirujuk kode terjangkau (termasuk static Pool tak pernah
 mati), field shape privat terjangkau yang tak pernah dibaca,
 dan varian choice privat terjangkau yang tak pernah dipakai
 (konstruksi, penanganan pick, dan uji `is` semuanya pemakaian
-sejak integrasi28, 25 Des 2026).
+sejak batch integrasi 28, 25 Des 2026).
 Root: main, deklarasi `share` (termasuk tipe privat yang bocor
 lewat signature share), fn `@test`/foreign, metode
 contract/share, target+contract `implements`; `@derive` bukan
@@ -625,7 +625,7 @@ sema:
 - BlockStmt bukan statement sumber; cabang ScopeStmt muncul di dua
   jalur emit (statement dan ekspresi-blok).
 - Tidak ada cek ownership/semantik di HIR, padahal kontrak penempatan
-  Setya 18 Des: "cek sederhana/diagnostik awal di semantic+HIR,
+  penulis 18 Des: "cek sederhana/diagnostik awal di semantic+HIR,
   pemeriksaan utama CFG/dataflow di MIR" (`~/memory/topics/cat.md`,
   `spec/ownership/README.md` menunjuk PRD). Separuh HIR kontrak itu
   belum terwujud: [conflict] butir 15.
@@ -731,7 +731,7 @@ dua modul):
 
 Probe bukan fixture repo; programnya tidak disimpan. Temuan P3/P5/P6/
 P7/P9/P10 adalah celah terlacak-di-sini, bukan perbaikan — menutupnya
-slice tersendiri sesudah keputusan/urutan Setya.
+slice tersendiri sesudah keputusan/urutan penulis.
 
 ## Penilaian kesiapan lowering (frontend-first)
 
@@ -749,9 +749,9 @@ celah struktural yang terenumerasi di atas:
 3. Bentuk PRD v1 yang belum terparse sama sekali: foreign c,
    annotation, generic fn + with, implements with generic + orphan,
    payload choice tanpa nama (contoh PRD), bitwise/is, closure —
-   sebagian [conflict] terbuka keputusan Setya, sebagian kewajiban
+   sebagian [conflict] terbuka keputusan desain teratifikasi, sebagian kewajiban
    milestone yang belum dikerjakan. Lowering tidak bisa dibangun untuk
-   bentuk yang belum diterima sintaksnya (arahan Setya sendiri).
+   bentuk yang belum diterima sintaksnya (arahan desain teratifikasi sendiri).
 4. Diagnostik berkode per-stage, bukan per-aturan; klasifikasi
    ownership substring; help tutor tidak merata; note hilang di check.
 5. Dead code konservatif yang disengaja menyisakan kelas bentuk tak
@@ -776,7 +776,7 @@ tanpa menurunkan standar):
 1. Putuskan [conflict] yang menghalangi sintaks: payload choice
    bernama vs PRD, closure bentuknya, Char/Unit (foreign c vs
    signature claw.toml tertutup 19–24 Des 2026). Tanpa keputusan
-   Setya, parser tidak boleh mengarang.
+   penulis, parser tidak boleh mengarang.
 2. HIR: jangan buang deklarasi diam-diam — cetak Implements/Contract/
    Static atau tolak bernama; hapus cabang mati ScopeStmt/IfStmt/
    PickStmt atau hidupkan jalurnya; gate golden korpus.
@@ -790,7 +790,7 @@ tanpa menurunkan standar):
    untuk penolakan parser generik, note di check.
 6. Dead code: perluas ke parameter/pattern/scan/try/shape/choice/
    static/import/metode dengan bukti false-positive nol, atau
-   nyatakan permanen di luar cakupan atas keputusan Setya.
+   nyatakan permanen di luar cakupan atas keputusan desain teratifikasi.
 7. ~~Enumerasi divergensi teks-vs-direct lalu tutup/putuskan tiap butir
    sebelum runtime C dihapus.~~ Selesai Fase 0/1/3 (20 Des 2026); sisa
    Fase 4 slice 2–4 selesai 20 Des 2026: token `llvm-direct`/`llvm-object` pensiun tanpa jeda deprekasi (sejak 23 Des 2026 opsi build tak dikenal generik), ekor link `clang` eksternal dan emitter teks dihapus, `claw llvm` mencetak IR terverifikasi builder direct (admission sama dengan build), alias lama perintah IR pensiun (sejak 23 Des 2026 perintah tak dikenal generik), varian frontend-only menolak `claw llvm` secara jujur. Satu-satunya backend `llvm-direct-lld` (tanpa `clang` eksternal).

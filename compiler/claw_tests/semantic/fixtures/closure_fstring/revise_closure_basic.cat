@@ -1,4 +1,4 @@
-// Closure (Setya, 19 Dec 2026, PRD section 22 point 10): expression
+// Closure (ratified design decision, 19 Dec 2026, PRD section 22 point 10): expression
 // and block forms, borrow capture by default, move capture takes
 // ownership, fn(...) -> ... parameter type. Scalar-capture native
 // lowering executes this fixture exact on the default backend.

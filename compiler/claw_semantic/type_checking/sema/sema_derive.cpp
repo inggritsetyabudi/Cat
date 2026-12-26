@@ -80,7 +80,7 @@ void SemanticAnalyzer::registerDerives(const ModuleDecl* module) {
                     continue;
                 }
                 if (choice && contract == "Default") {
-                    // Setya, 2026-12-23: `@derive(Default)` on a
+                    // ratified design decision, 2026-12-23: `@derive(Default)` on a
                     // choice is rejected by name in the frontend,
                     // whether or not `default()` is ever called:
                     // the compiler chooses no variant for the
@@ -102,7 +102,7 @@ void SemanticAnalyzer::registerDerives(const ModuleDecl* module) {
                     continue;
                 }
                 if (choice && (contract == "Hash" || contract == "Equal")) {
-                    // Setya, 2026-12-24: `@derive(Hash)` /
+                    // ratified design decision, 2026-12-24: `@derive(Hash)` /
                     // `@derive(Equal)` on a choice is rejected by
                     // name; which payloads identify a case is the
                     // programmer's decision, written by hand. No

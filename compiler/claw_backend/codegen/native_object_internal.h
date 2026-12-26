@@ -27,7 +27,7 @@ void finishNativeModule(
 // pinned directory), never to a path. A staging name swapped
 // for a symlink or a regular sentinel file during emission
 // therefore cannot redirect the write or be replaced by a
-// rename over it (integrasi32); the caller publishes the
+// rename over it (integration batch 32); the caller publishes the
 // staging identity it held all along.
 void finishNativeModuleFd(
     std::unique_ptr<llvm::Module> module,

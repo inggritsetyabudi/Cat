@@ -1,8 +1,8 @@
 # Perluasan property/fuzz gate: release, multi-modul, Arena/Pool, closure — 24 Des 2026
 
 Di atas `941f1e1` (main, PR #121). Lokal di branch
-`work/cat-fuzz2-20261224`, belum push/PR/merge (koordinator yang
-integrasi). Menutup celah tercatat gate deterministik
+branch kerja; saat catatan ditulis belum di-push/PR/merge
+(integrasi oleh maintainer). Menutup celah tercatat gate deterministik
 `compiler/claw_tests/fuzz/run_property_fuzz_gate.py`: release mode
 belum, multi-modul belum, Arena/Pool/closure belum jadi target
 generator. Tetap bukan coverage-guided; seed tetap `20261223`,
@@ -71,10 +71,10 @@ mutan yang diterima hanya di-build, tidak pernah dieksekusi.
   Check-only (claw no-LLVM): 628/628, 12,4 dtk langsung dan
   7,41 dtk di dalam ctest.
 - Build produk + no-LLVM 0 warning (clang++ SDK LLVM 23.1.3,
-  ninja 1.12.1, flag meniru cache integrasi17).
+  ninja 1.12.1, flag meniru cache integration batch 17).
 - ctest no-LLVM 6/6; ctest produk 14/15 pada run penuh dengan
   `native-direct-integration` timeout 240 dtk di bawah load
-  lane paralel (load average 8–13; suite lain ikut melambat,
+  parallel work (load average 8–13; suite lain ikut melambat,
   mis. composition 145,86 dtk), lalu suite itu lolos standalone
   178,9 dtk dan `ctest --rerun-failed` lolos 183,79 dtk —
   efektif 15/15, timeout-nya kontensi CPU VM bersama, bukan

@@ -2,7 +2,7 @@
 
 Audit matriks penerimaan v0.1–v0.3, `docs/design/FEATURE-STATUS.md`, dan
 `docs/compiler/STATUS.md` terhadap kode sesudah Arena final (keputusan
-Setya 19 Des 2026). Tidak ada fitur compiler baru dan tidak ada label
+keputusan desain teratifikasi 19 Des 2026). Tidak ada fitur compiler baru dan tidak ada label
 G2 yang naik; gate v0.1–v0.3 tetap belum lengkap, gate v0.4 belum lulus.
 
 - Runner `native-default-matrix` kini menjalankan 8 fixture positif

@@ -1,6 +1,6 @@
 # Setter field lewat borrow + copy-out plain — 25 Des 2026
 
-Lane fieldcopy integrasi28 (basis main `01a7556`). Dua
+Slice fieldcopy integration batch 28 (basis main `01a7556`). Dua
 false-reject setter/copy-out diperbaiki tuntas tanpa
 membuka copy-out owned.
 
@@ -121,10 +121,10 @@ dipindah, swap scalar/plain shape,
 dan salinan scalar/shape/Array dibaca sesudah mutasi
 owner.
 
-Gate lane: build produk LLVM SDK 23.1.3 0 warning
+Slice gate: build produk LLVM SDK 23.1.3 0 warning
 (135 langkah penuh sesudah restart runtime, lalu rebuild
-inkremental tiap perubahan; compiler host lane ini clang
-23.1.8 karena apt terkunci lane lain, jadi rebuild gate
+inkremental tiap perubahan; compiler host irisan ini clang
+23.1.8 karena apt terkunci irisan lain, jadi rebuild gate
 resmi clang 18.1.3 tetap pekerjaan integrasi), frontend
 counted 1298 kasus (1289 basis + 9 baru), ctest relevan
 4/4 (mir-analysis, syntax-form-inventory,

@@ -1,6 +1,6 @@
 #pragma once
 
-// Builtin type and contract names are case-insensitive (Setya,
+// Builtin type and contract names are case-insensitive (ratified design decision,
 // 2026-12-23): `int32`, `Int32`, and `INT32` are one type, and the
 // same holds for every builtin below. The compiler canonicalizes
 // any spelling to the PascalCase identity in this table at parse

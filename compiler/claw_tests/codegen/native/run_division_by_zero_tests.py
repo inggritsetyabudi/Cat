@@ -19,7 +19,7 @@ ARTIFACTS = HERE / "artifacts" / "division_by_zero"
 FIXTURES = HERE / "fixtures"
 FATAL = "fatal: integer division or remainder by zero; the divisor must be nonzero.\n"
 # PRD section 22 point 13: MIN / -1 is overflow in every mode;
-# MIN % -1 is exactly 0 (ratified by Setya, 2026-12-19).
+# MIN % -1 is exactly 0 (ratified, 2026-12-19).
 OVERFLOW_FATAL = ("fatal: integer overflow; the result does not fit the integer type. "
                   "Use checked_*, wrapping_* or saturating_* to choose another behaviour.\n")
 WIDTHS = {**{f"Int{n}": n for n in (8, 16, 32, 64, 128)},

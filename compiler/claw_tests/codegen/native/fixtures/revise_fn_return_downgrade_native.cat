@@ -1,0 +1,29 @@
+// Audit integrasi33 P3: a closure returning an exclusive
+// view stands where a closure returning the shared view is
+// expected. `Vec[fn() -> ref Pool]` is a legal declaration
+// (the signature's return is handed out at call time, not
+// stored storage; `Vec[ref Pool]` stays CAT0114), and a
+// grabber of type `fn() -> ref mut Pool` pushes into it,
+// binds through the shared signature, and claims the
+// static exactly once. Exact debug and release.
+static pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+static pool2: Pool[Int32, 4] = Pool[Int32, 4].new()
+
+fn main() -> Int32 {
+    var empty: Vec[fn() -> ref Pool[Int32, 4]] = vec[]
+    println(empty.len())
+
+    val grabber: fn() -> ref mut Pool[Int32, 4] =
+        || pool.take()
+    var fs: Vec[fn() -> ref Pool[Int32, 4]] = vec[]
+    fs.push(grabber)
+    var claimed = fs[0]()
+    println(claimed.len())
+
+    val grabber2: fn() -> ref mut Pool[Int32, 4] =
+        || pool2.take()
+    val alias: fn() -> ref Pool[Int32, 4] = grabber2
+    var claimed2 = alias()
+    println(claimed2.len())
+    return 0
+}

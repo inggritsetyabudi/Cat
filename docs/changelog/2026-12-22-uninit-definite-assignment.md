@@ -1,6 +1,6 @@
 # Uninitialized `var`/`val` definite assignment (2026-12-22)
 
-Setya's decision: an uninitialized `var` or `val` is legal,
+the ratified design decision: an uninitialized `var` or `val` is legal,
 must be assigned before any use, warns when never assigned,
 and definite-assignment dataflow proves it on every path —
 `if true { x = 1 }` followed by a read is valid. A deferred

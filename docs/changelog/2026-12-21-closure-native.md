@@ -1,7 +1,7 @@
 # Closure native scalar slice (PRD section 22, point 10)
 
 Native lowering for closures on the default `llvm-direct-lld`
-backend, for the scalar slice only. Setya's decision stands:
+backend, for the scalar slice only. the ratified design decision stands:
 `|x| expr` / `|x, y| -> { ... }`, borrow capture by default,
 `move |x| ...` takes ownership, an escaping closure must be
 `move`, `fn(A) -> R` parameter/binding types with checked calls,

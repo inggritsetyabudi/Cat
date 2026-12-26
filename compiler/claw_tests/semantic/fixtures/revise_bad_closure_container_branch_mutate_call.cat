@@ -1,0 +1,16 @@
+// Mutated in one branch, stored closure called after the
+// join on every path.
+fn main() -> Int32 {
+    var a = vec[1, 2, 3]
+    val s = a.span()
+    var fs: Vec[fn() -> Int32] = vec[]
+    fs.push(move || s[0])
+    if a.len() > 1 {
+        println(fs[0]())
+        a.push(4)
+    } else {
+        println(fs[0]())
+    }
+    println(fs[0]())
+    return 0
+}

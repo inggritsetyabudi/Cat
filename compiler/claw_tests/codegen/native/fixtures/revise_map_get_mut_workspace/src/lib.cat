@@ -1,4 +1,4 @@
-// Cross-module Map.get_mut (Setya, 2026-12-26): a shared
+// Cross-module Map.get_mut (ratified design decision, 2026-12-26): a shared
 // shape holding a Map mutates a stored value in place
 // through a shared method, and a shared function returns
 // the `Maybe[ref mut V]` borrow of its `ref mut Map`

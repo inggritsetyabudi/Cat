@@ -1,6 +1,6 @@
 # Closure carrier transient, signature owned, Span[fn] writable, static di closure, setter field lewat index — 26 Des 2026
 
-Lane integrasi29 (basis main `ecb1fe60`, PR #134) menutup
+Slice integration batch 29 (basis main `ecb1fe60`, PR #134) menutup
 false-reject closure/carrier/borrow dan tiga temuan audit
 adversarial P2, tanpa keputusan semantik baru dan tanpa
 penyederhanaan bentuk sah menjadi bentuk trivial.
@@ -115,4 +115,4 @@ diperluas. Bentuk kontainer move-capture dan pick
 expression check-exact di frontend suite; pasangan
 berbahaya terdaftar sebagai fixture bad berkode; tiga
 residual staged terpin sentinel admission dan sweep.
-Angka gate mentah dicatat di laporan lane integrasi29.
+Angka gate mentah dicatat di laporan slice integration batch 29.

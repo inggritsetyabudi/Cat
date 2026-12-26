@@ -1,5 +1,5 @@
 // Builtin names in any casing lower and run as the one
-// canonical type (Setya, 2026-12-23), including associated
+// canonical type (ratified design decision, 2026-12-23), including associated
 // heads; variables sharing a builtin spelling keep their
 // ordinary reading.
 fn identity[T](value: T) -> T {

@@ -1,7 +1,7 @@
 # Ownership di C@: tanpa lifetime di permukaan
 
 C@ diciptakan menjawab lifetime Rust: **lifetime dihilangkan dari permukaan
-pemakai, compiler yang menangani** (keputusan Setya, 18 Des 2026). Pemakai
+pemakai, compiler yang menangani** (keputusan desain teratifikasi, 18 Des 2026). Pemakai
 menulis ownership dan borrow yang eksplisit — `val`/`var`, `ref`,
 `ref mut`, move, `scope`, `Anchor`, `Arena[T]`, `Pool[T, N]` — dan tidak pernah menulis,
 menamai, atau mengutak-atik parameter lifetime. Tidak ada sintaks lifetime

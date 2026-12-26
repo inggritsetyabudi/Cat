@@ -296,7 +296,7 @@ struct FunctionBuilder {
     std::unordered_map<std::string, std::vector<PendingIterBinding>> pending_iter_bindings;
     std::unordered_map<std::string, IteratorState> iterator_states;
     std::unordered_set<std::string> uninitialized_owned_aggregates;
-    // Hidden drop flags (definite assignment, Setya 2026-12-22):
+    // Hidden drop flags (definite assignment, ratified design decision 2026-12-22):
     // one Bool slot per owned binding that reaches a conditional
     // drop, set when a value is stored, cleared when it moves
     // out or drops. Definite bindings have no flag.

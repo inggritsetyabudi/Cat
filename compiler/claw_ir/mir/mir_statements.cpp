@@ -196,7 +196,7 @@ std::optional<size_t> lowerStmt(
             // value copying out of another borrow in the swap
             // form `a = b`); an explicit `ref mut` borrow
             // creation acquires a deferred carrier (`val r:
-            // ref mut T; r = ref mut x`, Setya 2026-12-22) and
+            // ref mut T; r = ref mut x`, ratified design decision 2026-12-22) and
             // stores into the carrier itself. Mark the store
             // explicitly instead of letting backends guess
             // from store order.

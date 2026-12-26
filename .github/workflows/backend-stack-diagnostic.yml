@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   baseline-vs-fixed:
-    # Parked (Setya, 2026-12-19/20): Linux-first focus and no native
+    # Parked (ratified design decision, 2026-12-19/20): Linux-first focus and no native
     # backend on Windows until a product Windows backend exists; the
     # frontend-only build cannot run the native suite. Re-enable only
     # with that backend, by removing this line.

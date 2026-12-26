@@ -93,7 +93,7 @@ rejection instead. The proven scalar boundary is unchanged.
   admission (pinned substring unchanged), and the scalar fixture
   `revise_foreign_c_scalar.cat` is untouched.
 
-## Decisions needed from Setya before any native CStr slice
+## Open design decisions before any native CStr slice
 
 1. Production: does `as_c_str` copy into a NUL-terminated buffer,
    or does Cat text storage guarantee a trailing NUL? What type

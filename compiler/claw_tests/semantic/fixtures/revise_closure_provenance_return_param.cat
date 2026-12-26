@@ -1,4 +1,4 @@
-// Implicit fn provenance (Setya, 2026-12-26): a `move`
+// Implicit fn provenance (ratified design decision, 2026-12-26): a `move`
 // closure capturing a carrier parameter (`Span`) may be
 // returned across the frame; the compiler tracks the
 // source parameter with no surface syntax, and the caller

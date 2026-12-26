@@ -438,7 +438,7 @@ bool SemanticAnalyzer::analyzeDefaultCall(CallExpr* call, ResolvedType& type) {
     if (!objectIdent) {
         return false;
     }
-    // Builtin type names are case-insensitive (Setya,
+    // Builtin type names are case-insensitive (ratified design decision,
     // 2026-12-23): `int32.default()` and `vec[int32].default()`
     // name the same type as the capitalized spelling. A
     // same-named variable keeps the ordinary method reading
@@ -532,7 +532,7 @@ bool SemanticAnalyzer::analyzeDefaultCall(CallExpr* call, ResolvedType& type) {
                    "definition is checked against it.";
         } else if (lookupChoice(typeName) != nullptr) {
             // `@derive(Default)` on a choice is rejected by
-            // design (Setya, 2026-12-23); tutor the manual
+            // design (ratified design decision, 2026-12-23); tutor the manual
             // implementation only, never the derive.
             hint = " Hint: construct the variant you mean, or write "
                    "`implements " + targetType.describeDiagnostic() +

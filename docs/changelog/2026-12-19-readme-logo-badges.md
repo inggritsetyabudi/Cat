@@ -1,6 +1,6 @@
 # README logo, badges, and status refresh — 19 December 2026
 
-`README.md` refreshed at Setya's request while the overflow slice runs:
+`README.md` refreshed at maintainer request while the overflow slice runs:
 
 - C@ circuit-cat logo header and Claw claw-slash logo, each with
   `prefers-color-scheme` dark/light variants under `docs/assets/`

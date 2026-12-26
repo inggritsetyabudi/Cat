@@ -10,7 +10,7 @@ teratifikasi umum adalah source warnings are errors di release
 
 ## Inventaris warning (grep emisi `DiagnosticSeverity::Warning` / `reportWarning` di `compiler/`)
 
-Warning proyek — sudah terpromosi sebelum slice ini, lewat
+Warning proyek — sudah terpromosi sebelum irisan ini, lewat
 `collectProjectWarnings`:
 
 - `CAT0301` dead code (lokal tak terbaca/tak pernah di-assign,
@@ -125,4 +125,4 @@ lulus; `main.cpp` lolos `-fsyntax-only -Wall -Wextra` tanpa
 
 Residual: tidak ada warning sumber yang tersisa di luar promosi
 release. Cabang warning mati di `workspace/config.cpp` dibiarkan
-(bukan emisi; menghapusnya di luar cakupan slice ini).
+(bukan emisi; menghapusnya di luar cakupan irisan ini).

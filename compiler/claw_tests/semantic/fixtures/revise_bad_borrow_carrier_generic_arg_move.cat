@@ -1,6 +1,6 @@
 // Guard: the same generic carrier argument also conflicts
 // with a later argument that moves the second candidate
-// owner out from under the carrier temporary (audit i26).
+// owner out from under the carrier temporary (adversarial audit (integration batch 26)).
 fn gpair_move[T](value: T, v: Vec[Int32]) -> Int32 {
     return v[0]
 }

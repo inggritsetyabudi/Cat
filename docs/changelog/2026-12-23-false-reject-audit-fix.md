@@ -104,7 +104,7 @@ x86_64, LLVM SDK 23.1.3, clang SDK): build produk +
 no-LLVM 0 warning, frontend 996 kasus, ctest no-LLVM 4/4,
 ctest produk 11/12 dalam satu run (satu-satunya gagal
 timeout 240 dtk `native-direct-integration` di bawah beban
-lane paralel; suite yang sama lolos rc=0 dijalankan
+pekerjaan paralel; suite yang sama lolos rc=0 dijalankan
 sendiri).
 
 Residual jujur: batas range bukan literal (variabel,

@@ -1,6 +1,6 @@
 # Fase 4 slice 1 — ekspektasi tes ke backend default — 20 Des 2026
 
-Paket Fase 4 (pensiun emitter teks) diratifikasi Setya 20 Des 2026.
+Paket Fase 4 (pensiun emitter teks) diratifikasi desain 20 Des 2026.
 Slice 1 adalah langkah pertamanya yang tanpa keputusan baru: migrasi
 ekspektasi tes ke backend default, membuka jalan slice 2–3 tanpa
 menghilangkan oracle probe/sweep.
@@ -22,7 +22,7 @@ menghilangkan oracle probe/sweep.
   FEATURE-STATUS (catatan Fase 4 slice 1), AGENTS, CLI, dan
   penutupan `native-llvm-migration`.
 
-## Paket Fase 4 yang diratifikasi (belum dikerjakan di slice ini)
+## Paket Fase 4 yang diratifikasi (belum dikerjakan di irisan ini)
 
 - Slice 2: pensiun token `llvm-direct` — penolakan berkode tutor
   menunjuk default, pola `error[CAT0302]`, tanpa jeda deprekasi.
@@ -41,7 +41,7 @@ menghilangkan oracle probe/sweep.
   `llvm-direct` dan `llvm-object` masih bekerja, emitter teks masih
   ada, `claw llvm`/`emit-llvm` masih menginspeksi lewat emitter teks
   (termasuk bentuk staged yang admission default tolak), dan varian
-  tanpa LLVM masih punya inspeksi IR. Jangan baca slice ini sebagai
+  tanpa LLVM masih punya inspeksi IR. Jangan baca irisan ini sebagai
   pensiun token atau penghapusan emitter.
 - Klaim tanpa-`clang` tetap hanya milik backend default; jalur
   transisi masih me-link lewat `clang` eksternal sampai slice 3.
@@ -54,4 +54,4 @@ menghilangkan oracle probe/sweep.
 - Vonis kesiapan lowering produksi tidak berubah: belum siap
   sempurna. Fase 4 menghilangkan jalur legacy terakhir, bukan
   menyatakan lowering selesai.
-- Indeks `docs/changelog/README.md` tidak digenerate ulang di slice ini.
+- Indeks `docs/changelog/README.md` tidak digenerate ulang di irisan ini.

@@ -208,7 +208,7 @@ ROWS = [
     # called only inside `raw { }` behind safe wrappers.
     ("S10 foreign scalar slice",
      ["foreign-c-wrappers", "foreign-c-scalar"]),
-    # Arena final (Setya 2026-12-19): typed Arena[T]/Id[T], not the
+    # Arena final (ratified design decision 2026-12-19): typed Arena[T]/Id[T], not the
     # retired plain-payload heap profile. Debug-panic stale/foreign Id
     # fixtures are not default runs (release is bounds-only by design).
     ("S11 scope/view/Arena final",

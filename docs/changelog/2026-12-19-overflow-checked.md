@@ -1,6 +1,6 @@
 # Overflow panic semua mode + aritmetika eksplisit (keputusan final poin 13)
 
-Tanggal: 2026-12-19. Acuan: PRD §22 butir 13 (keputusan final Setya
+Tanggal: 2026-12-19. Acuan: PRD §22 butir 13 (keputusan desain final teratifikasi
 19 Des 2026), menggantikan kebijakan lama debug-defect/release-wrap
 (§6/§18/§19/§20).
 

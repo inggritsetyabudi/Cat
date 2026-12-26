@@ -538,7 +538,7 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
         }
 
         if (auto* contract = dynamic_cast<const ContractDecl*>(decl.get())) {
-            // `share contract` exports the contract itself (Setya,
+            // `share contract` exports the contract itself (ratified design decision,
             // 2026-12-22): importers name it in bounds and
             // implement it for their own types. Method signatures
             // resolve against the export catalog, so a signature

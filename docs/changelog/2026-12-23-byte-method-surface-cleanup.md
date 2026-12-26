@@ -1,6 +1,6 @@
 # Pembersihan permukaan method posisi byte — 23 Des 2026
 
-Setya menegaskan lagi 23 Des 2026: nama method posisi byte lama
+Ditegaskan dalam keputusan desain lagi 23 Des 2026: nama method posisi byte lama
 (`byte_at`, `first_byte`, `last_byte`, `find_byte`, `count_byte`,
 `contains_byte` — disebut sekali di sini hanya sebagai peristiwa
 penghapusan, bukan permukaan bahasa) masih terpampang di tabel
@@ -33,7 +33,7 @@ ditulis ulang.
   `STATUS.md`, `builtin-methods.md` (dua baris tabel dihapus),
   kedua inventaris sintaks, lampiran sintaks (entri R sub-view
   bernama itu kemudian dihapus total oleh pembersihan nama
-  mati; total gabungan integrasi13 192 = 117 N / 8 C / 65 R /
+  mati; total gabungan integration batch 13 192 = 117 N / 8 C / 65 R /
   2 ?), matriks penerimaan, ledger `G2-SCALAR-FINAL` (redaksi saja,
   tanpa label baru), PRD §22 butir 12, `SPEC.md`, dan
   `spec/semantics/README.md`. Komentar admission dan nama lambda
@@ -53,8 +53,8 @@ awal, akhir, cari, hitung, mengandung — punya jalan sah yang
 terbukti native hari ini.
 
 Celah yang tersisa bukan byte: iterasi scalar yang menghasilkan
-`Char` belum diputuskan Setya, jadi pertanyaan per-karakter (bukan
-per-byte) tetap menunggu keputusan itu; slice ini tidak mengarang
+`Char` belum diputuskan, jadi pertanyaan per-karakter (bukan
+per-byte) tetap menunggu keputusan itu; irisan ini tidak mengarang
 method byte/Char baru. `starts_with`/`ends_with`/`contains`/
 `is_empty`/`print` hidup dan native tetapi belum diratifikasi
 tertulis; pembersihan ini tidak meratifikasinya sepihak.

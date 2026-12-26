@@ -1,6 +1,6 @@
 # Self-hosting staging: mulai 0.5, penuh menuju 1.0 (23 Des 2026)
 
-Keputusan Setya, 23 Des 2026, dicatat di dokumen kanonis. Ini keputusan
+Keputusan desain teratifikasi, 23 Des 2026, dicatat di dokumen kanonis. Ini keputusan
 staging saja: tidak ada implementasi self-hosting yang dimulai, status
 sintaks/lampiran/ledger tidak berubah, dan tidak ada tanggal target.
 

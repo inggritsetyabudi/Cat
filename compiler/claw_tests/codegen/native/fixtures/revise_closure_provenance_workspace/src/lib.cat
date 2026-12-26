@@ -1,4 +1,4 @@
-// Implicit fn provenance across modules (Setya,
+// Implicit fn provenance across modules (ratified design decision,
 // 2026-12-26): the `share` functions return/store a
 // `move` closure capturing a carrier parameter; the
 // provenance is derived deterministically from the

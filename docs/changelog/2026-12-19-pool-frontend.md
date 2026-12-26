@@ -1,6 +1,6 @@
 # Pool[T, N] frontend — 19 Des 2026
 
-Revisi Arena Setya (19 Des 2026): dua tipe, API identik. `Arena[T]`
+Revisi Arena teratifikasi (19 Des 2026): dua tipe, API identik. `Arena[T]`
 heap tumbuh; `Pool[T, N]` penyimpanan inline `N` slot tanpa heap, `N`
 konstanta compile-time positif bagian dari tipe. API keduanya:
 `alloc`, `try_alloc`, `get`, `get_mut`, `try_get`, `try_get_mut`,

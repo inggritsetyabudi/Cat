@@ -118,7 +118,7 @@ void printOpenFailure(const std::string& rawPath, const std::vector<std::filesys
     // input is an input error on every verb -- including
     // `claw llvm --release missing.cat` and the frontend-only
     // variant, where it must not be covered up by a backend
-    // rejection (integrasi30).
+    // rejection (integration batch 30).
     const std::string header = "error[CAT0003]: input path not found: '" +
                                rawPath + "'";
     std::cerr << (diagnosticColorEnabled()

@@ -1,6 +1,6 @@
 # Zero-size di semua kontainer: semantik dummy diratifikasi, optimasi count-only menyusul — 25 Des 2026
 
-Keputusan Setya, 25 Desember 2026: **"Tetap dummy dulu, buktikan
+Keputusan desain teratifikasi, 25 Desember 2026: **"Tetap dummy dulu, buktikan
 semantik, optimasi tanpa alokasi menyusul."** Ini menutup batas
 staged di
 [`2026-12-24-queue-zero-size-element-staged.md`](./2026-12-24-queue-zero-size-element-staged.md)
@@ -14,7 +14,7 @@ disalin di `spec/semantics` butir 16 (konflik 12 selesai) dan
 
 ## Probe merah basis (d1d8089)
 
-Binary basis worktree integrasi22 (commit sama `d1d8089`,
+Binary basis worktree integration batch 22 (commit sama `d1d8089`,
 `claw 0.3.0` LLVM backend). `claw check` meloloskan semuanya;
 `claw build` menolak bernama di admission
 `zero-size stored type 'Empty' is staged` (rc 1) untuk:

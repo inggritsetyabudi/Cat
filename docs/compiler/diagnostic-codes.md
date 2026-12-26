@@ -41,7 +41,7 @@ behaviour.
 ## Semantic categories (`CAT01xx`)
 
 `CAT0101`–`CAT0110` are the taxonomy proposed by the 23 Dec 2026
-diagnostic audit and ratified by Setya on 24 Dec 2026.
+diagnostic audit and ratified on 24 Dec 2026.
 `CAT0111`–`CAT0119` complete the map for the semantic errors that
 proposal left in the retired bucket, so no user error falls back to
 a generic semantic code.

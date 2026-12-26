@@ -1,6 +1,6 @@
 // Unit in Set/Map/Queue non-key positions: Queue[Unit] and
 // Map[K, Unit] check and run natively (dummy-slot element,
-// like Vec[Unit]). Since Setya's 2026-12-24 decision Unit also
+// like Vec[Unit]). Since the ratified design decision of 2026-12-24 Unit also
 // has builtin Hash+Equal (constant hash, equality always
 // true), so Set[Unit]/Map[Unit, V] and @derive(Hash, Equal) on
 // a shape with a Unit field are legal too -- that surface is

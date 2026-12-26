@@ -1,6 +1,6 @@
 # Diagnostik tutor: share/import, qualified type, konstruktor generik
 
-Slice Lane D (22 Des 2026): probe atas tiga permukaan yang pesannya
+Slice irisan D (22 Des 2026): probe atas tiga permukaan yang pesannya
 menyesatkan, lalu perbaikan pesan tutor berbahasa Inggris saja.
 Tidak ada sintaks baru dan tidak ada perubahan semantik: setiap
 program yang sebelumnya ditolak tetap ditolak, yang sebelumnya
@@ -61,7 +61,7 @@ keluar yang ditunjuk pesan.
 
 - Konstruktor generik sungguhan (`implements Box[T]` yang
   membangun `Box { ... }`, `@constructor` generik, anotasi lokal
-  `Box[T]`) tetap belum didukung; slice ini hanya membuat
+  `Box[T]`) tetap belum didukung; irisan ini hanya membuat
   penolakannya mengajar jalan yang memang jalan hari ini
   (konstruktor konkret, literal beranotasi di titik konkret).
 - Qualified type tetap bukan sintaks Cat; impor per nama adalah

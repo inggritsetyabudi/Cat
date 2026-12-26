@@ -1,6 +1,6 @@
 # Pembersihan nama metode/konstruktor mati — 23 Des 2026
 
-Aturan Setya: penolakan bernama untuk nama legacy adalah soft
+Aturan desain teratifikasi: penolakan bernama untuk nama legacy adalah soft
 delete — nama yang bukan bagian Cat dihapus total dari permukaan
 aktif, bukan diiklankan sebagai fitur yang ditolak bernama.
 Slice ini menerapkan aturan itu ke kelas (a) audit klasifikasi
@@ -39,14 +39,14 @@ bertanggal) tidak ditulis ulang; daftar guardrail internal di
   tertutup), dan nama anotasi builtin tanpa `@` tetap
   ditutorkan.
 - A7: entri R lampiran sintaks legacy dihapus dan hitungan
-  dihitung ulang di tree gabungan integrasi13 (main
+  dihitung ulang di tree gabungan integration batch 13 (main
   `daebbab` + irisan ini): 192 entri (117 N / 8 C / 65 R /
   2 ?), dari 194 (117/8/67/2) — entri sub-view bernama
   kelompok 4 ikut dihapus. Kata legacy adalah identifier biasa / penolakan
   kontekstual generik.
 - Wording: pesan admission `Show`/`Default` untuk
   `Id`/`Arena`/`Pool` tidak lagi mengelompokkannya sebagai
-  staged. Keputusan Setya 23 Des 2026: ketiganya tidak bisa
+  staged. Keputusan desain teratifikasi 23 Des 2026: ketiganya tidak bisa
   `Show` — `Id` handle opaque, Arena/Pool tanpa ekspresi
   konstruksi penama elemen — diagnostik menunjuk mengambil
   elemen lewat `get(id)`/`try_get(id)` lalu men-`Show` elemen
@@ -67,12 +67,12 @@ bertanggal) tidak ditulis ulang; daftar guardrail internal di
   inventaris/STATUS/PRD/SPEC dibersihkan tanpa nama mati.
   Ledger -1 baris yang hanya ada untuk memin nama terhapus
   (`G2-PRD-14-LEGACY-SLICE`): 509 ID (96 diterima / 289
-  diputuskan / 124 diusulkan) di tree gabungan integrasi13,
+  diputuskan / 124 diusulkan) di tree gabungan integration batch 13,
   dari 510 (97/289/124) di main `daebbab`; atoms dan source
   index diselaraskan.
 
 Yang sengaja tidak disentuh (ragu/staged kelas lain):
-`String.from` (lane aktif), `String.to_string`,
+`String.from` (slice aktif), `String.to_string`,
 `Arena.bump`, `Queue.new`, re-export, aritmetika `Char`,
 `Self`/`Fn`/`Tuple`/`Never`, entri raw-string/semicolon/blok,
 alias CLI hidup, flag native-backend.

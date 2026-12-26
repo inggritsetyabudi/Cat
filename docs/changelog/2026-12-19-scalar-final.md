@@ -1,6 +1,6 @@
 # Char/String/Unit dan overflow final — 19 Des 2026
 
-Keputusan final Setya (PRD §22 butir 12–13): `Char` satu Unicode
+Final ratified design decision (PRD §22 butir 12–13): `Char` satu Unicode
 scalar, `String` UTF-8 tak bisa diindeks bilangan, `Unit`/`()` nilai
 penuh; overflow panic semua mode termasuk release, perilaku lain
 eksplisit lewat `checked_*`/`wrapping_*`/`saturating_*`, cek keamanan
@@ -27,7 +27,7 @@ dipertahankan di release.
   legacy): `+`, `-`, `*`, `/`, `%`, negasi, compound assignment, dan
   konversi `as` integer-ke-integer di luar rentang, termasuk
   `MIN / -1` yang sebelumnya membungkus; `MIN % -1` = 0 dan
-  `checked_rem(MIN, -1)` = `Some(0)` (diratifikasi Setya 19 Des 2026). Defect baru
+  `checked_rem(MIN, -1)` = `Some(0)` (diratifikasi desain 19 Des 2026). Defect baru
   `claw.runtime.defect.integer_overflow` dengan pesan fatal yang
   menunjuk keluarga method eksplisit. Pelebaran cast yang aman dan
   literal ternegasi yang sudah diperiksa rentangnya tidak diguard;

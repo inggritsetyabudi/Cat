@@ -1,6 +1,6 @@
 # Provenance environment closure + batas foreign — 25 Des 2026
 
-Lane i27 (basis main `d291d89`, integrasi26 #132).
+integration batch 27 slice (basis main `d291d89`, integration batch 26 #132).
 Inventarisasi sumber MIR tanpa stamp dari closure call /
 nilai bertipe fn dan carrier builtin/foreign: probe sah vs
 berbahaya per bentuk, provenance eksak untuk literal yang
@@ -111,7 +111,7 @@ Karena itu hasil foreign tidak bisa melahirkan carrier
 borrow dan tidak di-stamp provenance carrier; call skalar
 foreign (`abs`) di bawah borrow hidup sah dan masuk fixture
 exact. `CStr`, callback, pointer, dan bukti Float32/libm
-bukan bagian slice ini.
+bukan bagian irisan ini.
 
 ## Fixture dan gate
 

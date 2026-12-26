@@ -73,7 +73,7 @@ Gate lokal (Linux x86_64, LLVM SDK 23.1.3, clang SDK
 23.1.3 sesudah VM reset menghapus clang apt; CI bersih
 membuktikan clang 18): build produk 0 warning;
 frontend 977 counted cases; ctest produk 12/12 (satu
-test timeout 240 detik di bawah beban lane paralel,
+test timeout 240 detik di bawah beban parallel work,
 rerun sendiri lolos 218,6 detik); build no-LLVM
 0 warning, ctest 4/4.
 

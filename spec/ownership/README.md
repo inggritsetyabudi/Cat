@@ -1,6 +1,6 @@
 # spec/ownership — kontrak
 
-Kontrak ownership C@ (keputusan Setya, 18 Des 2026). Dokumen ini penanda
+Kontrak ownership C@ (keputusan desain teratifikasi, 18 Des 2026). Dokumen ini penanda
 kontrak di pohon `spec/`; otoritas desain tetap
 [`docs/design/prd/PRD.md`](../../docs/design/prd/PRD.md) dan permukaan yang
 terimplementasi tetap [`SPEC.md`](../../spec/SPEC.md). Bila ketiganya berbeda,

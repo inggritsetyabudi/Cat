@@ -1,6 +1,6 @@
 # Suffix executable mengikuti target OS — 24 Des 2026
 
-Di atas `941f1e1` (main, PR #121). Setya menyoroti hasil
+Di atas `941f1e1` (main, PR #121). review menyoroti hasil
 pengetesan Linux masih bernama `.exe` padahal nama binary harus
 menyesuaikan target OS-nya.
 
@@ -56,7 +56,7 @@ lalu `probe-ok`.
 Hanya GNU/Linux x86_64 yang terbukti jalan. Cabang Windows
 (`_WIN32` → `.exe`) dan macOS (tanpa ekstensi) adalah keputusan
 penamaan di satu fungsi, belum terbukti di platform itu; Windows
-CI tetap nonaktif atas perintah Setya.
+CI tetap nonaktif atas keputusan desain teratifikasi.
 
 ## Gate lokal
 
@@ -66,7 +66,7 @@ bersih bukti clang 18.
 
 - Build produk 0 warning; `ctest` produk 14/15 dengan
   `native-direct-integration` timeout 240 dtk di bawah beban
-  lane paralel, diulang sendirian lolos 183 dtk — efektif 15/15.
+  parallel work, diulang sendirian lolos 183 dtk — efektif 15/15.
 - Build no-LLVM 0 warning; `ctest` no-LLVM 6/6.
 - Frontend `[frontend/pass] 1032 counted cases`.
 - `run_build_ux_tests.py` dan `run_native_path_tests.py`

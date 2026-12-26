@@ -74,7 +74,7 @@
 //     choice with `@derive(Default)` is exempt only to avoid
 //     cascading a
 //     dead-code warning on top of the frontend rejection of that
-//     derive (Setya, 2026-12-23: rejected by design). Variants
+//     derive (ratified design decision, 2026-12-23: rejected by design). Variants
 //     of a `share` choice are exempt with the choice (another
 //     module that imports it constructs them by bare tag).
 // `share` declarations are entry points and are never reported.
@@ -262,7 +262,7 @@ private:
     // A variant tag written as a value constructs the variant;
     // in a pattern or after `is` it handles/tests it. All three
     // are uses: exhaustive handling of a variant nothing local
-    // constructs yet is live code (integrasi28). Either way the
+    // constructs yet is live code (integration batch 28). Either way the
     // choice is referenced even when its name is never written.
     // A tag shared by several choices marks them all:
     // over-approximating use is the safe direction.

@@ -19,7 +19,7 @@ batas elemen Array/Span yang sudah ada.
   indexed store (termasuk compound) pada storage mutable / `ref mut`, dan
   `scan` — di backend default (LLVM direct + LLD) dan legacy clang.
 - Move/drop: buffer di-free tepat sekali, termasuk lewat field shape,
-  `Maybe[Vec[...]]`, dan `Anchor[Vec[...]]`. Sebelum slice ini drop Vec
+  `Maybe[Vec[...]]`, dan `Anchor[Vec[...]]`. Sebelum irisan ini drop Vec
   belum ada di kedua backend (bocor).
 - Scan atas Vec meminjam owner selama body: reassign/mutasi owner di
   tengah scan ditolak (sebelumnya lolos dan membaca buffer yang sudah
@@ -56,5 +56,5 @@ batas elemen Array/Span yang sudah ada.
   `truncate`): kontrak kapasitas dan destruksi elemen belum lengkap.
 - Elemen Vec owned/borrowed/generic menunggu element drop glue.
 - Pattern nested choice/tuple di payload tetap staged; atom
-  `G2-PRD-2-VEC` tetap `[diputuskan]` karena slice ini bukan penerimaan
+  `G2-PRD-2-VEC` tetap `[diputuskan]` karena irisan ini bukan penerimaan
   Vec secara luas.

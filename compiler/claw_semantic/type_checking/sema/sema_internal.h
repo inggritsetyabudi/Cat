@@ -116,7 +116,7 @@ bool isBuiltinContractName(const std::string& name);
 // can use.
 std::string builtinNoShowDefaultHint(const ResolvedType& type,
                                      const std::string& contract);
-// Tutor tail for a type with no `Hash`/`Equal` (Setya,
+// Tutor tail for a type with no `Hash`/`Equal` (ratified design decision,
 // 2026-12-24): Float is excluded by design, a choice derives
 // neither (manual `implements` only), a shape derives both
 // field by field, and every other builtin is wrapped in a

@@ -25,6 +25,7 @@
 // structured valid sources, so a gate failure reproduces from the
 // recorded seed plus the saved artifact.
 
+#include "claw_frontend/diagnostics/compiler_stack.h"
 #include "claw_frontend/diagnostics/diagnostics.h"
 #include "claw_frontend/lexer/lexer.h"
 #include "claw_frontend/parser/parser.h"
@@ -39,12 +40,13 @@
 #include <string_view>
 #include <vector>
 
-extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
-                                      std::size_t size) {
+namespace {
+
+int runOneInput(const std::uint8_t* data, std::size_t size) {
     // The gate driver caps -max_len well below this; the guard keeps
     // a hand-run campaign from spending its budget on inputs the
     // property gate's mutation sizes never produce (multi-megabyte
-    // sources are the robustness suite's lane, not this harness).
+    // sources are the robustness suite's slice, not this harness).
     if (size > 256 * 1024) {
         return 0;
     }
@@ -81,4 +83,16 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
         // here would drown the campaign output.
     }
     return 0;
+}
+
+} // namespace
+
+extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data,
+                                      std::size_t size) {
+    // Same provisioned stack as the driver: the parser depth
+    // guards bound recursion, and the harness must accept
+    // exactly what `claw check` accepts at that depth in an
+    // instrumented -O0 build, not segfault inside the guard.
+    return claw::frontend::runWithCompilerStack(
+        [data, size] { return runOneInput(data, size); });
 }

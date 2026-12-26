@@ -1,6 +1,6 @@
 // Guard: mutating the second candidate owner of a merged
 // carrier returned from a `share` fn conflicts exactly like
-// the local form (audit i26: only the first-branch source
+// the local form (adversarial audit (integration batch 26): only the first-branch source
 // was guarded cross-module; this passed check, build, run).
 import src.lib.{ either }
 

@@ -1,4 +1,4 @@
-// Dangerous pair (integrasi29): must stay rejected by name.
+// Dangerous pair (integration batch 29): must stay rejected by name.
 shape Holder { s: String, n: Int32 }
 fn main() -> Int32 {
     val hs: Vec[Holder] = vec[Holder { s: "old".to_string(), n: 1 }]

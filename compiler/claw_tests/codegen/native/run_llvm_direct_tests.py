@@ -38,7 +38,7 @@ ADMITTED = {
         "3\n4\n2\n2\n0\n2\n0\n72\n"),
     "pool-unit-payload": (
         FIXTURES / "revise_pool_unit_payload.cat", "1\n"),
-    # Zero-size stored types (Setya, 2026-12-25): Empty and
+    # Zero-size stored types (ratified design decision, 2026-12-25): Empty and
     # shapes of only zero-size fields in Vec/Array/Span/Set/
     # Map/Queue/Arena/Pool, generic fn/method/shape at
     # zero-size, derive Hash/Equal constant/true (Set at most
@@ -127,7 +127,7 @@ ADMITTED = {
     "anchor-choice": (FIXTURES / "revise_anchor_choice.cat", "choice\nnone\n"),
     "string-shape-drop": (FIXTURES / "revise_string_shape_drop.cat", "after\n"),
     "string-choice-drop": (FIXTURES / "revise_string_choice_drop.cat", "drop-ok\n"),
-    # Payload-less user choice variants (integrasi22): all-less
+    # Payload-less user choice variants (integration batch 22): all-less
     # and mixed choices, bare-case construction at every
     # expected-type position including a comparison operand,
     # pick/is/derive Show, owned-to-payload-less rebind drop.
@@ -137,7 +137,7 @@ ADMITTED = {
         "green\ntrue\nfalse\ntrue\ntrue\ntrue\ngreen\nblue\nred\n"
         "blue\n4\n1\n2\n3\n3\ntrue\nred\ngreen\ntrue\non\noff\n"
         "true\nSome(blue)\nNone\nOk(red)\n0\n41\n9\ntrue\n7\ntrue\n"),
-    # Bare-case sibling/generic inference (integrasi23): branch
+    # Bare-case sibling/generic inference (integration batch 23): branch
     # tails and generic arguments take the expected type the
     # sibling branch or generic binding determines, either
     # order, nested tails, payload case with branch local,
@@ -184,7 +184,7 @@ ADMITTED = {
         FIXTURES / "revise_string_owner.cat",
         "static literal\nstatic literal\nstatic literal\nstatic literal\n"
         "static literal\nowned return\nowned return\nowned return\n\u00e9\n"),
-    # Str/String conversion pair (Setya, 2026-12-23): Str.as_str
+    # Str/String conversion pair (ratified design decision, 2026-12-23): Str.as_str
     # is the identity borrow (no allocation, bound to the same
     # source), Str.to_string alloc+copies into an owned String
     # free of its source; literal/variable/ref/ref-mut/field/
@@ -358,7 +358,7 @@ ADMITTED = {
     "str-search-methods": (FRONTEND / "revise_str_search_methods.cat",
                            "str-search-ok\n"),
     # Replacement surface for byte-position questions on text
-    # (Setya, 2026-12-23): first/last via starts_with/ends_with,
+    # (ratified design decision, 2026-12-23): first/last via starts_with/ends_with,
     # scan and range views; find/count/contains via scan and
     # contains. Exact stdout pinned debug+release.
     "str-text-walk": (FIXTURES / "revise_str_text_walk.cat",
@@ -391,7 +391,7 @@ ADMITTED = {
     "foreign-c-scalar": (
         FIXTURES / "revise_foreign_c_scalar.cat",
         "42\n123456789\ntrue\nfalse\n65\n16777216\ntrue\n71876166\n1\n3\n4\n"),
-    # as_c_str (Setya, 2026-12-26): borrowed raw CStr into libc
+    # as_c_str (ratified design decision, 2026-12-26): borrowed raw CStr into libc
     # strlen/puts exact in both modes; interior NUL and
     # unterminated sub-views are named Result failures
     # (InteriorNul / NotTerminated), never truncation or a copy.
@@ -660,7 +660,7 @@ ADMITTED = {
     # generic signature types and user contract bounds execute
     # exact; closures mentioning a type parameter execute in
     # slice 3 below, including the carrier/owned-signature
-    # forms admitted natively since integrasi29.
+    # forms admitted natively since integration batch 29.
     "monomorph-method-owned": (
         FIXTURES / "revise_monomorph_method_owned.cat",
         "7\n7\ntrue\ncat\n7\n7\n!\n7\n7\n3\n7\n7\ntrue\n7\n"
@@ -764,7 +764,7 @@ ADMITTED = {
     "arena-pool-scalar-carrier": (
         FIXTURES / "revise_arena_pool_scalar_carrier.cat",
         "7\n7\n21\n21\n101\n101\n1021\n1021\n"),
-    # Carrier payloads (integrasi30): Pool/Arena payloads that
+    # Carrier payloads (integration batch 30): Pool/Arena payloads that
     # are Maybe[String], an owned-payload choice, or a Map
     # alloc in place, replace whole through a bound get_mut
     # carrier, mutate a Map through insert, and pick
@@ -896,7 +896,7 @@ ADMITTED = {
         "0\n0\n9\nfalse\ntrue\n2\n7\n11\n12\n13\n14\n"
         "wrap(Wrap { value: Wrap { value: 7 } })\n7\n11\n"
         "after-drop\n15\n1\n"),
-    # Static Pool + take (Setya decision, 2026-12-21): fixed
+    # Static Pool + take (ratified design decision, 2026-12-21): fixed
     # address inline storage, one atomic exclusive claim, then
     # ordinary pool use; second static independent.
     # Generic identity over borrowed carriers (`Str` binds
@@ -980,7 +980,7 @@ ADMITTED = {
         "2\n1\n99\n2\n20\n2\na\nnew\nb\nbee\n"
         "none\n2\na\nbb\n1\nnone\ndeep\n1\n1\n"
         "none\nin-pool\n1\ntrue\nfalse\n1\n1\n2\n1\n2\n"),
-    # Map.get_mut (Setya, 2026-12-26): Maybe[ref mut V] on a
+    # Map.get_mut (ratified design decision, 2026-12-26): Maybe[ref mut V] on a
     # ref mut receiver, key read-only, absent None, order and
     # stored keys untouched, owned/carrier/choice/Pool values
     # replaced in place, constant manual Hash with Equal
@@ -1030,7 +1030,7 @@ ADMITTED = {
         "true\n0\n3\n3\nnone\n4\n4\nnone\n3\n203\n203\n"
         "2\ntrue\nfalse\nsome\nnone\n3\n306\ntrue\n2\n"
         "true\nnone\n1\n2\ntrue\n1\n1\n1\n2\nnone\n1\n"),
-    # Unit Hash+Equal builtin (Setya, 2026-12-24): constant
+    # Unit Hash+Equal builtin (ratified design decision, 2026-12-24): constant
     # hash, equality always true. Set[Unit] holds at most one
     # element, Map[Unit, V] one key (insert replaces, old value
     # returned), derive shape with a Unit field, direct
@@ -1386,7 +1386,7 @@ ADMITTED = {
     "static-claim-legal": (
         FRONTEND / "revise_static_claim_legal.cat",
         "41\n1\n"),
-    # Integrasi32 lane P1: one claim through a nested
+    # Integration batch 32 slice P1: one claim through a nested
     # maker and the value-branch legal pairs, exact in
     # both modes.
     "static-claim-nested-legal": (
@@ -1398,7 +1398,7 @@ ADMITTED = {
     "static-claim-imported": (
         FRONTEND / "revise_static_claim_imported" / "main.cat",
         "0\n"),
-    # Integrasi32 lane claim-import: one claim through
+    # Integration batch 32 slice claim-import: one claim through
     # an imported maker, exact in both modes.
     "static-claim-imported-maker": (
         FRONTEND / "revise_static_claim_imported_maker_legal"
@@ -1418,7 +1418,7 @@ ADMITTED = {
     "borrow-carrier-stamp-provenance": (
         FRONTEND / "revise_borrow_carrier_stamp_provenance.cat",
         "3\n3\n12\n7\n7\n102\n6\n14\n4\n5\n6\n6\n11\n4\n2\n"),
-    # i26 adversarial audit legal pairs (25 Des 2026):
+    # adversarial audit (integration batch 26) legal pairs (25 Des 2026):
     # independent merges, copy/loop/scan rebind release, and
     # a generic carrier argument beside a shared alias,
     # exact in both modes.
@@ -1435,7 +1435,7 @@ ADMITTED = {
         "owned-env\nstatic\nstatic-text\n"
         "held-env\nm\nimmediate\nleft\ndone\nidentity\ndone\n"
         "42\n7\nlive\n"),
-    # Check/build parity (integrasi29): the closure signature
+    # Check/build parity (integration batch 29): the closure signature
     # matrix (owned/aggregate/borrowed/nested-fn/Unit/Span/
     # Str/ref-Array parameters and returns, generic owned
     # instantiations, borrowed-storage and zero-size
@@ -1479,7 +1479,7 @@ ADMITTED = {
     "monomorph-ref-carrier-native": (
         FIXTURES / "revise_monomorph_ref_carrier_native.cat",
         "2\n"),
-    # Integrasi29 closure/carrier/borrow: a borrow-capture
+    # Integration batch 29 closure/carrier/borrow: a borrow-capture
     # closure over a Span/Str/ref/Maybe[Span] carrier that
     # does not escape ends its guard at the call/last use
     # (immediate, argument, named, method-argument, mixed
@@ -1494,7 +1494,7 @@ ADMITTED = {
         "1\n3\n20\n3\n5\n11\n42\n10\n3\n3\n12\n2\n14\n42\n2\n"
         "11\n2\n42\n3\nalpha\n11\n"),
     # Owned closure signatures and borrowed-bits captures
-    # (integrasi29): fn(String)->String and Vec/shape/
+    # (integration batch 29): fn(String)->String and Vec/shape/
     # Maybe[String] signatures, generic maker[String], a
     # field signature, borrow captures of Str/ref/ref mut
     # (read-only)/Maybe[Span], exact in both modes.
@@ -1514,7 +1514,7 @@ ADMITTED = {
     "monomorph-closure-owned-signature-native": (
         FIXTURES / "revise_monomorph_closure_owned_signature_native.cat",
         "cat\n"),
-    # Implicit fn provenance (Setya, 2026-12-26): return,
+    # Implicit fn provenance (ratified design decision, 2026-12-26): return,
     # store through a parameter, multi-source union, holder
     # field, and read-only `ref mut` capture (P2-1) exact in
     # both modes; sources change after the last use. The
@@ -1527,6 +1527,24 @@ ADMITTED = {
         FIXTURES / "revise_closure_provenance_workspace"
         / "main.cat",
         "4\n4\n2\n"),
+    # Integrasi33 residual: closures stored into an existing
+    # container (push/field/index/nested/method-self/Arena/
+    # helper store-effect, stash twice, extract, branch and
+    # loop last call) release their source at the
+    # container's last use, exact in both modes; mutate
+    # then call again stays CAT0202 in the frontend suite.
+    "closure-container-last-use-native": (
+        FIXTURES / "revise_closure_container_last_use_native.cat",
+        "1\n4\n2\n5\n3\n6\n4\n7\n5\n8\n6\n9\n8\n4\n1\n"
+        "10\n3\n50\n50\n60\n"),
+    # Audit integrasi33 P3: Vec[fn() -> ref Pool] is a
+    # legal declaration and a fn() -> ref mut Pool grabber
+    # pushes/binds through the shared signature, exact in
+    # both modes; Vec[ref Pool] stays CAT0114 and the
+    # reverse upgrade stays CAT0101 in the frontend suite.
+    "fn-return-downgrade-native": (
+        FIXTURES / "revise_fn_return_downgrade_native.cat",
+        "0\n0\n0\n"),
     # Audit P2-1: writable Span[fn] from a ref mut Vec[fn]
     # (copy and ref mut Span[fn] parameter included),
     # element replacement exact in both modes.
@@ -1553,8 +1571,8 @@ ADMITTED = {
     "static-vec-fn-ref-pool-native": (
         FIXTURES / "revise_static_vec_fn_ref_pool_native.cat",
         "41\n1\n42\n0\n0\n"),
-    # Formerly staged in the closure lane, native through
-    # the parity admission/ABI (integrasi29 union): a move
+    # Formerly staged in the closure slice, native through
+    # the parity admission/ABI (integration batch 29 union): a move
     # capture of a Span whose owner outlives the closure's
     # last call, a borrowed Span signature, and a nested fn
     # signature, exact in both modes.
@@ -1710,7 +1728,7 @@ PANICS = {
 # diagnostic before admission ever sees them. Each rejection pins the
 # specific diagnostic: a fixture rejected for the wrong reason must fail.
 REJECTED = {
-    # Zero-size elements are legal in every container (Setya,
+    # Zero-size elements are legal in every container (ratified design decision,
     # 2026-12-25; see zero-size-containers above), but they do
     # not cross `foreign c`: the internal dummy slot is not a
     # C layout, so the signature is rejected by name at the
@@ -1765,7 +1783,7 @@ REJECTED = {
         FIXTURES / "revise_fstring_rejected.cat",
         "`Set[Int32]` does not implement `Show`"),
     # Derived choice Default is rejected by design in the
-    # frontend (Setya, 2026-12-23: no variant chosen, not even
+    # frontend (ratified design decision, 2026-12-23: no variant chosen, not even
     # the first, whether or not `default()` is called;
     # shape/container Default executes above); sentinel must
     # stay byte-identical.
@@ -1792,7 +1810,7 @@ REJECTED = {
     # CAT0114). Sentinels stay intact; borrow captures of
     # owned values that stay local, owned closure collection
     # storage, and owned/aggregate/borrowed signatures
-    # execute above (integrasi29).
+    # execute above (integration batch 29).
     "closure-borrow-escape-staged": (
         FIXTURES / "revise_closure_borrow_escape_rejected.cat",
         "error[CAT0202]: This closure escapes its owner: "
@@ -1877,7 +1895,7 @@ REJECTED_PARSE = {
         FIXTURES / "revise_span_construction_rejected.cat",
         "Call argument type mismatch: expected Span[Int32], got Array[Int32, 4]"),
     # Static Pool with a drop payload stays rejected: Pool's
-    # drop need follows T and a static is never dropped (Setya
+    # drop need follows T and a static is never dropped (the author
     # decision, 2026-12-21); a plain payload executes above.
     "pool-static-drop": (
         FIXTURES / "revise_pool_static_rejected.cat",

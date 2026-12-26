@@ -1,9 +1,9 @@
 # Penghapusan soft-delete legacy: gap-fill A6/A10/A1-dokumen (23 Des 2026)
 
-Aturan Setya 23 Des 2026: penolakan bernama atas nama legacy yang
+Aturan keputusan desain teratifikasi 23 Des 2026: penolakan bernama atas nama legacy yang
 bertentangan desain adalah soft delete dan dihapus total; pemakaian
 cukup error generik tidak dikenal bertutor cara sah. Audit
-klasifikasi membagi 10 grup A; lane lain sudah mencakup A2 (metode
+klasifikasi membagi 10 grup A; irisan lain sudah mencakup A2 (metode
 byte teks), A3 (`slice`), A4 (`Vec/Set/Map.new/from`), A5
 (`Arena.pool`), A7/A8 (token backend + alias CLI) dan entri lampiran
 A1. Irisan ini hanya mengisi sisa di atas main `d2004ef`:
@@ -29,12 +29,12 @@ A1. Irisan ini hanya mengisi sisa di atas main `d2004ef`:
   penolakan kontekstual generik. Guardrail internal `AGENTS.md`,
   scanner contoh, dan provenance PRD/ledger tidak disentuh.
 - **Lampiran**: entri R kelompok 7 kini hanya `Arena.pool(...)`
-  (penghapusan pool milik lane integrasi13); total tetap
+  (penghapusan pool milik slice integration batch 13); total tetap
   117/8/67/2 dari 194, dihitung ulang dari tree.
 
 Belum dihapus: **A9** signature legacy di `claw.toml` +
 `warning[CAT0303]` — masih berfungsi penuh (fixture native
 `revise_foreign_safe_contract` dipakai dua runner native, jalur
 `safe fn` menautkan libc tanpa `raw { }`), jadi penghapusannya
-breaking nyata yang butuh keputusan/pengumuman Setya plus fixture
+breaking nyata yang butuh keputusan/pengumuman desain plus fixture
 pengganti `foreign c`, bukan slice diam-diam.

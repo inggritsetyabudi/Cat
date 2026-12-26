@@ -1,6 +1,6 @@
-# Integrasi32 lane claim-import: ringkasan claim bersarang maker impor — 26 Des 2026
+# Batch integrasi 32 irisan claim-import: ringkasan claim bersarang maker impor — 26 Des 2026
 
-Menutup residual lane P1: maker antar-modul belum membawa
+Menutup residual irisan P1: maker antar-modul belum membawa
 ringkasan static-claim bersarang di signature ekspor, jadi
 `make_grabber` dari `src.lib` yang mengembalikan closure
 peng-claim static Pool lolos `check`/`validate`/`build`
@@ -62,7 +62,7 @@ bukan error compile.
 ## Gate
 
 Build produk 0 warning. Frontend 1480 counted cases
-lulus. CTest 16/16 lulus (property-fuzz di luar lane
+lulus. CTest 16/16 lulus (property-fuzz di luar slice
 ini), termasuk native direct/matrix/sanitizer dengan
 fixture exact legal dan panic after-last-use maker
 impor debug+release.
@@ -70,4 +70,4 @@ impor debug+release.
 Residual: bentuk payload `Vec`/`Maybe`/choice berisi
 `fn` pengembali view ditolak sema `CAT0114` di
 permukaan, jadi bukan jalur claim; keputusan tertunda
-lain tidak diputuskan di lane ini.
+lain tidak diputuskan di irisan ini.

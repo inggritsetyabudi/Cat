@@ -52,7 +52,7 @@ storage; nothing heap-allocates like `Arena[T]`.
 - Still rejected by name, honestly: `static` Pool (the current
   static-type rule admits only scalars/text; PRD section 22
   promises a fixed address through `static` — that conflict is
-  Setya's open decision, not resolved here) and `Pool[Unit, N]`
+  an open design decision, not resolved here) and `Pool[Unit, N]`
   payloads (same boundary as `Arena[Unit]`). Both are pinned
   rejection fixtures. `G2-PRD-22-POOL` stays `[diputuskan]` for
   the static-address part; the native slice is `G2-POOL-NATIVE`

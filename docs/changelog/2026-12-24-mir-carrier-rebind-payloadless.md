@@ -1,6 +1,6 @@
 # Presisi dataflow MIR: rebind carrier payload-less — 24 Des 2026
 
-Menutup residual integrasi20 di atas main `6faad5f` (PR #126):
+Menutup residual batch integrasi 20 di atas main `6faad5f` (PR #126):
 provenance gerbang MIR flow-insensitive per binding, jadi
 carrier yang di-rebind ke nilai payload-less (`c = None`,
 `r = Fail(...)`) tetap mengikat owner lamanya di titik
@@ -96,7 +96,7 @@ kontrak tak-terbukti, escape temporary lewat merge
 `ref mut` hidup tetap ditolak, move owner sesudah rebind
 `None` dan di cabang `None` sah exact, rebind carrier yang
 ditangkap closure tetap ditolak frontend (`CAT0201`,
-konservatif lama, di luar slice ini).
+konservatif lama, di luar irisan ini).
 
 ## Residual
 
@@ -108,4 +108,4 @@ Varian payload-less choice buatan user di luar
 `Maybe`/`Result` carrier juga tetap konservatif. Presisi
 lain di luar keluarga ini (mis. payload pick di loop yang
 scrutinee-nya berganti owner antar iterasi) tidak disentuh
-slice ini.
+irisan ini.

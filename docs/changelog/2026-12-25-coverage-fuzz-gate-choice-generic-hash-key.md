@@ -1,10 +1,10 @@
 # Fuzz coverage-guided deterministik (libFuzzer) + kunci choice/generik hash-konstan — 25 Des 2026
 
-Di atas `d291d89` (integrasi26). Lokal di branch
-`work/cat-i27-fuzz-20261225`, belum push/PR/merge (koordinator
-yang integrasi). Dua residual fuzz ditutup: gate belum
+Di atas `d291d89` (batch integrasi 26). Lokal di branch
+branch kerja; saat catatan ditulis belum di-push/PR/merge
+(integrasi oleh maintainer). Dua residual fuzz ditutup: gate belum
 coverage-guided, dan kunci choice/generik hash-konstan Set/Map
-belum jadi generator model (residual lane kunci shape
+belum jadi generator model (residual irisan kunci shape
 hash-konstan). Compiler tidak disentuh; yang berubah generator,
 harness fuzz baru, opsi CMake opt-in, dan dokumen. Satu temuan
 bahasa dicatat sebagai blocker di bawah, tidak diakali diam-diam
@@ -129,13 +129,13 @@ tanpa melihat binding pola), dan memperbaikinya bukan sekadar
 melonggarkan cek: lowering MIR mengikat wildcard flat ke slot
 switch dan menjadwalkan drop-nya di akhir cabang, jadi pick
 lewat view wajib tidak men-drop payload tak terikat/wildcard —
-slice frontend+MIR tersendiri, di luar lane fuzz ini. Generator
+slice frontend+MIR tersendiri, di luar irisan fuzz ini. Generator
 tidak menyederhanakan diam-diam: subkeluarga payload owned
 tetap ada dengan `Equal` varian-saja yang jujur bisa ditulis +
 scan `Show` memaku payload tersimpan, dan batasnya dicatat di
 sini, README gate, dan komentar generator. Perbaikan akar
 (binding-aware ownership + lowering pick-view tanpa drop
-wildcard) adalah pekerjaan lane frontend berikutnya; sesudahnya
+wildcard) adalah pekerjaan irisan frontend berikutnya; sesudahnya
 subkeluarga ini bisa naik ke `Equal` membedakan id dengan tag
 owned di luar `Equal` seperti bentuk copy-nya.
 
@@ -156,14 +156,14 @@ owned di luar `Equal` seperti bentuk copy-nya.
   selain blocker `CAT0201` di atas.
 - Coverage gate: ctest `coverage-fuzz-gate` di build-fuzz hijau
   60,3 dtk (6000 input, seeds 163, korpus tumbuh 719,
-  cov 20548, ft 66049, aslr=off, di bawah load lane paralel;
+  cov 20548, ft 66049, aslr=off, di bawah load parallel work;
   3000 input ~11 dtk tanpa load). Replay deterministik terukur:
   dua jalan driver 3000 input identik persis (cov 20285,
   ft 64652, korpus tumbuh 511, 11,1/11,2 dtk). Kampanye panjang
   berburu bug seed 777, 60000 input: tanpa temuan, cov 21839,
   ft 73974, 154,2 dtk; seed 20261226 60000 input: tanpa temuan,
-  cov 21784, ft 72991, 346,9 dtk di bawah load lane paralel.
-  Total kampanye coverage lane ini >140 ribu input, temuan
+  cov 21784, ft 72991, 346,9 dtk di bawah load parallel work.
+  Total kampanye coverage irisan ini >140 ribu input, temuan
   crash/sanitizer/hang: nol.
 - Build produk + build-fuzz (harness, claw, mir-tests) dari tree
   ini rc 0 dengan clang++ SDK LLVM 23.1.3 + ninja portabel
@@ -173,7 +173,7 @@ owned di luar `Equal` seperti bentuk copy-nya.
 ## Residual coverage
 
 - Job CI untuk `build-fuzz` belum ditambah (file workflow;
-  keputusan koordinator/Setya saat integrasi) — gate sudah
+  keputusan implementasi/desain teratifikasi saat integrasi) — gate sudah
   terdaftar ctest di build harness dan di `run_all_tests.sh`
   via `CLAW_FUZZ_EXE`, tapi belum jalan otomatis di CI.
 - Harness tidak mencakup codegen native, workspace multi-modul,

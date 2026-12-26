@@ -1,4 +1,4 @@
-// Definite assignment (Setya, 2026-12-22): an uninitialized
+// Definite assignment (ratified design decision, 2026-12-22): an uninitialized
 // `var` is legal, but every read needs the value assigned on
 // every path reaching it. The dataflow understands literal
 // branches, loops that must enter, exhaustive pick, and early

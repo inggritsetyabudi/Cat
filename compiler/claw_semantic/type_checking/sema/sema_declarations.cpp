@@ -130,7 +130,7 @@ void SemanticAnalyzer::analyze(ModuleDecl* module) {
 
     if (!hasCStrError) {
         // CStrError is the payload-less failure choice of
-        // `Str.as_c_str()` / `String.as_c_str()` (Setya,
+        // `Str.as_c_str()` / `String.as_c_str()` (ratified design decision,
         // 2026-12-26): `pick text.as_c_str() { Ok(c) { ... }
         // Fail(error) { ... } }` discriminates InteriorNul (a NUL
         // byte inside the text) from NotTerminated (a Str view
@@ -249,7 +249,7 @@ void SemanticAnalyzer::validateNameCasing(const ModuleDecl* module) {
         if (requireUppercase) {
             if (const auto builtin = canonicalBuiltinTypeName(name);
                 builtin && *builtin != name) {
-                // Builtin names are case-insensitive (Setya,
+                // Builtin names are case-insensitive (ratified design decision,
                 // 2026-12-23), so a user type spelled like one in
                 // any non-canonical casing (ID, STRING, SHOW) would be the same
                 // name as the builtin; reject the declaration by

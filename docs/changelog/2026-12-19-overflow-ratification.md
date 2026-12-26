@@ -4,8 +4,8 @@ Tanggal: 2026-12-19. Acuan: PRD §22 butir 13 dan implementasi
 [changelog overflow](2026-12-19-overflow-checked.md) (PR #54).
 
 Pilihan semantik yang tidak dienumerasi PRD §22 butir 13 diratifikasi
-Setya pada 19 Des 2026 23:54 WIB, sehingga statusnya keputusan
-Setya, bukan pilihan koordinator implementasi:
+keputusan desain teratifikasi pada 19 Des 2026 23:54 WIB, sehingga statusnya keputusan
+keputusan desain teratifikasi, bukan pilihan implementasi:
 
 - Enumerasi keluarga method eksplisit `checked_*`/`wrapping_*`/
   `saturating_*` adalah add/sub/mul/div/rem/neg untuk 11 tipe

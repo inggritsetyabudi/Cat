@@ -1,6 +1,6 @@
 # `foreign c` scalar native lowering (2026-12-21)
 
-PRD section 22 item 6 (Setya's final decision) plus the frontend slice
+PRD section 22 item 6 (the final ratified design decision) plus the frontend slice
 of 2026-12-19: foreign signatures live only in code, in
 `foreign c { ... }` blocks, calls stay legal only inside `raw { }`
 behind a safe wrapper, and `claw.toml` keeps linking options only.

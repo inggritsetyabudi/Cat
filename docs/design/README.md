@@ -1,6 +1,6 @@
 # Design — Acuan Utama Bahasa C@
 
-**Status:** sumber acuan desain yang disetujui Setya, 11 Oktober 2026.
+**Status:** sumber acuan desain yang disetujui penulis, 11 Oktober 2026.
 
 Folder ini adalah rumah dokumen utama pembuatan bahasa C@: `prd/` untuk PRD dan rencana perubahannya, `roadmap/` untuk arah pasca-v1, `archive/` untuk PRD lama, dan ledger G2 (`FEATURE-STATUS.md` beserta manifest JSON-nya) serta `GLOBAL-EXAMPLES.md` di root folder ini. Ketiga dokumen keputusan yang diberikan dipertahankan di sini; isi sumber disalin tanpa mengubah keputusan atau contoh di dalamnya.
 
@@ -8,9 +8,9 @@ Folder ini adalah rumah dokumen utama pembuatan bahasa C@: `prd/` untuk PRD dan 
 
 1. [`PRD.md`](./prd/PRD.md) — paket keputusan desain bahasa; acuan untuk sintaks, semantik, dan prinsip desain.
 2. [`PRD-CHANGES-v0.1-to-v1.0.md`](./prd/PRD-CHANGES-v0.1-to-v1.0.md) — daftar perubahan PRD, versi compiler, milestone v0.1–v1.0, dan bukti penerimaan.
-3. [`ROADMAP-v1-plus.md`](./roadmap/ROADMAP-v1-plus.md) — arah setelah v1, termasuk fitur yang sengaja ditunda dan gerbang sebelum dikerjakan; penempatan self-hosting di dalamnya (v1.1/v1.2) superseded keputusan Setya 23 Des 2026 — self-hosting mulai 0.5 dan self-hosted penuh menuju 1.0, acuan di [`PRD.md`](./prd/PRD.md#keputusan-self-hosting-23-des-2026-mulai-05-penuh-menuju-10).
+3. [`ROADMAP-v1-plus.md`](./roadmap/ROADMAP-v1-plus.md) — arah setelah v1, termasuk fitur yang sengaja ditunda dan gerbang sebelum dikerjakan; penempatan self-hosting di dalamnya (v1.1/v1.2) superseded keputusan desain teratifikasi 23 Des 2026 — self-hosting mulai 0.5 dan self-hosted penuh menuju 1.0, acuan di [`PRD.md`](./prd/PRD.md#keputusan-self-hosting-23-des-2026-mulai-05-penuh-menuju-10).
 
-**Ratifikasi:** pada 11 Oktober 2026, Setya secara eksplisit meratifikasi seluruh keputusan pada tabel PRD, termasuk entri yang semula bertanda 🟦. Tanda itu hanya jejak status saat dokumen disusun, bukan isu terbuka. Ratifikasi tidak mengubah batas versi dan staging pada roadmap.
+**Ratifikasi:** pada 11 Oktober 2026, penulis secara eksplisit meratifikasi seluruh keputusan pada tabel PRD, termasuk entri yang semula bertanda 🟦. Tanda itu hanya jejak status saat dokumen disusun, bukan isu terbuka. Ratifikasi tidak mengubah batas versi dan staging pada roadmap.
 
 Gunakan ketiganya bersama-sama: PRD menetapkan rancangan, rencana perubahan mengatur pekerjaan sampai v1, dan roadmap menetapkan batas serta urutan pasca-v1. Pertahankan penanda status dan batas versi sebagaimana tertulis; item yang ditempatkan setelah v1 bukan persyaratan implementasi v1.
 

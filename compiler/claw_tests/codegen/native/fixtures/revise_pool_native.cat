@@ -1,4 +1,4 @@
-// Pool[T, N] native lowering (Arena revision, Setya 19 Dec 2026):
+// Pool[T, N] native lowering (Arena revision, ratified design decision 19 Dec 2026):
 // inline fixed-capacity storage with the identical Arena[T] API.
 // alloc/get/get_mut/try_alloc/try_get/try_get_mut/reset/len over
 // plain and owned payloads, pool-full as OOM (try_alloc None with

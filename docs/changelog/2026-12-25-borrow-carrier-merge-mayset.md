@@ -25,7 +25,7 @@ multi-kandidat di-merge owner ketiga, carrier parameter
 di-merge owner lokal, dan `try` atas merge `Result`.
 
 Dua false-accept di `check` (dan build) ditemukan probe
-yang sama dan ditutup slice ini: mutasi kandidat kedua di
+yang sama dan ditutup irisan ini: mutasi kandidat kedua di
 dalam cabang `pick` atas scrutinee temporary call dua
 kandidat (`pick inner2(ref a, ref b, flag) { Some(s) {
 b.push(...); println(s[0]) } }`), dan mutasi kandidat
@@ -173,7 +173,7 @@ ctest produk penuh 15/15.
   diturunkan ke `ref`); baca sah. Carrier yang ditangkap
   closure tetap tidak melepas borrow-nya sesudah pemakaian
   terakhir closure (false-reject lama yang juga menimpa
-  carrier satu owner, di luar slice ini).
+  carrier satu owner, di luar irisan ini).
 - Varian payload-less choice buatan user di luar
   `Maybe`/`Result` carrier tetap konservatif seperti
   residual sebelumnya.

@@ -1,8 +1,8 @@
 # Property/fuzz gate: kunci shape hash-konstan (collision total) Set/Map — 25 Des 2026
 
-Di atas `6efc857` (integrasi25, fuzz 778). Lokal di branch
-`work/cat-i26-fuzzkey-20261225`, belum push/PR/merge
-(koordinator yang integrasi). Menutup residual yang dicatat
+Di atas `6efc857` (batch integrasi 25, fuzz 778). Lokal di branch
+branch kerja; saat catatan ditulis belum di-push/PR/merge
+(integrasi oleh maintainer). Menutup residual yang dicatat
 perluasan fuzz 25 Des 2026 sebelumnya: Set/Map kunci shape
 manual dengan hash konstan (collision total) hanya punya
 fixture native audit (`revise_smq_hash_slot_native`), belum
@@ -63,13 +63,13 @@ ini murni generator + dokumen.
 
 - Gate produk penuh binary sendiri (build dari tree ini,
   clang++ SDK LLVM 23.1.3): 850/850 lolos 131,0 dtk jobs=4
-  di bawah load VM lane paralel (budget gate 540 dtk, timeout
+  di bawah load VM parallel work (budget gate 540 dtk, timeout
   ctest 600 dtk tidak terancam); `--check-only` binary yang
   sama 850/850 27,8 dtk; ctest `property-fuzz-gate` di build
   yang sama hijau 150,4 dtk. Keluarga baru saja 72/72 pada
   jalan pertama sesudah template diperbaiki.
 - Berburu bug di luar seed gate (binary sibling
-  `cat-i25-integrasi-wt` yang sumber compilernya identik
+  worktree integrasi yang sumber compilernya identik
   dengan basis, selagi build sendiri antre di VM penuh):
   keluarga baru seed 777 dan 20261225, scale 2 (144 kasus
   per seed): 288/288 lolos; gate penuh 850/850 juga lolos

@@ -33,6 +33,32 @@ struct ClaimEnv {
 
 namespace {
 
+// True when merging a loop body changed an entry that
+// existed before the loop. Only those entries can make a
+// second iteration read a different summary than the
+// first: a body-local binding is redefined by its own
+// declaration every iteration, and reading it before that
+// declaration is not a legal program. The loop two-pass
+// below therefore re-runs only on a baseline change --
+// unconditional re-running made nested loops exponential
+// (2^depth; depth 24 hung `claw check`).
+bool claimEnvBaselineChanged(const ClaimEnv& before,
+                             const ClaimEnv& after) {
+    for (const auto& [name, value] : before.values) {
+        const auto found = after.values.find(name);
+        if (found == after.values.end() || found->second != value) {
+            return true;
+        }
+    }
+    for (const auto& [name, value] : before.views) {
+        const auto found = after.views.find(name);
+        if (found == after.views.end() || found->second != value) {
+            return true;
+        }
+    }
+    return false;
+}
+
 void mergeEnvInto(ClaimEnv& target,
                   const ClaimEnv& source) {
     for (const auto& [name, value] : source.values) {
@@ -1118,11 +1144,20 @@ void OwnershipChecker::claimEnvBlock(
                        dynamic_cast<const LoopStmt*>(stmt)) {
             // Two passes: a binding assigned in the body
             // and read on the next iteration unions both.
+            // The second pass runs only when the first
+            // changed a pre-loop entry (see
+            // claimEnvBaselineChanged); otherwise it would
+            // recompute the identical summaries, and nested
+            // loops multiply that work exponentially.
+            const ClaimEnv beforeLoop = env;
             for (int pass = 0; pass < 2; ++pass) {
                 ClaimEnv bodyEnv = env;
                 claimEnvBlock(loop->body.get(), bodyEnv, returns,
                               depth + 1, closureReturns);
                 mergeEnvInto(env, bodyEnv);
+                if (!claimEnvBaselineChanged(beforeLoop, env)) {
+                    break;
+                }
             }
         } else if (const auto* scan =
                        dynamic_cast<const ScanStmt*>(stmt)) {

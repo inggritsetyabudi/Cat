@@ -1,8 +1,8 @@
 # Annotation, payload choice posisional, bitwise, dan `is` — 19 Des 2026
 
-Irisan frontend keputusan final Setya 19 Des 2026 poin 7–9, di atas
+Irisan frontend keputusan desain final teratifikasi 19 Des 2026 poin 7–9, di atas
 `3832979` (merge PR #51). Label: **G2-PRD-6-KEPUTUSAN-FE1**
-[diterima compiler]. Lokal, belum push.
+[diterima compiler]. Dikerjakan lokal; saat catatan ditulis belum di-push.
 
 ## Yang berubah
 
@@ -66,7 +66,7 @@ Irisan frontend keputusan final Setya 19 Des 2026 poin 7–9, di atas
 - `@derive`/`@inline` tetap error sampai desainnya diratifikasi;
   dokumen keputusan poin 3 menyebut `@derive(Show, Default)` sebagai
   arah, PRD §15 menutup daftar untuk v1 — konflik ini menunggu
-  keputusan Setya, bukan diputuskan diam-diam di sini.
+  keputusan desain teratifikasi, bukan diputuskan diam-diam di sini.
 - `@constructor` belum untuk shape generik/view; `@deprecated` hanya
   fn/method; `@test` belum punya runner.
 - Admission direct kini menerima switch tanpa binding (uji tag saja),

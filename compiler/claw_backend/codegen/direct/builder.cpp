@@ -473,7 +473,7 @@ void FunctionBuilder::build_binary(const LirBinaryInst& binary) {
     }
 
     if (binary.op == "shift_left" || binary.op == "shift_right") {
-        // Overshift is a defect in every mode (Setya, 2026-12-19):
+        // Overshift is a defect in every mode (ratified design decision, 2026-12-19):
         // a negative count or a count at or beyond the type width
         // never reaches the LLVM shift, exactly like the div guard.
         llvm::Type* type = llvm_type(operand_type);
@@ -705,7 +705,7 @@ void FunctionBuilder::build() {
     }
 
     // Hidden drop flags for bindings that reach a conditional
-    // drop (definite assignment, Setya 2026-12-22). Every flag
+    // drop (definite assignment, ratified design decision 2026-12-22). Every flag
     // starts false; an owned parameter arrives with a value, so
     // its flag starts true. Binding/assignment/move flag stores
     // in the instruction stream maintain the rest.

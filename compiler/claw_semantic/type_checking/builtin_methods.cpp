@@ -118,7 +118,7 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
         // scalar or Id[T] element slice; Array.len/is_empty are
         // the compile-time N from Array[T, N] (never empty: N >= 1).
         // Set/Map/Queue len/is_empty are part of the minimal
-        // frontend surface (Setya, 2026-12-24); their storage
+        // frontend surface (ratified design decision, 2026-12-24); their storage
         // lowering is staged at backend admission, not in check.
         // The element-shaped methods (insert/contains/remove/
         // get/push/pop) live in lookupMethodSignature.
@@ -128,7 +128,7 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
         addSizedRefMethods("Set");
         addSizedRefMethods("Queue");
 
-        // `as_c_str` (Setya, 2026-12-26): a borrowed `raw CStr`
+        // `as_c_str` (ratified design decision, 2026-12-26): a borrowed `raw CStr`
         // for `foreign c` / `raw` use only. The result is
         // must-use `Result[raw CStr, CStrError]`: Ok borrows the
         // receiver bytes with no allocation and no copy (the
@@ -149,7 +149,7 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
         addCapacityRefMethod("String");
         entries.push_back(BuiltinMethodSpec{"String", "as_str", "ref", {}, makeStrViewType(), std::nullopt, true});
         entries.push_back(BuiltinMethodSpec{"String", "clone", "ref", {}, makeOwnedType("String")});
-        // Str/String conversion pair (Setya, 2026-12-23): as_str
+        // Str/String conversion pair (ratified design decision, 2026-12-23): as_str
         // borrows without allocating, to_string copies into an
         // owned String (allocates). On a Str receiver as_str is
         // the identity borrow: the result is bound to the same
@@ -367,7 +367,7 @@ std::string typoMethodSuggestion(
 std::string nearMissMethodHint(
     const std::string& receiverName,
     const std::string& methodName) {
-    // `Set` has no `get_mut` by design (Setya, 2026-12-26):
+    // `Set` has no `get_mut` by design (ratified design decision, 2026-12-26):
     // the element is the key, so a mutable borrow of it could
     // change the value its stored hash was computed from and
     // the element would never be found again. Name that reason
@@ -394,7 +394,7 @@ std::string nearMissMethodHint(
     // `String` has no starts_with/ends_with/contains/get of its
     // own, the `Str` from as_str() does.
     // to_string copies a borrowed Str into an owned String
-    // (Setya, 2026-12-23); a String is already owned, so its
+    // (ratified design decision, 2026-12-23); a String is already owned, so its
     // copy is clone() -- one way per job, no second spelling.
     if (receiverName == "String" && methodName == "to_string") {
         return " Hint: `to_string` copies a borrowed `Str` into an "
@@ -412,7 +412,7 @@ std::string nearMissMethodHint(
     }
     // A typo of a real method is tutored as a typo before any
     // generic surface lecture: `text.lenght()` means `len()`,
-    // not a byte-position method (integrasi28).
+    // not a byte-position method (integration batch 28).
     if (const std::string typo =
             typoMethodSuggestion(receiverName, methodName);
         !typo.empty()) {
@@ -448,7 +448,7 @@ std::string nearMissMethodHint(
                "directly.";
     }
     // Any other unknown method on text gets the same generic
-    // tutor: Cat has no byte-position methods on text (Setya,
+    // tutor: Cat has no byte-position methods on text (ratified design decision,
     // 2026-12-20, names removed from the active surface
     // 2026-12-23), so the ways that exist are whole-text search,
     // an explicit byte walk, and byte-range views. The hint

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Execute the stack-overflow guard contract end to end.
 
-Decision (Setya, 2026-12-24): a SIGSEGV handler on an alternate
+Decision (ratified design decision, 2026-12-24): a SIGSEGV handler on an alternate
 signal stack, installed by the native entry wrapper before user
 code runs, turns main-thread stack exhaustion into the named fatal
 below plus exit code 101, with zero per-call overhead. Only faults

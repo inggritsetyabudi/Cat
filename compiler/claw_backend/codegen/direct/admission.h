@@ -210,7 +210,7 @@ frontend::AbiPassKind direct_type_pass_kind(
 bool direct_ref_inline_is_address(
     const DirectProgram& program, std::string_view type_text);
 
-// Zero-size stored types (Setya, 2026-12-25): Unit, an empty
+// Zero-size stored types (ratified design decision, 2026-12-25): Unit, an empty
 // shape, a shape whose fields are all zero-size, and a generic
 // instantiation of those have size 0 and alignment 1 and are
 // legal elements/payloads of every container (Vec, Array, Span,

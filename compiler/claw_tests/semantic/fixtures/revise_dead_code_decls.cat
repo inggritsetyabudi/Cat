@@ -3,7 +3,7 @@
 // choice, contract, or static can only be referenced here, so
 // zero reachable references is proof. `Point`, `Route`, the
 // constructed variant `left`, and the pick-handled variants
-// `right`/`up` must NOT be reported (integrasi28: handling a
+// `right`/`up` must NOT be reported (integration batch 28: handling a
 // variant is a use); `extra`, mentioned nowhere, must be.
 shape UnusedShape {
     x: Int32

@@ -1,6 +1,6 @@
 # compiler/claw_backend/optimization
 
-Inventaris dan roadmap optimasi LLVM Claw (25 Des 2026, arahan Setya:
+Inventaris dan roadmap optimasi LLVM Claw (25 Des 2026, arahan desain teratifikasi:
 pakai fitur canggih LLVM seperti LTO, JIT, Polly, dan dead-code
 elimination, tidak terbatas itu saja, tetapi tetap menyesuaikan
 kebutuhan). Prinsipnya: fitur hanya diklaim aktif bila terbukti jalan
@@ -97,7 +97,7 @@ A/B lokal 25 Des 2026, basis `d291d89` (gc-sections) lawan
 whole-program, program yang sama, output exact identik
 debug+release di semua program (termasuk panic overflow
 `fatal: integer overflow` exit 134 dan stack guard exit 101).
-VM sedang berbagi beban dengan lane lain (load ~3–8), jadi angka
+VM sedang berbagi beban dengan irisan lain (load ~3–8), jadi angka
 waktu absolut kasar; ukuran deterministik, compile median 7 build
 interleaved, run minimum 15 run interleaved.
 
@@ -117,7 +117,7 @@ program; run loop/Vec membaik, Show/foreign setara dalam noise.
 Karena benchmark menang dan exactness terbukti, whole-program aktif
 sebagai jalur release; tidak ada flag permukaan baru.
 
-Catatan sanitizer (diperbarui 25 Des 2026, integrasi28): relink
+Catatan sanitizer (diperbarui 25 Des 2026, batch integrasi 28): relink
 lama ternyata lebih lemah dari yang tertulis sebelumnya. Relink
 `clang -fsanitize=address,undefined,leak` atas IR program + IR
 runtime terpisah **tidak menginstrumentasi akses memori apa pun**:
@@ -180,7 +180,7 @@ mode, shift berlebih panic, bagi nol panic, bounds panic, dan
 tidak ada deref null di permukaan aman; yang tersisa untuk ASan
 adalah bug backend/runtime sendiri, dan itu yang kini benar-benar
 terinstrumentasi. Residual suite relink terpisah itu ditutup
-26 Des 2026 (integrasi29): native shell, composition, float,
+26 Des 2026 (batch integrasi 29): native shell, composition, float,
 fixed-alloca, dan owned-shape kini memakai helper whole-program
 gabungan yang sama di `-O0` (set flag per situs dipertahankan),
 dan division memakai bentuk library helper
@@ -197,7 +197,7 @@ Vec 1 jt × 200 pass, Vec push/index 200 rb × 200 ronde,
 string/Show f-string 2 jt, saxpy Float64 Vec 100 rb × 2000 pass,
 rantai inline f1–f5 20 jt). Waktu yang dibandingkan adalah CPU-time
 proses anak (rusage user+sys), bukan wall, karena VM berbagi dengan
-lane paralel; urutan varian di-interleave, median 7× compile dan
+pekerjaan paralel; urutan varian di-interleave, median 7× compile dan
 9× run. Mesin Intel Xeon Platinum 8321HC (`cooperlake`). Output
 semua varian exact sama; program panic bounds-check memberi pesan
 dan exit 134 yang sama di semua varian.
@@ -250,11 +250,11 @@ yang sama harus menang >10% geomean loop tanpa regresi seperti
 IR eksternal yang sama, pipeline `opt` tetap generic): geomean
 rasio run CPU 0,999 (6 program) / 0,998 (loop), per program campur
 0,89–1,12. Tidak ada bukti menang di mesin ini; bentuk permukaan
-config tetap keputusan Setya, `generic` tetap default. JIT dan
+config tetap keputusan desain teratifikasi, `generic` tetap default. JIT dan
 PGO tidak dieksperimenkan: keduanya keputusan permukaan, bukan
 pilihan pipeline internal.
 
-## Terukur 25 Des 2026 (integrasi28): MergeFunctions + full RELRO aktif, sisanya tidak
+## Terukur 25 Des 2026 (batch integrasi 28): MergeFunctions + full RELRO aktif, sisanya tidak
 
 Metode: switch eksperimen sementara di `native_object.cpp`/
 `elf_linker.cpp` (env, tidak di-commit) di atas basis `01a75566`,
@@ -262,7 +262,7 @@ enam program (hello, loop numerik 20 jt, Vec push/index
 200 rb × 200 ronde, string/Show f-string 2 jt, 24 closure thunk
 identik, rekursi ekor), CPU-time proses anak ter-interleave,
 median 3× compile dan 5× run (minimum run dilaporkan; VM berbagi
-lane paralel jadi waktu absolut kasar, ukuran deterministik).
+parallel work jadi waktu absolut kasar, ukuran deterministik).
 Output semua varian exact sama (stdout/stderr/exit) di semua
 program. Hanya dua kandidat yang diaktifkan; sisanya dicatat
 dengan angkanya supaya tidak diukur ulang tanpa hipotesis baru.
@@ -335,7 +335,7 @@ libc yang ter-link sebelum program jalan.
   sama dalam noise, `__stack_chk_fail` jadi undefined baru.
   Ini hardening dengan biaya ukuran nyata dan mode gagal baru
   (abort canary), bukan kemenangan performa; keputusannya
-  permukaan keamanan Setya, belum diaktifkan.
+  keputusan permukaan keamanan yang masih terbuka, belum diaktifkan.
 - **Function/data sections di debug**: executable ukuran sama
   persis, objek hello +264 B, 91 simbol `claw.runtime.*` tetap.
   Sections + `--gc-sections` di debug memang mengecilkan hello
@@ -352,7 +352,7 @@ libc yang ter-link sebelum program jalan.
   di-cache. Tidak relevan pada arsitektur satu modul ini;
   ukur ulang hanya bila modul/compile-time tumbuh material.
 - **JIT/PGO/target CPU**: tidak dieksperimenkan ulang; permukaan
-  keputusan Setya, data target-native sebelumnya geomean 0,999.
+  keputusan desain teratifikasi, data target-native sebelumnya geomean 0,999.
 
 ## Roadmap bersyarat (belum aktif, jangan diklaim)
 
@@ -366,14 +366,14 @@ libc yang ter-link sebelum program jalan.
   jalur produksi dan bukan fallback diam-diam. Biaya: komponen ORC
   baru, resolusi simbol foreign/libc, stack guard/signal, argv/env/
   exit-code, dan permukaan CLI/config kapan JIT vs AOT. Itu
-  keputusan permukaan material Setya; belum diimplementasikan.
+  keputusan permukaan material yang masih terbuka; belum diimplementasikan.
 - **PGO**: butuh permukaan profile generate/use dan reproduksibilitas;
-  keputusan permukaan Setya. **BOLT**: tool pasca-link eksternal,
+  keputusan permukaan yang masih terbuka. **BOLT**: tool pasca-link eksternal,
   bertabrakan dengan tanpa-tool-eksternal diam-diam. Keduanya ditunda.
 - **Target CPU `native`/fitur**: data lokal 25 Des 2026 tidak
   menunjukkan menang (geomean 0,999, di atas), dan `native`
   mengorbankan portabilitas/reproduksibilitas binary release.
-  Bentuk config `claw.toml` adalah keputusan Setya; `generic`
+  Bentuk config `claw.toml` adalah keputusan desain teratifikasi; `generic`
   tetap default.
 - **O3 vs O2**: sudah diukur 25 Des 2026 (di atas): executable
   byte-identik 6/6, compile CPU geomean +1,0%; release tetap O2
@@ -388,4 +388,4 @@ libc yang ter-link sebelum program jalan.
   clang SDK; lihat catatan sanitizer di atas, termasuk segel UBSan
   level-IR; seluruh suite relink sanitizer sudah modul gabungan
   sejak 26 Des 2026). Menjadikannya flag
-  CLI/config adalah keputusan permukaan Setya.
+  CLI/config adalah keputusan permukaan yang masih terbuka.

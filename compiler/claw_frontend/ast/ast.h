@@ -78,7 +78,7 @@ struct ArrayExpr : public Expr {
     // `vec[...]` (PRD section 2) shares the element list with the
     // fixed Array literal; sema gives it the owned Vec[T] type.
     bool isVec = false;
-    // `set(...)` / `map{...}` (Setya, 2026-12-24) share the same
+    // `set(...)` / `map{...}` (ratified design decision, 2026-12-24) share the same
     // element list so every walker visits the stored values: a
     // set literal stores its elements in order, a map literal
     // stores flattened key, value, key, value pairs. Sema gives

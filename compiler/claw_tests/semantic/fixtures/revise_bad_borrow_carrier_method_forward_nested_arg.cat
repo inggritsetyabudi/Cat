@@ -1,7 +1,7 @@
 // Guard: the method form of carrier forwarding keeps the
 // whole candidate may-set of its carrier argument, so the
 // nested-argument alias of the second candidate conflicts
-// exactly like the free-function form (audit i26).
+// exactly like the free-function form (adversarial audit (integration batch 26)).
 shape Holder { value: Int32 }
 
 implements Holder {

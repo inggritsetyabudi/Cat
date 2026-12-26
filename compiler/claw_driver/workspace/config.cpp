@@ -20,7 +20,7 @@ enum class ConfigSection {
     None,
     Project,
     Dependencies,
-    // `[link]` (Setya, 2026-12-26): the one pinned linking
+    // `[link]` (ratified design decision, 2026-12-26): the one pinned linking
     // section, holding exactly `libraries = [...]`.
     Link,
     // A guessed linking section (`[linking]` and friends):
@@ -32,7 +32,7 @@ enum class ConfigSection {
 // `claw.toml` keeps linking options only (PRD section 22.6):
 // foreign signatures live in code, and the one pinned linking
 // form is `[link] libraries = [...]` with bare library names
-// (Setya, 2026-12-26). Guessed spellings and the still-undecided
+// (ratified design decision, 2026-12-26). Guessed spellings and the still-undecided
 // search-path keys are rejected by name with that boundary
 // instead of a generic unknown-key error.
 bool isLinkingKey(std::string_view key) {

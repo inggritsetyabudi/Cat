@@ -1,6 +1,6 @@
 # Span(a, b)/try_span + elemen koleksi bebas — frontend, 19 Des 2026
 
-Keputusan final Setya (19 Des 2026, PRD §22 butir 4–5): `Span[T]`
+Keputusan desain final teratifikasi (19 Des 2026, PRD §22 butir 4–5): `Span[T]`
 dibuat dengan `x.span(a, b)` (panic di luar rentang) atau
 `x.try_span(a, b)` (`Maybe[Span[T]]`); `Array[T, N]` dan elemen
 `Vec`/`Set`/`Map`/`Arena` tidak dibatasi termasuk tipe drop, drop
@@ -42,7 +42,7 @@ pemeriksa leksikal hanya perancah yang menolak lebih banyak.
 - Konflik dicatat jujur: `span()` tanpa argumen adalah permukaan
   lama yang dipertahankan di samping `span(a, b)`; §22 menyebut
   `span(a, b)`/`try_span(a, b)` sebagai satu cara menggantikan
-  indexing range. Penghapusan `span()` belum diputuskan Setya.
+  indexing range. Penghapusan `span()` belum diputuskan.
   `ref values[i]` langsung atas `Vec` tetap ditolak (pinjam elemen
   Vec lewat `Span`, karena pertumbuhan bisa realokasi); atas
   `Array`/`Span` boleh.

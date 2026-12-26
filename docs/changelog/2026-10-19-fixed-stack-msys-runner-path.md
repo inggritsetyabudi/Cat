@@ -6,4 +6,4 @@ The complete Windows suites then stopped at the newly added Python regression ru
 
 Separate executable-path conversion from native file-argument conversion. MSYS/Cygwin Python receives POSIX executable paths (`cygpath -u`), native Windows Python receives native executable paths, and native tool file arguments keep `cygpath -w`. Apply this only to compiler/native program launches in the new regression runner. Do not change fixture programs, exact stdout/exit/alloca assertions, stack settings, repetition, optimizer flags, compiler/backend, runtime, or existing tests.
 
-Full exact-head validation and review are repeated after this harness-only correction. No tests are skipped or weakened and the PR remains draft pending coordinator review.
+Full exact-head validation and review are repeated after this harness-only correction. No tests are skipped or weakened and the PR remains draft pending maintainer review.

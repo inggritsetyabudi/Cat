@@ -102,7 +102,7 @@ tetapi ringkasannya sendiri belum membuktikan apa-apa.
   rekursif tanpa basis menyimpan tidak pernah terbukti
   escape.
 
-Sesudah slice ini probe sumber di atas tidak berubah satu
+Sesudah irisan ini probe sumber di atas tidak berubah satu
 pun (yang sah tetap jalan exact, yang menyimpan tetap
 `CAT0202`, yang ditolak sema tetap kode sema-nya) — yang
 berubah adalah bukti di ringkasannya: bentuk MIR

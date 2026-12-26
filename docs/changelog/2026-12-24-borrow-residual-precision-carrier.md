@@ -20,7 +20,7 @@ Forwarding sumber tak-terbukti menulari tanda proven fungsi
 penerusnya, jadi `grab` lewat generic bound kontrak tetap
 mengikat receiver dan argumennya.
 
-Validasi adversarial independen atas slice ini menemukan
+Validasi adversarial independen atas irisan ini menemukan
 enam kelas lubang lagi, semuanya ditutup di slice yang sama:
 
 1. Walk provenance hanya mengenal nama metode: metode

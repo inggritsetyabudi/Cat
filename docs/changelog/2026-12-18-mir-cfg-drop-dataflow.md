@@ -1,6 +1,6 @@
 # MIR CFG + validation + drop dataflow slice (2026-12-18)
 
-First real MIR analysis slice under Setya's ownership-check contract
+First real MIR analysis slice under the ratified ownership-check contract
 (simple/early diagnostics in semantic+HIR; main CFG/dataflow/variable
 -use checks in MIR; user errors never discuss lifetimes).
 

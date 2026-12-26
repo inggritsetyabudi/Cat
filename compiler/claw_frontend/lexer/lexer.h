@@ -80,7 +80,7 @@ private:
     // First invalid UTF-8 byte found inside a comment (line,
     // block, or doc). Cat source is UTF-8 including comments;
     // tokenize() surfaces this as one Error token instead of
-    // silently skipping the bytes (integrasi31).
+    // silently skipping the bytes (integration batch 31).
     bool invalidUtf8InComment = false;
     size_t invalidUtf8Line = 1;
     size_t invalidUtf8Column = 1;

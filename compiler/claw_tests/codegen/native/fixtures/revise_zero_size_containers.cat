@@ -1,4 +1,4 @@
-// Zero-size stored types (Setya, 2026-12-25): an empty shape and
+// Zero-size stored types (ratified design decision, 2026-12-25): an empty shape and
 // a shape whose fields are all zero-size have size 0 and
 // alignment 1 and are legal elements/payloads of Vec, Array,
 // Span, Set, Map, Queue, Arena and Pool, and in generic

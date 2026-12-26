@@ -322,7 +322,7 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
     // the bytes. This is the one Str-to-owned copy path
     // (Str.to_string; String.from is staged for a future
     // non-Str source and never reaches the backend). String
-    // invariant (as_c_str, Setya 2026-12-26): the allocation
+    // invariant (as_c_str, ratified design decision 2026-12-26): the allocation
     // is capacity + 1 bytes and ptr[len] == 0, so the buffer
     // is always a valid C string body; capacity() still
     // reports the text capacity, unchanged.
@@ -728,7 +728,7 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
     }
 
     if (tag == "Pool.take") {
-        // Static take (Setya decision): one atomic flag per
+        // Static take (ratified design decision): one atomic flag per
         // static. The winner initializes the zeroed inline
         // storage (unique tag, generation 1, len 0) and receives
         // the exclusive ref mut handle -- the global's address,
@@ -1396,7 +1396,7 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         if (!call.result.has_value()) {
             return;
         }
-        // Identity borrow (Setya, 2026-12-23): the receiver is
+        // Identity borrow (ratified design decision, 2026-12-23): the receiver is
         // already a {ptr, len} view, so the result is the same
         // slice value -- no allocation, no copy; provenance
         // keeps it bound to the receiver's source owner.
@@ -1408,7 +1408,7 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         if (!call.result.has_value()) {
             return;
         }
-        // Owned copy (Setya, 2026-12-23): allocate and copy the
+        // Owned copy (ratified design decision, 2026-12-23): allocate and copy the
         // viewed bytes; the result is free of the source and
         // drops exactly once.
         values_by_identity[*call.result] =
@@ -1420,7 +1420,7 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         if (!call.result.has_value()) {
             return;
         }
-        // Borrowed C string (Setya, 2026-12-26): no allocation,
+        // Borrowed C string (ratified design decision, 2026-12-26): no allocation,
         // no copy -- the Ok payload is the receiver's own data
         // pointer. Representation proof: a Str literal global
         // is len + 1 bytes with a NUL terminator

@@ -1,7 +1,7 @@
 # Deprecation backend legacy `CAT0302` — 19 Desember 2026
 
 Fase 2 rencana pensiun runtime C + jalur legacy clang, atas otorisasi
-Setya. Backend legacy `--native-backend=clang` (emitter teks + runtime
+the author. Backend legacy `--native-backend=clang` (emitter teks + runtime
 C `compiler/claw_runtime/legacy/native_runtime.c` + clang eksternal) kini
 deprecated; belum dihapus.
 

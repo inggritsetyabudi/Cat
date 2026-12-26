@@ -1,5 +1,5 @@
 // A borrowed Str view is also not a String.from source; the
-// one spelling is view.to_string() (Setya, 2026-12-23).
+// one spelling is view.to_string() (ratified design decision, 2026-12-23).
 fn copy(view: Str) -> String {
     return String.from(view)
 }

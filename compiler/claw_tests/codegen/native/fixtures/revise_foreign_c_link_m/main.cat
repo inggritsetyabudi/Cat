@@ -1,4 +1,4 @@
-// [link] libraries = ["m"] (Setya, 2026-12-26): libm fabs and
+// [link] libraries = ["m"] (ratified design decision, 2026-12-26): libm fabs and
 // fabsf exact in debug and release; the duplicate "m" entry is
 // removed deterministically, keeping the first occurrence.
 foreign c {

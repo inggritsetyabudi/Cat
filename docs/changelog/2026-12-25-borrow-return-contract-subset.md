@@ -1,7 +1,7 @@
 # Subset sumber carrier dispatch kontrak bound per instansiasi — 25 Des 2026
 
 Menutup residual `2026-12-25-borrow-return-merge-mayset.md`
-di atas basis `d291d89` (integrasi26, PR #132): return
+di atas basis `d291d89` (batch integrasi 26, PR #132): return
 carrier (`Maybe[Span]`/`Str`/sejenisnya) dari dispatch
 kontrak bound tidak lagi mengikat semua input bertipe
 borrow di call site konkret. Ringkasan definisi generik
@@ -27,7 +27,7 @@ per instansiasi/impl.
 ## Probe di basis `d291d89`
 
 Binary basis dibangun Debug dari worktree `d291d89` dan
-dijalankan atas fixture slice ini persis (file yang sama,
+dijalankan atas fixture irisan ini persis (file yang sama,
 sebelum/sesudah):
 
 - Fixture sah `revise_borrow_return_contract_subset.cat`
@@ -156,7 +156,7 @@ pernah dari tebakan signature:
   di definisi generik: persamaan dispatch di definisi
   konservatif memilih input owned itu dan poison —
   bentuk itu memang tidak sah untuk semua impl dan tidak
-  dibuka slice ini.
+  dibuka irisan ini.
 
 ## Fixture dan gate
 
@@ -166,7 +166,7 @@ pernah dari tebakan signature:
   12 fixture berbahaya + 1 workspace berbahaya terdaftar
   di `run_frontend_tests.sh` berkode persis.
 - Frontend gate: 1252 counted cases lolos (1237 basis
-  integrasi26 + 15 kasus slice ini), binary Debug
+  batch integrasi 26 + 15 kasus irisan ini), binary Debug
   `build-fast/claw` (clang sistem, LLVM SDK 23.1.3).
 - ctest relevan: `mir-analysis`, `syntax-form-inventory`,
   `frontend-inventory-audit`, `diagnostic-quality` 4/4.
@@ -176,7 +176,7 @@ pernah dari tebakan signature:
   yang **juga segfault rc=139 di binary basis Debug**
   yang sama (rekursi parser/analisis melebihi stack
   8 MiB build Debug; lolos dengan stack lebih besar).
-  Bukan regresi slice ini dan bukan di jalur
+  Bukan regresi irisan ini dan bukan di jalur
   carrier/borrow — dicatat sebagai residual compiler
   terpisah, tidak diklaim hijau penuh.
 - Lampiran sintaks: tidak ada entri/status baru (tetap
@@ -194,10 +194,10 @@ pernah dari tebakan signature:
 - Static contract method `T.make(...)` bukan permukaan
   bahasa (hanya `T.default()`); carrier dari associated
   function kontrak generik menunggu keputusan permukaan
-  Setya bila diinginkan. Associated konkret
+  penulis bila diinginkan. Associated konkret
   (`Holder.make_view(...)`) sudah eksak.
 - Scoped-view source validation masih konservatif
-  (kelas presisi terpisah, tidak disentuh slice ini).
+  (kelas presisi terpisah, tidak disentuh irisan ini).
 - Mutasi field disjoint dari sumber receiver generik
   (`Pair[Selfish]` carrier dari `pair.inner`, mutasi
   `pair.values`) masih ditolak token root: subset sumber

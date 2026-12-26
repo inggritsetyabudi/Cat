@@ -1,0 +1,15 @@
+// Stored through a helper's ref mut target, source
+// mutated, stored closure called again.
+fn stash(text: ref String, box: ref mut Vec[fn() -> USize]) {
+    box.push(move || text.len())
+}
+
+fn main() -> Int32 {
+    var text = "abcd".to_string()
+    var box: Vec[fn() -> USize] = vec[]
+    stash(ref text, ref mut box)
+    println(box[0]())
+    text = "z".to_string()
+    println(box[0]())
+    return 0
+}

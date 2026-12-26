@@ -1,4 +1,4 @@
-// Bare-case sibling/generic inference (integrasi23): branch
+// Bare-case sibling/generic inference (integration batch 23): branch
 // tails and generic arguments take the expected type the
 // sibling branch or the generic binding already determines,
 // in either order; nested tails and payload cases included.

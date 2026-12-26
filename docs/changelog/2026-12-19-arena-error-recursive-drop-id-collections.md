@@ -85,12 +85,12 @@ Gate (Linux, LLVM SDK 23.1.3, `clang++-23`, Make):
 - Native legacy suite (`run_native_tests.sh`): rc 0, termasuk tiga
   fixture baru exact-output dan relink ASan/UBSan/LSan ketiganya.
 - Validator ledger `validate_feature_status.py`: PASS.
-- Belum jalan: CI remote (lane lokal, tanpa push), Windows/macOS
+- Belum jalan: CI remote (irisan lokal, belum di-push saat catatan ditulis), Windows/macOS
   (ditunda fokus Linux).
 
 ## Residual
 
 Pool/bump tetap dicadangkan v1.x dan ditolak bernama. Growth `Vec`
 (`push`/`pop`) tetap menunggu ratifikasi kontrak kapasitas/destruksi
-Setya; irisan ini tidak mengarangnya. Elemen koleksi selain
+penulis; irisan ini tidak mengarangnya. Elemen koleksi selain
 `Int32`/`UInt8`/`Id[T]` tetap staged.

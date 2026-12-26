@@ -1,4 +1,4 @@
-// Dangerous pair (integrasi29): must stay rejected by name.
+// Dangerous pair (integration batch 29): must stay rejected by name.
 shape Holder { f: fn() -> Int32 }
 fn stash(holder: ref mut Holder, f: fn() -> Int32) { holder.f = f }
 fn main() -> Int32 {

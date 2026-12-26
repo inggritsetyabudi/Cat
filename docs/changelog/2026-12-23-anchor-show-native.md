@@ -1,6 +1,6 @@
 # Anchor `Show` native; Id/Arena/Pool Show stays rejected by name (23 Dec 2026)
 
-PRD section 22 point 3, construction form decided by Setya on
+PRD section 22 point 3, construction form decided by ratified design decision on
 2026-12-23. Of the four builtin types whose `Show` was still
 rejected (`Id`/`Arena`/`Pool`/`Anchor`), exactly one has a
 construction expression that already names its whole contents:
@@ -24,7 +24,7 @@ their text form is a semantic decision, not a pattern extension:
   (`Arena { [..] }`, `Arena[..]`) and any inclusion of
   len/generation/capacity is an invented format.
 
-Decision (Setya, 2026-12-23, final -- not a residual awaiting
+Decision (ratified design decision, 2026-12-23, final -- not a residual awaiting
 a decision): `Id`, `Arena`, and `Pool` cannot be shown at
 all. They are rejected by name in every `Show` position
 (`.show()`, f-string interpolation, `@derive(Show)` field,
@@ -52,7 +52,7 @@ SPEC, and the syntax appendix.
   diagnostics for `Id`/`Arena`/`Pool` no longer suggest
   `@derive`/`implements` blocks the orphan rule rejects (type
   and contract are both builtin; probed: `implements Id[Int32]
-  with Show` is itself an orphan error). Per Setya's decision
+  with Show` is itself an orphan error). Per the ratified design decision
   above they tutor taking the element through `get(id)` (or
   `try_get(id)`) and showing that element, not the handle or
   container itself; pinned by `bad_id_arena_pool_show.cat`
@@ -76,7 +76,7 @@ SPEC, and the syntax appendix.
   `error[CAT0006]` with the `get(id)` element tutor, and
   `Anchor.new(42).show()` / f-string run exact as
   `Anchor.new(42)`. New G2 row `G2-ANCHOR-SHOW-NATIVE`
-  `[diterima compiler]`; integrated on the integrasi12 main
+  `[diterima compiler]`; integrated on the integration batch 12 main
   (PR #95, on the builtin-case PR #94) the ledger is 510 ID,
   97 accepted / 289 decided / 124 proposed, and the syntax
   appendix totals 194 entries (117 N / 8 C / 67 R / 2 ?),

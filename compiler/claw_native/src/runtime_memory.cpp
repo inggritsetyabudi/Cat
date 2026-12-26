@@ -599,7 +599,7 @@ void addMemoryDefinitions(RuntimeIr& rt) {
         "(issued before the last `reset()`), belongs to a "
         "different pool, or is out of bounds; use `try_get` or "
         "`try_get_mut` to handle an invalid id\n");
-    // Static take (Setya decision): exclusive access is claimed
+    // Static take (ratified design decision): exclusive access is claimed
     // exactly once per program; a second take() panics in every
     // mode, like a stale id in debug.
     definePoolFatal(

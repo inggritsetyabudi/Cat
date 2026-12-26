@@ -24,6 +24,9 @@ struct Stmt;
 struct Expr;
 struct CallExpr;
 struct BinaryExpr;
+struct IfExpr;
+struct PickExpr;
+struct ClosureExpr;
 struct BlockStmt;
 struct PickPattern;
 struct PickBranch;
@@ -99,7 +102,7 @@ struct BorrowToken {
     }
 };
 
-// Definite-assignment lattice (Setya, 2026-12-22): an uninitialized
+// Definite-assignment lattice (ratified design decision, 2026-12-22): an uninitialized
 // `var` may be declared, but every read needs the value assigned on
 // every path reaching it. Branch/loop joins keep *why* a value may
 // be unavailable distinct, so the diagnostic can tutor the actual
@@ -123,7 +126,7 @@ struct DropAction {
     std::string bindingKey;
     // The binding may or may not hold a value here (assigned on
     // some paths, moved on others): the drop runs only when the
-    // hidden drop flag says a value is present (Setya,
+    // hidden drop flag says a value is present (ratified design decision,
     // 2026-12-22). Definite drops stay unconditional and pay
     // nothing.
     bool conditional = false;
@@ -168,7 +171,7 @@ struct TrackedVar {
     // Declared without an initializer (`val x: T` / `var x: T`).
     // For an immutable binding this is the deferred `val`: one
     // assignment on every path initializes it, any other
-    // assignment is an error (Setya, 2026-12-22).
+    // assignment is an error (ratified design decision, 2026-12-22).
     bool declaredUninitialized = false;
     // Loop/scan nesting depth where this binding was defined.
     // A carrier defined outside a repeating body only releases
@@ -622,7 +625,7 @@ private:
     // before the kill keeps `f = stash(f)` guarded.
     // True when a capture token's root is a parameter or a
     // static claim: implicit fn provenance from that source
-    // may cross the frame (Setya, 2026-12-26), and the
+    // may cross the frame (ratified design decision, 2026-12-26), and the
     // caller guards the owner while the closure lives.
     bool tokenRootIsParameterOrStatic(
         const BorrowToken& token) const;
@@ -734,6 +737,14 @@ private:
     void checkRepeatedBody(const std::function<void()>& runIteration,
                            LoopEntry entry = LoopEntry::MaySkipBody);
     void checkExpr(Expr* expr, bool isConsume);
+    // Per-node-kind helpers split out of checkExpr (frame
+    // size on deep chains; see ownership_expressions.cpp).
+    void checkIfExpr(IfExpr* ifExpr, Expr* expr, bool isConsume);
+    void checkPickExpr(PickExpr* pickExpr, Expr* expr, bool isConsume);
+    void checkClosureExpr(ClosureExpr* closure, Expr* expr,
+                          bool isConsume);
+    void checkBinaryExpr(BinaryExpr* binary, Expr* expr,
+                         bool isConsume);
     void checkCallExpr(CallExpr* call);
     void consumePatternSource(const Expr* expr);
     // True when this pick branch actually moves/drops an
@@ -747,8 +758,8 @@ private:
     // scrutinee value in place, so that branch starts from
     // the pre-pick state and a write-back in every
     // consuming branch makes the holder readable again
-    // after the pick (integrasi30 pick reinitialization,
-    // wildcard form integrasi32).
+    // after the pick (integration batch 30 pick reinitialization,
+    // wildcard form integration batch 32).
     bool pickBranchConsumesScrutinee(
         const std::vector<PickBranch>& branches, size_t branchIndex,
         const ResolvedType& pickedType);

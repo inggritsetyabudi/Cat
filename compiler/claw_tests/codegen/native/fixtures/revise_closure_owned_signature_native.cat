@@ -1,5 +1,5 @@
 // Owned closure signatures and borrowed-bits captures
-// (integrasi29), exact debug and release: fn(String)->String,
+// (integration batch 29), exact debug and release: fn(String)->String,
 // owned parameter/return, Vec/shape/Maybe[String] signatures,
 // generic maker[String], a field signature, and borrow
 // captures of Str/ref/ref mut (read-only)/Maybe[Span]. The

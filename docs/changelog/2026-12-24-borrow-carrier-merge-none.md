@@ -58,7 +58,7 @@ Frontend 1110 counted cases, suite native dan mir-check
 lolos, ctest produk 15/15, build produk 0 warning
 (clang SDK LLVM 23.1.3).
 
-## Residual yang tidak disentuh slice ini
+## Residual yang tidak disentuh irisan ini
 
 Provenance MIR masih flow-insensitive per binding:
 rebind carrier ke `None` di semua jalur lalu mutasi owner

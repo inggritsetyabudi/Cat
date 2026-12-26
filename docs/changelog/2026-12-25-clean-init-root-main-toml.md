@@ -42,7 +42,7 @@
   dan berlaku sama di `check`, `validate`, dan `build`.
 - Lisensi template: `claw init` tidak lagi menulis field
   `license` (sebelumnya `license = "MIT"`, sedangkan repo
-  C@/Claw berlisensi Apache-2.0). Keputusan Setya 25 Des 2026:
+  C@/Claw berlisensi Apache-2.0). Keputusan desain teratifikasi 25 Des 2026:
   compiler tidak memilihkan lisensi project pemakai; field
   `license` yang ditulis pemakai sendiri di `claw.toml` tetap
   diterima parser.

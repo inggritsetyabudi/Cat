@@ -13,7 +13,7 @@ menutup gap paritas check itu.
 
 Semua keluarga berikut `check=0 build=1` `error[CAT0202]` di
 basis, dan `check=1 build=1` `CAT0202` dengan span kreasi yang
-sama sesudah slice ini: simpan lewat parameter bebas, binding
+sama sesudah irisan ini: simpan lewat parameter bebas, binding
 closure diteruskan ke parameter penyimpan, rantai forwarding
 ke parameter penyimpan, capture oleh closure lain lewat
 parameter, fungsi mati (tak dipanggil) berisi escape,
@@ -138,7 +138,7 @@ ke `move` lalu disimpan tetap tertolak di kedua sisi
   monomorphization menolaknya `CAT0202` ber-span; keamanan
   tidak hilang, paritas check untuk bentuk ini yang belum.
   Menutupnya perlu ringkasan sensitif-instansiasi, bukan
-  ditebak di slice ini.
+  ditebak di irisan ini.
 - Bukti tidak-dipanggil-sesudah-owner-drop tetap di
   admission; bentuk yang dikenal sudah ditolak ownership/
   gerbang borrow MIR di check, dan ringkasan ini tidak

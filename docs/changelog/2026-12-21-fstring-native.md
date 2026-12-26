@@ -1,6 +1,6 @@
 # F-string native lowering, builtin Show subset (2026-12-21)
 
-PRD section 22 point 11 (Setya's final decision): `f"titik = {pt}"`,
+PRD section 22 point 11 (the final ratified design decision): `f"titik = {pt}"`,
 `{{`/`}}` literal braces, interpolated expressions must implement
 `Show` checked at compile time, no format mini-language. The
 frontend slice (mode-lexed nested f-strings, `Show` required,
@@ -92,5 +92,5 @@ backend; user/derived/container Show stays rejected by name.
   12/22.11); repeated concatenation is still explicit.
 - `print(Char)` rendering the codepoint while Show renders the
   character is a pre-existing divergence, now documented in code;
-  aligning print with Show is a separate decision for Setya.
+  aligning print with Show is a separate open design decision.
 - Multiline strings remain unimplemented.

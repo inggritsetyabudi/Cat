@@ -39,7 +39,7 @@ ResolvedType SemanticAnalyzer::resolveTypeNode(
         // `CStr` is not a storable Cat type: the only spelling is
         // `raw CStr` as a `foreign c` parameter, and the only way
         // to produce a value is the borrowed Ok payload of
-        // `text.as_c_str()` (Setya, 2026-12-26), which sema
+        // `text.as_c_str()` (ratified design decision, 2026-12-26), which sema
         // confines to foreign call arguments. `OwnedCStr` stays
         // unratified. Reject by name instead of letting either
         // resolve as an ordinary Cat type.
@@ -255,7 +255,7 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
             return signature;
         }
         if (receiverType.name == "Pool" && methodName == "take") {
-            // Static take (Setya decision, 2026-12-21): the
+            // Static take (ratified design decision, 2026-12-21): the
             // general rule for a static whose type has mutating
             // methods. A static is shared by default, so nobody
             // could call alloc; take() claims the one exclusive
@@ -283,7 +283,7 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
         return signature;
     }
 
-    // Set/Map/Queue minimal surface (Setya, 2026-12-24).
+    // Set/Map/Queue minimal surface (ratified design decision, 2026-12-24).
     // Insertion order is the iteration order; the hash only
     // decides lookup. Mutating methods take `ref mut`, reading
     // methods `ref`, so a live scan item or `Map.get` borrow
@@ -359,7 +359,7 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
             // A borrow of the stored value, bound to the map:
             // while it is live the map cannot be mutated, moved
             // or dropped (ordinary borrow rules). `get_mut`
-            // (Setya, 2026-12-26) is the exact mirror with a
+            // (ratified design decision, 2026-12-26) is the exact mirror with a
             // `ref mut` receiver and a `ref mut V` payload: the
             // key argument stays a read-only `ref K` (the stored
             // key and its hash are never reachable through the
@@ -403,7 +403,7 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
         // through to the builtin method table below.
     }
 
-    // Span[T] construction (Setya, 2026-12-19, PRD section 22
+    // Span[T] construction (ratified design decision, 2026-12-19, PRD section 22
     // point 4): span() is the whole owner, x.span(a, b) borrows
     // elements [a, b) and traps out of range in every mode, and
     // x.try_span(a, b) returns Maybe[Span[T]] and never traps.
@@ -466,7 +466,7 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
         return signature;
     }
 
-    // Vec growth (ratified by Setya 2026-12-19, PRD section 2):
+    // Vec growth (ratified 2026-12-19, PRD section 2):
     // push/try_push/pop on a ref mut receiver over the plain scalar
     // or Id[T] element slice. push aborts on allocation failure like
     // Arena.alloc; try_push returns Maybe[T] (None stored, Some(value)

@@ -17,7 +17,7 @@ mengizinkannya). Berjalan sebagai gate pipeline di batas MIR -> LIR
 dan mode internal `claw mir-check`. Error ke pemakai tanpa istilah
 lifetime, tutor cara benar.
 
-Batas jujur slice ini: checker AST di `compiler/claw_ownership`
+Batas jujur irisan ini: checker AST di `compiler/claw_ownership`
 melepas borrow lexical pada pemakaian terakhir carrier-nya
 (last-use release, 22 Des 2026, `ownership_liveness.cpp`) dan
 pada rebind carrier dalam konteks yang sama (`view =
@@ -37,7 +37,7 @@ pick/try, capture closure, merge cabang, borrow turunan
 parameter/static, view-shape literal, root parameter
 scan/reborrow (`$place.<name>`), dan borrow hasil method pengguna
 dari receiver/argumen eksplisit dilacak sejak 23 Des 2026 (sweep
-korpus tree gabungan integrasi10 + provenance:
+korpus tree gabungan integration batch 10 + provenance:
 `untracked-borrow-bindings` 0, borrow terlacak 837 atas 468 file
 mencapai MIR dari 1.224 file korpus, definite 1 = true positive
 escape closure yang diketahui); borrow hasil call closure

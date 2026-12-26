@@ -110,7 +110,7 @@ previous extension and had no generator coverage:
   sources above, same check property, accepted mutants built
   only, never executed.
 
-A second 2026-12-25 lane appends 72 more cases from its own
+A second 2026-12-25 slice appends 72 more cases from its own
 seeded streams (850 total at scale 1; the first 778 stay
 byte-identical), closing the residual the extension above
 recorded — Set/Map shape keys with a constant hash had only
@@ -139,10 +139,10 @@ fixture coverage, no model generator:
   constant-hash valid sources, same check property, accepted
   mutants built only, never executed.
 
-A third 2026-12-25 lane appends 72 more cases from its own
+A third 2026-12-25 slice appends 72 more cases from its own
 seeded streams (922 total at scale 1; the first 850 stay
 byte-identical), closing the choice/generic residual the
-constant-hash lane recorded:
+constant-hash slice recorded:
 
 - `choice-hash-key-valid` (12) plus an exact-stdout `--release`
   twin of every case (12): Set/Map over choice keys
@@ -157,7 +157,7 @@ constant-hash lane recorded:
   alpha removal/reinsertion. The fourth subfamily is the
   owned-payload form `alpha(String)` / `beta(Int32)` / `gamma`:
   pick over a borrowed scrutinee now binds an owned-containing
-  payload as a read-only `ref payload` (pick-ref, integrasi28
+  payload as a read-only `ref payload` (pick-ref, integration batch 28
   25 Dec 2026), so a discriminating `Equal` over the owned
   payload is writable; this subfamily keeps the variant-only
   `Equal` (via `is`) as a generator-coverage choice, and the
@@ -217,7 +217,7 @@ python3 compiler/claw_tests/fuzz/run_coverage_fuzz_gate.py \
 gate: fixed campaign seed (default 20261225, recorded in the
 summary), fixed run count (default 6000 inputs, ~11 s per 3000
 inputs unloaded and inside the 300 s budget even under
-parallel-lane load — raise `--runs` for a longer campaign),
+parallel-work load — raise `--runs` for a longer campaign),
 per-input timeout and RSS cap, and a seed corpus generated
 deterministically from the property gate's single-file valid
 sources at its fixed seed (deduplicated, size-capped, passed as
@@ -242,7 +242,7 @@ The harness build is not part of the product/no-LLVM ctest (it
 needs its own instrumented build); `run_all_tests.sh` runs this
 gate when `CLAW_FUZZ_EXE` points at a built harness and prints a
 loud skip otherwise. Adding a CI job for `build-fuzz` is the
-remaining wiring, recorded in the lane changelog.
+remaining wiring, recorded in the slice changelog.
 
 When a run (here or in an audit) finds a failing input: minimize it,
 add it to `corpus/` with its expectation and origin in

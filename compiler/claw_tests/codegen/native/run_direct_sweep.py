@@ -52,7 +52,7 @@ EXPECTED_BUILD_FAIL = {
     # instantiation-sensitive closure-escape summary.
     "revise_closure_bound_escape_rejected.cat",
     "revise_closure_return_binding_rejected.cat",
-    # Integrasi29: capturing a `ref T` carrier and an owned
+    # Integration batch 29: capturing a `ref T` carrier and an owned
     # closure signature at an owned type argument build and
     # run (revise_monomorph_ref_carrier_native.cat and
     # revise_monomorph_closure_owned_signature_native.cat),
@@ -63,7 +63,7 @@ EXPECTED_BUILD_FAIL = {
     # Zero-size types stay out of `foreign c` signatures
     # (CAT0115 at the declaration) and mutating a container
     # under a live scan borrow over zero-size elements stays
-    # CAT0202 (Setya, 2026-12-25: zero-size elements are legal
+    # CAT0202 (ratified design decision, 2026-12-25: zero-size elements are legal
     # in every container, with no borrow or FFI exception).
     "revise_foreign_zero_size_rejected.cat",
     "revise_zero_size_borrow_mutate_rejected.cat",

@@ -1,9 +1,11 @@
 # Lampiran kanonik sintaks Cat (26 Des 2026)
 
-Basis: commit `c32a3010` (integrasi32 sebelum union
-claim-import; residual + TOCTOU + P1 RHS/claim lokal +
-provenance + foreign di dalamnya, claim-import masuk di
-union sesudahnya: provenance `fn` implisit
+Basis: commit `adc2d45` (batch integrasi 32 union; residual
+integration batch 33 di atasnya memperluas entri carrier closure
+tanpa entri/status baru: last-use kontainer closure
+tersimpan dan koreksi audit P3 `Vec[fn() -> ref Pool]`
+sah dengan downgrade return `fn` `ref mut` → `ref`;
+provenance `fn` implisit
 dari parameter sumber tanpa sintaks baru — closure `move`
 tangkapan carrier parameter sah return/store lintas frame,
 pemanggil tidak boleh mutasi/move/drop/reassign sumber
@@ -11,7 +13,7 @@ selagi closure hidup, union may-set, provenance tersembunyi
 kontainer/field/generik, store static/global ditolak,
 `share` lintas modul deterministik, rekursi/ambigu tak
 terbukti `CAT0202` bertutor owning capture; keputusan
-Setya 26 Des 2026 "as_c_str pinjaman raw/foreign saja,
+Keputusan desain teratifikasi 26 Des 2026: "as_c_str pinjaman raw/foreign saja,
 interior NUL Result, return CStr ditolak, link libraries
 di claw.toml" — `Result[raw CStr, CStrError]` terkurung,
 `[link] libraries` tervalidasi; return/callback/variadic/
@@ -75,7 +77,7 @@ menyeberang modul, diimpor per nama (tanpa qualified type).
 | `import super.{ sibling }` | impor satu level ke atas, wajib kurung grup | N | SFI; FFI F-DECL-17 |
 | literal shape/view lintas modul | konstruksi hanya modul pendefinisi; luar lewat `share fn` factory/`Type.new` | R | CL22 share-contract-view-literal; FFI F-DECL-06, F-EXPR-07 |
 | field non-`share` diakses lintas modul (baca/tulis/borrow) | field privat modul pendefinisi | R | STATUS Modules; FFI F-DECL-05 |
-| field `view shape` non-`share` dibaca lintas modul | pengecualian visibilitas view: hari ini baca field non-`share` view hasil factory lintas modul lolos `claw check` (probe workspace 24 Des, diulang 25 Des 2026; kontrasnya field non-`share` shape biasa lintas modul ditolak `CAT0110`), tetapi ratifikasinya belum diputuskan Setya — status tetap `?`, perilaku aktual dicatat apa adanya | ? | STATUS Modules; CL22 share-contract residual |
+| field `view shape` non-`share` dibaca lintas modul | pengecualian visibilitas view: hari ini baca field non-`share` view hasil factory lintas modul lolos `claw check` (probe workspace 24 Des, diulang 25 Des 2026; kontrasnya field non-`share` shape biasa lintas modul ditolak `CAT0110`), tetapi ratifikasinya belum diputuskan dalam keputusan desain teratifikasi — status tetap `?`, perilaku aktual dicatat apa adanya | ? | STATUS Modules; CL22 share-contract residual |
 | `implements` inherent pada tipe impor (orphan) | blok inherent hanya di modul pendefinisi tipe | R | STATUS Modules; FFI F-DECL-11 |
 | qualified type `module.Name` (tipe/bound/literal/`api.Point.new()`) | bukan sintaks Cat; impor per nama/alias lalu nama polos | R | CL22 tutor-share-import; SFI Types |
 | import item privat/tidak ada/beda kapital/`static`/re-export | tiap sebab ditolak dengan tutor perbaikannya sendiri | R | CL22 tutor-share-import |
@@ -111,7 +113,7 @@ Konsep kelompok: deklarasi eksplisit bertipe; `val` tak berubah,
 | `implements Name { fn ... }` (`self`/`self: ref`/`ref mut`) | metode inherent/contract, dispatch statis | N | SFI; FFI F-DECL-09 |
 | `implements Name with Contract { ... }` konkret | implementasi kontrak untuk tipe konkret | N | SFI; STATUS Modules (lintas modul native) |
 | `static name: Type = literal` scalar whitelist | konstanta program Bool/Char/Str/Unit/integer/USize/Float | N | SFI; FFI F-DECL-13 |
-| `static` `Pool[T, N]` payload tanpa drop + `take()` (termasuk di badan closure) | akses eksklusif sekali seumur program, flag atomik, kedua panic; static tidak ditangkap closure, badan outlined menyebut static modul langsung seperti `fn` bernama, binding lokal se-nama tetap tangkapan normal | N | STATUS Arena final; BM Pool; `revise_static_closure_take_native.cat` exact integrasi29 |
+| `static` `Pool[T, N]` payload tanpa drop + `take()` (termasuk di badan closure) | akses eksklusif sekali seumur program, flag atomik, kedua panic; static tidak ditangkap closure, badan outlined menyebut static modul langsung seperti `fn` bernama, binding lokal se-nama tetap tangkapan normal | N | STATUS Arena final; BM Pool; `revise_static_closure_take_native.cat` exact batch integrasi 29 |
 | `static` tipe lain / inisialisasi non-literal / Pool payload drop | static tak pernah di-drop, jadi payload drop tak sah | R | SFI; STATUS Arena final |
 | `fn`/metode implements tanpa body di top-level | body-less sah hanya metode contract + `foreign c` | R | FFI F-DECL-02 |
 | argumen bernama pada call | call posisional saja, hint bungkus shape | R | SFI; FFI F-DECL-01 |
@@ -130,7 +132,7 @@ diinstansiasi per argumen tipe konkret (kelompok 8).
 | Bentuk | Konsep | Status | Sumber |
 |---|---|---|---|
 | `Bool`, `Char`, integer Int8..Int128/UInt8..UInt128, `USize`, `Float32`, `Float64` | scalar daftar tertutup, varian kapital ASCII + alias `Int`/`UInt`/`Float` | N | SFI Types; FFI F-TYPE-01, F-LEX-04 |
-| nama builtin bebas kapital: `int32`, `string`, `vec[int32]`, `result[int32, string]`, `arena[int32].new()`, `with T: show`, `@derive(show)` | semua tipe/kontrak builtin daftar tertutup sama segala kapitalisasi, satu identitas; `claw fmt` menulis bentuk kecil; tipe buatan tetap PascalCase, import kapital tidak berubah (Setya 23 Des 2026) | N | CL23 builtin-type-case (`revise_builtin_type_case_all.cat`, `revise_builtin_case_native.cat` exact) |
+| nama builtin bebas kapital: `int32`, `string`, `vec[int32]`, `result[int32, string]`, `arena[int32].new()`, `with T: show`, `@derive(show)` | semua tipe/kontrak builtin daftar tertutup sama segala kapitalisasi, satu identitas; `claw fmt` menulis bentuk kecil; tipe buatan tetap PascalCase, import kapital tidak berubah (ratified design decision, 23 Des 2026) | N | CL23 builtin-type-case (`revise_builtin_type_case_all.cat`, `revise_builtin_case_native.cat` exact) |
 | `Float128` | nama dikenal, lowering staged v0.4 | R | SFI; FFI F-TYPE-03 (ditolak bernama di admission) |
 | `Unit` return + `()` nilai tersimpan (binding/field/elemen koleksi) | Unit nilai satu cara, slot dummy 1 byte di koleksi | N | FFI F-TYPE-02 (native exact 21 Des); STATUS Annotations |
 | `Str` borrowed vs `String` owned | literal borrowed statis vs owned move-only, tanpa konversi implisit | N | SFI; FFI F-TYPE-04 |
@@ -142,7 +144,7 @@ diinstansiasi per argumen tipe konkret (kelompok 8).
 | `Range[T]` integer/`Char` | rentang endpoint sejenis; float/campuran ditolak | N | SFI; FFI F-TYPE-11 |
 | `Anchor[T]` | sel heap owned stabil, payload terbatas | N | SFI; FFI F-TYPE-15 |
 | `shape Name[T]`, `choice Name[T]`, `Name[T]` pengguna | instansiasi generik konkret; literal bersarang butuh expected type | N | SFI; FFI F-TYPE-09 (batas expected type) |
-| `fn name[T](...) with T: Contract` | bound dicek di definisi; dipanggil pada argumen tipe konkret skalar/owned/agregat/teks + bound builtin maupun kontrak pengguna dimonomorfisasi native, closure yang menyebut parameter tipe diinstansiasi per argumen konkret; return carrier dari dispatch bound: ringkasan definisi generik konservatif semua input bertipe borrow, subset sumber eksak dibuktikan per instansiasi dari persamaan badan implementasi tunggal (mutasi non-sumber sah, mutasi/move sumber `CAT0202`/`CAT0201`, termasuk impl generik/rekursi/operator bound/share lintas modul, dan path field implementasi: carrier yang terbukti meminjam `self.values` meninggalkan field disjoint dan argumen non-sumber bebas dimutasi, alias field yang dipinjam tetap `CAT0202`; integrasi30 `revise_borrow_field_disjoint_native.cat` exact debug+release); return yang hanya mungkin membawa borrow (`T`, `Maybe[T]`) membuktikan sumber persis dari persamaan badan — `first[T](left, _) -> T` mutasi non-sumber sah exact langsung/terbungkus/forward, mutasi sumber `CAT0201`, instansiasi owned tak terjaga ringkasan konservatif (integrasi31, `revise_borrow_generic_return_exact_native.cat` exact debug+release) | N | CL22 monomorph-scalar-native, monomorph-method-owned-native; CL23 monomorph-closure-native; CL25 borrow-return-contract-subset; FFI F-DECL-03 |
+| `fn name[T](...) with T: Contract` | bound dicek di definisi; dipanggil pada argumen tipe konkret skalar/owned/agregat/teks + bound builtin maupun kontrak pengguna dimonomorfisasi native, closure yang menyebut parameter tipe diinstansiasi per argumen konkret; return carrier dari dispatch bound: ringkasan definisi generik konservatif semua input bertipe borrow, subset sumber eksak dibuktikan per instansiasi dari persamaan badan implementasi tunggal (mutasi non-sumber sah, mutasi/move sumber `CAT0202`/`CAT0201`, termasuk impl generik/rekursi/operator bound/share lintas modul, dan path field implementasi: carrier yang terbukti meminjam `self.values` meninggalkan field disjoint dan argumen non-sumber bebas dimutasi, alias field yang dipinjam tetap `CAT0202`; batch integrasi 30 `revise_borrow_field_disjoint_native.cat` exact debug+release); return yang hanya mungkin membawa borrow (`T`, `Maybe[T]`) membuktikan sumber persis dari persamaan badan — `first[T](left, _) -> T` mutasi non-sumber sah exact langsung/terbungkus/forward, mutasi sumber `CAT0201`, instansiasi owned tak terjaga ringkasan konservatif (batch integrasi 31, `revise_borrow_generic_return_exact_native.cat` exact debug+release) | N | CL22 monomorph-scalar-native, monomorph-method-owned-native; CL23 monomorph-closure-native; CL25 borrow-return-contract-subset; FFI F-DECL-03 |
 | `implements Box[T] with Contract with T: Bound` | orphan rule + overlap ditolak, tanpa specialization; metode dipanggil pada penerima konkret dimonomorfisasi native (termasuk argumen impl tetap `Pair[T, Int32]`) | N | CL22 monomorph-method-owned-native; SFI; FFI F-DECL-10 |
 | `T.default()` pada parameter generik | di dalam fn/metode generik yang dimonomorfisasi jadi builtin Default konkret (termasuk `String`/`Vec[T]` hasil substitusi) | N | CL22 monomorph-scalar-native, monomorph-method-owned-native |
 | literal shape generik di konteks generik (`Box { value: value }` dengan expected `Box[T]`) | expected type menyebut argumen tipe (return `fn`/`implements` generik, field bersarang, target assignment, argumen panggilan generik eksplisit); dicek terhadap bound di definisi, dimonomorfisasi native per instansiasi konkret termasuk field `T` owned, `Pair[T, U]`, koleksi `T`, share lintas modul; tanpa expected type atau argumen tipe dieja di literal tetap ditolak bernama | N | CL23 generic-shape-literal-native |
@@ -167,7 +169,7 @@ akses lewat `ref` tanpa operator `*`.
 | `*value` deref eksplisit | tidak ada operator deref, tutor auto-deref | R | SPEC Bindings; CL22 auto-deref |
 | copy-out agregat owned lewat borrow (`return h.name` via `ref Holder`) | menyalin = move keluar storage pinjaman | R | CL22 auto-deref |
 | `+ - * / %` numerik; overflow/`MIN / -1`/bagi nol defect semua mode | `%` integer saja; `MIN % -1` = 0 | N | SFI; FFI F-EXPR-10; STATUS Integer overflow |
-| `a + b` teks (`Str`/`String` dua sisi) | `+` tidak menggabung teks: hasil gabungan storage baru tidak bisa jadi view `Str` dari satu dari dua sumber; satu diagnostik akar `CAT0101` menutor f-string `f"{first}{second}"` yang mengalokasi `String` owned (deklarasikan hasil/return `String`), view satu sumber (operand/span-nya), dan `view.to_string()` untuk salinan owned satu view; operator aritmetika lain pada teks menamai operator/tipe + tutor `==`/`!=`, `len()`, f-string | R | integrasi29 (`revise_bad_text_plus_join.cat` satu error; pasangan sah `revise_text_join_native.cat` exact debug+release) |
+| `a + b` teks (`Str`/`String` dua sisi) | `+` tidak menggabung teks: hasil gabungan storage baru tidak bisa jadi view `Str` dari satu dari dua sumber; satu diagnostik akar `CAT0101` menutor f-string `f"{first}{second}"` yang mengalokasi `String` owned (deklarasikan hasil/return `String`), view satu sumber (operand/span-nya), dan `view.to_string()` untuk salinan owned satu view; operator aritmetika lain pada teks menamai operator/tipe + tutor `==`/`!=`, `len()`, f-string | R | batch integrasi 29 (`revise_bad_text_plus_join.cat` satu error; pasangan sah `revise_text_join_native.cat` exact debug+release) |
 | aritmetika `Char` | Char scalar Unicode bukan integer; keputusan terbuka | R | SFI; STATUS Maturity pass |
 | `== != < <= > >=` non-asosiatif | numerik/Char semua; Bool/Str equality saja; rantai ditolak | N | SFI; FFI F-EXPR-11 |
 | `and` / `or` / `not` short-circuit | logika Bool dengan batas ownership | N | SFI; FFI F-EXPR-09/11 |
@@ -188,13 +190,13 @@ akses lewat `ref` tanpa operator `*`.
 | `print(x)` / `println(x)` satu argumen scalar/Str/String | output domain terbatas; agregat/Unit/Float128 ditolak di argumen | N | SFI Builtin; FFI F-BUILTIN-01 |
 | `Str.len/is_empty/starts_with/ends_with/contains/get(range)` | metode teks byte-based, `get` tak pernah defect; method tak dikenal di `Str`/`String` (termasuk nama posisi byte lama yang hilang total 23 Des 2026) adalah error umum berkode `CAT0103` (typo lokal/builtin; method yang absen dari permukaan `share` tipe impor hari ini berkode `CAT0110` — pilihan `CAT0110` vs `CAT0103` untuk kasus impor itu keputusan terbuka, dicatat apa adanya dan tidak diputuskan di sini) bertutor `starts_with`/`ends_with`/`contains`, `scan byte over text`, dan view range byte — bukan penolakan bernama khusus | N | BM; FFI F-BUILTIN-04; CL23 byte-method-surface-cleanup; CL24 diagnostic-unknown-method-code |
 | `String.as_str/clone/len/is_empty/capacity` | owned UTF-8 eksplisit; salinan owned `clone()`, view `as_str()` | N | SFI Builtin; FFI F-BUILTIN-02; CL23 str-string-conversion |
-| `String.from(...)` | hanya sumber selain `Str` (Setya 2026-12-23); argumen `Str`/literal ditolak `CAT0113` bertutor `value.to_string()`, sumber non-`Str` (`Char`/`UInt8`/`Span[UInt8]`/`String`) belum diratifikasi jadi staged bernama, tidak diterima diam-diam | R | CL23 string-from-staged (`revise_bad_string_from_*`); PRD §12 |
+| `String.from(...)` | hanya sumber selain `Str` (ratified design decision, 2026-12-23); argumen `Str`/literal ditolak `CAT0113` bertutor `value.to_string()`, sumber non-`Str` (`Char`/`UInt8`/`Span[UInt8]`/`String`) belum diratifikasi jadi staged bernama, tidak diterima diam-diam | R | CL23 string-from-staged (`revise_bad_string_from_*`); PRD §12 |
 | `Str.as_str()` pinjaman identitas, `Str.to_string()` salinan owned | as_str tanpa alokasi terikat sumber sama (mutasi/move owner ditolak); to_string alloc+copy bebas sumber, drop sekali | N | CL23 str-string-conversion (`revise_str_string_conversion.cat` + workspace exact debug+release) |
 | `String.to_string()` | bukan ejaan kedua clone; tutor `clone()` / `as_str().to_string()` | R | CL23 str-string-conversion |
 | `Char.from(UInt32) -> Maybe[Char]` | `None` untuk surrogate dan > U+10FFFF | N | SFI Builtin; FFI F-BUILTIN-03 |
 | postfix `x!` | rewrite/macro staged v1.x, penolakan generik | R | SFI; FFI F-EXPR-21 (generik, bukan bernama — dicatat apa adanya) |
 | raw string, multiline string | tidak ada di v1 | R | FFI F-LEX-10; SFI f-string row |
-| generic `of` | dikecualikan Setya (20 Des 2026), bentuk penyesuaian generic belum diputuskan; hari ini `of` identifier biasa (`val of = 41` lolos check, probe 24 Des diulang 25 Des 2026) dan tidak ada bentuk generic `of` yang diterima/ditolak bernama (bentuk generic-nya parse error generik `CAT0002`, probe 25 Des 2026) | ? | SFI Keywords; FFI F-LEX-11 |
+| generic `of` | dikecualikan dalam keputusan desain teratifikasi (20 Des 2026), bentuk penyesuaian generic belum diputuskan; hari ini `of` identifier biasa (`val of = 41` lolos check, probe 24 Des diulang 25 Des 2026) dan tidak ada bentuk generic `of` yang diterima/ditolak bernama (bentuk generic-nya parse error generik `CAT0002`, probe 25 Des 2026) | ? | SFI Keywords; FFI F-LEX-11 |
 | semicolon pemisah statement | bukan sintaks Cat | R | SFI Statements |
 
 ## 5. Kontrol alur dan pattern
@@ -208,8 +210,8 @@ adalah satu-satunya pencocokan pola.
 | `loop { }`, `loop cond { }`, `stop`, `skip` | perulangan eksplisit, target stop/skip dicek | N | SFI; FFI F-STMT-10 |
 | `scan item over iterable`, `scan item, i over iterable` | iterasi Range/Array/Vec/Span/Str saja; `i: USize` | N | SFI; FFI F-STMT-11 |
 | `scope s { ... }` | wilayah borrow ter-scope, escape ditolak | N | SFI; FFI F-STMT-12 |
-| `pick value { pattern { ... } }` statement dan nilai | exhaustive, kasus hilang dinamai, cabang unreachable ditolak; scrutinee borrowed (`ref`/`ref mut`) mengikat payload yang mengandung owned sebagai `ref payload` read-only (payload plain copy, wildcard tidak men-drop, owner diguard selama binding hidup lalu utuh sesudahnya), scrutinee owned tetap move/consume; `try` atas borrowed berpayload owned tetap ditolak bernama | N | SFI; FFI F-EXPR-18; `revise_pick_ref_owned_payload_native.cat` exact debug+release + fixture `revise_pick_ref_*`/`revise_bad_pick_ref_*` ; reinisialisasi scrutinee: kasus payload-less/plain tidak memindahkan scrutinee, jadi pick yang kasus mengonsumsinya menulis kembali holder (`Maybe[Wrap[Pool]]`, WrapWrap, statement/ekspresi) sah dibaca lagi exact, tanpa/kondisional write-back dan baca di dalam kasus tetap `CAT0201` (integrasi30, `revise_pick_reinit_native.cat`); bentuk wildcard yang tersisa hanya varian payload-less/plain sama sahnya, wildcard yang masih bisa mengenai payload owned tetap mengonsumsi `CAT0201` (integrasi32) |
-| `pick` atas temporary/proyeksi berpayload owned (`pick make()`, `pick table.remove(...)`, `pick run()` Result) | batas staged bernama `CAT0201` sama di check/validate/build: pindahkan choice ke variabel lokal dulu lalu pick lokalnya (pasangan sah exact); payload plain temporary, scrutinee borrowed `ref payload`, dan carrier borrow (`Result[ref mut Maybe[...], ArenaError]` dari `try_get_mut`, `Maybe[ref Payload]` dari `Map.get`) tetap baris pick di atas | R | audit adversarial integrasi29 P2-4 (`revise_bad_pick_temporary_owned_payload.cat`, `revise_bad_pick_remove_temporary_owned_payload.cat`) |
+| `pick value { pattern { ... } }` statement dan nilai | exhaustive, kasus hilang dinamai, cabang unreachable ditolak; scrutinee borrowed (`ref`/`ref mut`) mengikat payload yang mengandung owned sebagai `ref payload` read-only (payload plain copy, wildcard tidak men-drop, owner diguard selama binding hidup lalu utuh sesudahnya), scrutinee owned tetap move/consume; `try` atas borrowed berpayload owned tetap ditolak bernama | N | SFI; FFI F-EXPR-18; `revise_pick_ref_owned_payload_native.cat` exact debug+release + fixture `revise_pick_ref_*`/`revise_bad_pick_ref_*` ; reinisialisasi scrutinee: kasus payload-less/plain tidak memindahkan scrutinee, jadi pick yang kasus mengonsumsinya menulis kembali holder (`Maybe[Wrap[Pool]]`, WrapWrap, statement/ekspresi) sah dibaca lagi exact, tanpa/kondisional write-back dan baca di dalam kasus tetap `CAT0201` (batch integrasi 30, `revise_pick_reinit_native.cat`); bentuk wildcard yang tersisa hanya varian payload-less/plain sama sahnya, wildcard yang masih bisa mengenai payload owned tetap mengonsumsi `CAT0201` (batch integrasi 32) |
+| `pick` atas temporary/proyeksi berpayload owned (`pick make()`, `pick table.remove(...)`, `pick run()` Result) | batas staged bernama `CAT0201` sama di check/validate/build: pindahkan choice ke variabel lokal dulu lalu pick lokalnya (pasangan sah exact); payload plain temporary, scrutinee borrowed `ref payload`, dan carrier borrow (`Result[ref mut Maybe[...], ArenaError]` dari `try_get_mut`, `Maybe[ref Payload]` dari `Map.get`) tetap baris pick di atas | R | audit adversarial batch integrasi 29 P2-4 (`revise_bad_pick_temporary_owned_payload.cat`, `revise_bad_pick_remove_temporary_owned_payload.cat`) |
 | pattern `_`, binding, varian `Ok(v)`, bersarang `Ok(Some(x))`, tuple `(a, b)` | matriks exhaustiveness rekursif | N | SFI pick patterns; FFI F-PAT-01..05 |
 | pattern literal / guard / or-pattern | bukan permukaan Cat, ditolak bernama + hint | R | SFI; FFI F-PAT-06..08 |
 | varian di dalam pattern tuple | field tuple belum bisa choice | R | SFI; STATUS Pick patterns |
@@ -217,8 +219,8 @@ adalah satu-satunya pencocokan pola.
 | `val x = try expr else err { ... }` | handler wajib mengakhiri jalur | N | SFI; FFI F-STMT-06 |
 | `var x = try ...`, `return try ...`, `try` berantai | `try` hanya inisialisasi `val`, satu lapis `Result` | R | SFI Statements |
 | `return expr` / `return` | keluar fn bertipe signature | N | SFI; FFI F-STMT-09 |
-| rekursi fn langsung/tak langsung; kehabisan stack thread utama | rekursi native tanpa cek per panggilan; stack habis = defect bernama `fatal: stack overflow; ...` di stderr + exit 101 debug dan `--release` (handler SIGSEGV+sigaltstack, keputusan Setya 24 Des 2026), tanpa janji kedalaman maksimum/unwinding/cleanup; SIGSEGV bukan-overflow mempertahankan perilaku asal | N | SPEC (paragraf stack exhaustion); STATUS Stack-overflow guard; changelog `2026-12-24-stack-overflow-guard` |
-| assignment `place = expr` ident/field/index | statement bukan nilai; eval dan drop lama tepat sekali; field owned lewat owner `ref mut`, field lewat index `hs[0].s = ...`/`view[0].s = ...` pada owner `var`/`ref mut`/Span terbukti-mutabel (RHS boleh membaca field lama, compound place dihitung ulang sesudah RHS yang menumbuhkan Vec; root `val`/shared/Span read-only tetap `CAT0112`/`CAT0202`), dan pointee utuh binding `ref mut` (`a = value`, plain `a = b` bentuk swap) mengganti slot terdeklarasi, `a = ref mut y` rebind ditolak, pointee owned tak copy-out | N | SFI; FFI F-STMT-07; CL25 fieldcopy (`revise_field_setter_ref_mut.cat`, `revise_fieldcopy_native.cat` exact); integrasi29 `revise_index_field_assignment_native.cat` exact |
+| rekursi fn langsung/tak langsung; kehabisan stack thread utama | rekursi native tanpa cek per panggilan; stack habis = defect bernama `fatal: stack overflow; ...` di stderr + exit 101 debug dan `--release` (handler SIGSEGV+sigaltstack, keputusan desain teratifikasi 24 Des 2026), tanpa janji kedalaman maksimum/unwinding/cleanup; SIGSEGV bukan-overflow mempertahankan perilaku asal | N | SPEC (paragraf stack exhaustion); STATUS Stack-overflow guard; changelog `2026-12-24-stack-overflow-guard` |
+| assignment `place = expr` ident/field/index | statement bukan nilai; eval dan drop lama tepat sekali; field owned lewat owner `ref mut`, field lewat index `hs[0].s = ...`/`view[0].s = ...` pada owner `var`/`ref mut`/Span terbukti-mutabel (RHS boleh membaca field lama, compound place dihitung ulang sesudah RHS yang menumbuhkan Vec; root `val`/shared/Span read-only tetap `CAT0112`/`CAT0202`), dan pointee utuh binding `ref mut` (`a = value`, plain `a = b` bentuk swap) mengganti slot terdeklarasi, `a = ref mut y` rebind ditolak, pointee owned tak copy-out | N | SFI; FFI F-STMT-07; CL25 fieldcopy (`revise_field_setter_ref_mut.cat`, `revise_fieldcopy_native.cat` exact); batch integrasi 29 `revise_index_field_assignment_native.cat` exact |
 | compound `+= -= *= /= %=` ident/field/Span index | eval-sekali, overflow defect | N | SFI; FFI F-STMT-08 |
 | compound index `a[i] += x` Array/Vec plain numerik | index eval sekali, bounds-check sebelum RHS | N | STATUS Fixed arrays |
 | assignment field bersarang `outer.inner.x = ...` | pinjam nilai dalam dulu | R | SFI; FFI F-STMT-07 |
@@ -247,35 +249,35 @@ compiler yang membuktikan keamanan dan menutor perbaikan.
 | partial move field owned | proyeksi owned tak dipindah sebagian | R | FFI F-EXPR-16 |
 | `Span` hasil `ref Vec` menahan owner | ganti owner di bawah span hidup ditolak check | N | STATUS Vec/Span (`revise_vec_span_return.cat`) |
 | mutasi owner di dalam `scan` atas koleksi/Str | token borrow owner dipegang scan, `CAT0202` | R | STATUS Span range (tutup use-after-free Str) |
-| MIR move/borrow gate (dataflow CFG gerbang kedua) | cek liveness kedua; terlacak: argumen/receiver builtin-foreign-closure, scrutinee pick/try mengonsumsi, scan borrow termasuk root parameter, presisi field-path, carrier + copy-nya, token warisan pick/try, capture closure (multi-root), branch-merge may-set, borrow turunan parameter/static, rebind scan must-enter termasuk bersarang di cabang/pick/loop-scan dalam (liveness kedatangan pertama); borrow hasil call closure terlacak may-set capture+argumen borrow (konflik ganti-owner fixture terpin `revise_bad_closure_call_borrow_conflict.cat` ditolak `claw check` berkode aktual `CAT0201`, probe 25 Des 2026; gerbang MIR ikut jalan di `check` sejak integrasi18), view hasil method ditolak AST `CAT0202`, return statis tidak meminjam owner; proyeksi temporary anonim + scan literal/temporary dilacak ber-root slot temporary (`$anon:%tN`, escape melampaui konstruk tetap definite); residual untracked: sumber tanpa stamp provenance | C | STATUS Ownership (bukan checker utama); CL23 mir-dataflow-tracked-calls-scrutinee + mir-param-root-borrows + mir-borrow-provenance + closure-call-borrow-provenance + CL25 mir-anonymous-temporary-provenance |
+| MIR move/borrow gate (dataflow CFG gerbang kedua) | cek liveness kedua; terlacak: argumen/receiver builtin-foreign-closure, scrutinee pick/try mengonsumsi, scan borrow termasuk root parameter, presisi field-path, carrier + copy-nya, token warisan pick/try, capture closure (multi-root), branch-merge may-set, borrow turunan parameter/static, rebind scan must-enter termasuk bersarang di cabang/pick/loop-scan dalam (liveness kedatangan pertama); borrow hasil call closure terlacak may-set capture+argumen borrow (konflik ganti-owner fixture terpin `revise_bad_closure_call_borrow_conflict.cat` ditolak `claw check` berkode aktual `CAT0201`, probe 25 Des 2026; gerbang MIR ikut jalan di `check` sejak batch integrasi 18), view hasil method ditolak AST `CAT0202`, return statis tidak meminjam owner; proyeksi temporary anonim + scan literal/temporary dilacak ber-root slot temporary (`$anon:%tN`, escape melampaui konstruk tetap definite); residual untracked: sumber tanpa stamp provenance | C | STATUS Ownership (bukan checker utama); CL23 mir-dataflow-tracked-calls-scrutinee + mir-param-root-borrows + mir-borrow-provenance + closure-call-borrow-provenance + CL25 mir-anonymous-temporary-provenance |
 
 ## 7. Koleksi: Array/Vec/Span/Set/Map/Queue/Arena/Pool
 
 Konsep kelompok: koleksi elemen bebas termasuk drop; Arena/Pool satu
 API identik tujuh metode lewat `Id[T]`; Set/Map/Queue semantiknya
-diputuskan Setya 24 Des 2026 (`Hash`+`Equal`, urutan insertion,
+diputuskan dalam keputusan desain teratifikasi 24 Des 2026 (`Hash`+`Equal`, urutan insertion,
 permukaan minimal) dan diterima native pada gate integrasi hari
 itu juga (fixture exact debug+release + fault-injection OOM).
 
 | Bentuk | Konsep | Status | Sumber |
 |---|---|---|---|
-| `Array[T, N]` literal `[a, b, c]`, index, scan, store, `len/is_empty` | panjang tetap bagian tipe, elemen plain semua lebar + owned drop + zero-size (`Array[Empty, N]`, keputusan Setya 25 Des 2026) | N | STATUS Fixed arrays; BM Array; `revise_zero_size_containers.cat` exact debug+release |
+| `Array[T, N]` literal `[a, b, c]`, index, scan, store, `len/is_empty` | panjang tetap bagian tipe, elemen plain semua lebar + owned drop + zero-size (`Array[Empty, N]`, keputusan desain teratifikasi 25 Des 2026) | N | STATUS Fixed arrays; BM Array; `revise_zero_size_containers.cat` exact debug+release |
 | `Array[T, N]` elemen tak ter-resolve native | frontend terlacak, admission menolak bernama | R | SFI Array rows (batas elemen) |
 | `ref Array`/`ref mut Array` parameter (index/len/scan/span/store/replace) | parameter membawa alamat owner | N | STATUS Fixed arrays |
 | `vec[a, b, c]`, `vec[]` berkonteks tipe | literal Vec elemen ter-resolve native, satu alokasi heap | N | STATUS Vec; BM `vec[...]` |
 | `Vec[T]` `len/is_empty/capacity/span/push/try_push/pop` | tumbuh geometris; `try_push`/`pop` must-use `Maybe`; elemen zero-size sah slot dummy internal 1 byte (25 Des 2026) | N | BM Vec push; STATUS Vec growth + OOM fault-injection; `revise_zero_size_containers.cat` + alloc-fault `Vec[Empty]` |
 | `Vec.truncate/clear/reserve/shrink_to_fit/has_capacity` | staged, hint push/try_push/pop; Vec/Set/Map/Queue tanpa nama konstruktor `new`/`from`; Set/Map dibangun literal atau kosong lewat kontrak `Default` (`Set[T].default()`/`Map[K, V].default()`, sama seperti `Vec[T].default()`), nama associated tak dikenal = error generik bertutor literal/default; `Queue` dibangun `Queue[T].default()` + `push` (diputuskan 24 Des 2026), literal `Queue` staged bernama dan `Queue.new()` bukan bentuk Cat | R | BM; SFI Builtin |
-| `Span[T]` view, `len/is_empty`, index, scan, store elemen lewat Span terbukti-mutabel dari `ref mut` (termasuk `Span[fn]` dan salinannya, parameter `ref mut Span[fn]`) | view borrow tanpa drop elemen; `Span[Empty]` sah (25 Des 2026); push owner di bawah Span hidup dan store lewat Span shared/plain tetap `CAT0202`/`CAT0112` | N | BM Span; STATUS Vec/Span owned; `revise_zero_size_containers.cat`; integrasi29 `revise_span_fn_writable_native.cat` exact |
-| `x.span()` utuh dan `x.span(a, b)`/`x.try_span(a, b)` terbatas | view setengah terbuka; `span(a,b)` trap OOB, `try_span` tak pernah trap | N | BM span(a,b); STATUS Span range (trap = pilihan koordinator belum diratifikasi terpisah) |
+| `Span[T]` view, `len/is_empty`, index, scan, store elemen lewat Span terbukti-mutabel dari `ref mut` (termasuk `Span[fn]` dan salinannya, parameter `ref mut Span[fn]`) | view borrow tanpa drop elemen; `Span[Empty]` sah (25 Des 2026); push owner di bawah Span hidup dan store lewat Span shared/plain tetap `CAT0202`/`CAT0112` | N | BM Span; STATUS Vec/Span owned; `revise_zero_size_containers.cat`; batch integrasi 29 `revise_span_fn_writable_native.cat` exact |
+| `x.span()` utuh dan `x.span(a, b)`/`x.try_span(a, b)` terbatas | view setengah terbuka; `span(a,b)` trap OOB, `try_span` tak pernah trap | N | BM span(a,b); STATUS Span range (trap = pilihan maintainer belum diratifikasi terpisah) |
 | sub-span `Span.span(...)` | sub-span dari owner, bukan dari Span; method tak dikenal lain di Span = error umum bertutor `span(a,b)`/`try_span(a,b)` dari owner | R | BM unknown Span method; STATUS Span range |
 | `replace(i, v)` Array/Vec `ref mut` | ambil elemen keluar, bounds-check semua mode | N | BM replace; STATUS Span range |
 | index sebagai borrow, move-out elemen owned | elemen owned dibaca lewat borrow, keluar lewat `replace`/`pop` | N | STATUS Span range collection elements |
 | elemen borrowed/`Float128` di Vec/Span | ditolak check bernama | R | SFI Vec/Span rows; BM |
-| `Set[T]`/`Map[K, V]` tipe + storage + field shape | buffer `{ptr, len, cap}` sama seperti Vec (layout frontend 24 byte, field shape native); kunci wajib `Hash`+`Equal` (builtin skalar/teks/`Unit`, `@derive(Hash, Equal)` shape termasuk berfield `Unit`, manual `implements`), `Float32/64/128` bukan kunci ditolak bertutor (keputusan Setya 24 Des 2026); `Unit` kunci sah lewat `Hash` konstanta tetap + `Equal` selalu `true` (keputusan Setya 24 Des 2026 menutup konflik PRD/spec-semantics 11): `Set[Unit]` paling banyak satu elemen, `Map[Unit, V]` satu kunci insert ganti value, value `Map[K, Unit]` native | N | `revise_set_map_queue_native.cat` + `revise_smq_unit_hash_equal.cat` exact debug+release (Bag berfield Set/Map/Queue); PRD keputusan Set/Map/Queue + `Unit` `Hash`/`Equal` 24 Des 2026; kunci/elemen/value zero-size (`Set[Empty]` maks satu, `Map[Empty, V]` satu kunci, `Map[K, Empty]`) native 25 Des 2026 `revise_zero_size_containers.cat`; kunci choice berpayload owned (`String`) dengan Hash/Equal manual bisa ditulis sejak pick-ref mengikat `ref payload` (25 Des 2026), `revise_pick_ref_owned_payload_native.cat` exact debug+release, derive choice tetap staged bernama |
-| `set(...)`, `map{...}`, `Set[T].default()`/`Map[K, V].default()` kosong, metode Set/Map (`insert/get/get_mut/contains/remove/len/is_empty`, `scan` Set `ref T` / Map `entry: ref (K, V)`) | semantik Setya 24 Des 2026: urutan insertion deterministik bebas hash/collision, duplikat pertahankan kunci+posisi pertama (Map ganti value, kembalikan lama `Maybe[V]` must-use; Set `insert -> Bool`, argumen duplikat di-drop tepat sekali), `get(ref K) -> Maybe[ref V]` meminjam owner, `get_mut(ref K) -> Maybe[ref mut V]` receiver `ref mut` (keputusan Setya 26 Des 2026: kunci tetap read-only, borrow eksklusif terikat owner memblokir insert/remove/move/reassign/get/get_mut lain selama hidup (`CAT0202`; move/reassign owner `CAT0201`), absent `None` must-use, urutan+kunci tersimpan tidak berubah, mutasi terlihat get/scan sesudah borrow berakhir; `Set` tetap tanpa `get_mut` karena elemen adalah kunci, ditolak bernama bertutor remove+insert; assignment langsung `get_mut(...) = value` tetap keputusan tertunda terpisah, ditolak bernama bertutor pick/binding), literal = insert berurutan, remove menggeser dan insert ulang masuk akhir, OOM insert abort `fatal: collection allocation failed.` | N | `revise_set_map_queue_native.cat` + `revise_map_get_mut_native.cat` + `revise_map_get_mut_workspace/` exact debug+release; `revise_smq_set_map_queue.cat` check; alloc-fault Set/Map insert abort; changelog `2026-12-24-set-map-queue-hash-equal`, `2026-12-26-map-get-mut` |
-| `Queue[T]` tipe, `Queue[T].default()`, `push/try_push/pop/len/is_empty`, `scan` depan-ke-belakang `ref T` | semantik Setya 24 Des 2026 cermin `Vec`: FIFO, `pop -> Maybe[T]` must-use tidak panic, `push` OOM abort, `try_push -> Maybe[T]` kembalikan elemen saat OOM tanpa mengubah antrean; literal `Queue` staged bertutor `Queue[T].default()` + `push`, `Queue.new()` bukan bentuk Cat; `Queue[Unit]` native exact slot dummy seperti `Vec[Unit]` (keputusan Setya 24 Des 2026 menutup konflik PRD/spec-semantics 11; `revise_smq_unit_elements.cat`); `Queue[Empty]` zero-size native 25 Des 2026 slot dummy internal yang sama | N | `revise_set_map_queue_native.cat` exact debug+release; `revise_queue_try_push_oom.cat` fault-injection exact + alloc/free report; PRD keputusan 24 Des 2026 |
+| `Set[T]`/`Map[K, V]` tipe + storage + field shape | buffer `{ptr, len, cap}` sama seperti Vec (layout frontend 24 byte, field shape native); kunci wajib `Hash`+`Equal` (builtin skalar/teks/`Unit`, `@derive(Hash, Equal)` shape termasuk berfield `Unit`, manual `implements`), `Float32/64/128` bukan kunci ditolak bertutor (keputusan desain teratifikasi 24 Des 2026); `Unit` kunci sah lewat `Hash` konstanta tetap + `Equal` selalu `true` (keputusan desain teratifikasi 24 Des 2026 menutup konflik PRD/spec-semantics 11): `Set[Unit]` paling banyak satu elemen, `Map[Unit, V]` satu kunci insert ganti value, value `Map[K, Unit]` native | N | `revise_set_map_queue_native.cat` + `revise_smq_unit_hash_equal.cat` exact debug+release (Bag berfield Set/Map/Queue); PRD keputusan Set/Map/Queue + `Unit` `Hash`/`Equal` 24 Des 2026; kunci/elemen/value zero-size (`Set[Empty]` maks satu, `Map[Empty, V]` satu kunci, `Map[K, Empty]`) native 25 Des 2026 `revise_zero_size_containers.cat`; kunci choice berpayload owned (`String`) dengan Hash/Equal manual bisa ditulis sejak pick-ref mengikat `ref payload` (25 Des 2026), `revise_pick_ref_owned_payload_native.cat` exact debug+release, derive choice tetap staged bernama |
+| `set(...)`, `map{...}`, `Set[T].default()`/`Map[K, V].default()` kosong, metode Set/Map (`insert/get/get_mut/contains/remove/len/is_empty`, `scan` Set `ref T` / Map `entry: ref (K, V)`) | semantik teratifikasi 24 Des 2026: urutan insertion deterministik bebas hash/collision, duplikat pertahankan kunci+posisi pertama (Map ganti value, kembalikan lama `Maybe[V]` must-use; Set `insert -> Bool`, argumen duplikat di-drop tepat sekali), `get(ref K) -> Maybe[ref V]` meminjam owner, `get_mut(ref K) -> Maybe[ref mut V]` receiver `ref mut` (keputusan desain teratifikasi 26 Des 2026: kunci tetap read-only, borrow eksklusif terikat owner memblokir insert/remove/move/reassign/get/get_mut lain selama hidup (`CAT0202`; move/reassign owner `CAT0201`), absent `None` must-use, urutan+kunci tersimpan tidak berubah, mutasi terlihat get/scan sesudah borrow berakhir; `Set` tetap tanpa `get_mut` karena elemen adalah kunci, ditolak bernama bertutor remove+insert; assignment langsung `get_mut(...) = value` tetap keputusan tertunda terpisah, ditolak bernama bertutor pick/binding), literal = insert berurutan, remove menggeser dan insert ulang masuk akhir, OOM insert abort `fatal: collection allocation failed.` | N | `revise_set_map_queue_native.cat` + `revise_map_get_mut_native.cat` + `revise_map_get_mut_workspace/` exact debug+release; `revise_smq_set_map_queue.cat` check; alloc-fault Set/Map insert abort; changelog `2026-12-24-set-map-queue-hash-equal`, `2026-12-26-map-get-mut` |
+| `Queue[T]` tipe, `Queue[T].default()`, `push/try_push/pop/len/is_empty`, `scan` depan-ke-belakang `ref T` | semantik teratifikasi 24 Des 2026 cermin `Vec`: FIFO, `pop -> Maybe[T]` must-use tidak panic, `push` OOM abort, `try_push -> Maybe[T]` kembalikan elemen saat OOM tanpa mengubah antrean; literal `Queue` staged bertutor `Queue[T].default()` + `push`, `Queue.new()` bukan bentuk Cat; `Queue[Unit]` native exact slot dummy seperti `Vec[Unit]` (keputusan desain teratifikasi 24 Des 2026 menutup konflik PRD/spec-semantics 11; `revise_smq_unit_elements.cat`); `Queue[Empty]` zero-size native 25 Des 2026 slot dummy internal yang sama | N | `revise_set_map_queue_native.cat` exact debug+release; `revise_queue_try_push_oom.cat` fault-injection exact + alloc/free report; PRD keputusan 24 Des 2026 |
 | `Arena[T].new/alloc/try_alloc/get/get_mut/try_get/try_get_mut/reset/len` | heap homogen, `alloc` → `Id[T]`, OOM abort/`None`, reset drop terbalik tepat sekali; payload `Unit` dan zero-size lain sah stride dummy yang sama (Unit native sejak 21 Des 2026, zero-size umum 25 Des 2026) | N | STATUS Arena final; BM Arena; `revise_unit_collections.cat` (Arena[Unit] alloc/get/get_mut/try_get/try_get_mut/reset exact debug+release) + `revise_zero_size_containers.cat` |
-| `Pool[T, N]` API identik Arena, inline tanpa heap | penuh = OOM, tanpa free per slot; payload `Unit` (`Pool[Unit, N]`, native sejak 21 Des 2026) dan zero-size lain (`Pool[Empty, N]`, 25 Des 2026) sah; payload carrier `Maybe[String]`/choice berpayload owned/`Map[...]` alloc di tempat, mutasi lewat carrier ter-bind `val cell = pool.get_mut(id)` lalu `cell = value` mengganti payload utuh (lama di-drop tepat sekali) atau `cell.insert(...)` untuk `Map`, `pick` langsung atas `try_get/try_get_mut` termasuk payload choice (integrasi30) | N | STATUS Arena final Pool; BM Pool; `revise_unit_collections.cat` + `revise_pool_unit_payload.cat` exact + `revise_zero_size_containers.cat` + `revise_pool_carrier_payload_native.cat` exact debug+release |
+| `Pool[T, N]` API identik Arena, inline tanpa heap | penuh = OOM, tanpa free per slot; payload `Unit` (`Pool[Unit, N]`, native sejak 21 Des 2026) dan zero-size lain (`Pool[Empty, N]`, 25 Des 2026) sah; payload carrier `Maybe[String]`/choice berpayload owned/`Map[...]` alloc di tempat, mutasi lewat carrier ter-bind `val cell = pool.get_mut(id)` lalu `cell = value` mengganti payload utuh (lama di-drop tepat sekali) atau `cell.insert(...)` untuk `Map`, `pick` langsung atas `try_get/try_get_mut` termasuk payload choice (batch integrasi 30) | N | STATUS Arena final Pool; BM Pool; `revise_unit_collections.cat` + `revise_pool_unit_payload.cat` exact + `revise_zero_size_containers.cat` + `revise_pool_carrier_payload_native.cat` exact debug+release |
 | `Id[T]` simpan di Array/Vec/Span, `==`/`!=` | self-reference lewat id indeks+generasi+tag | N | STATUS Arena final; FFI F-BUILTIN-06 |
 | `ArenaError` pick exhaustive (`StaleId`/`ForeignId`/`OutOfBounds`) | sebab kegagalan `try_get`/`try_get_mut` tanpa panic | N | STATUS Arena final |
 | payload Arena/Pool borrowed/nested `Anchor` | payload owned bebas borrow saja; payload `Unit`/zero-size bukan baris ini — sah native di baris Arena/Pool di atas | R | STATUS Arena final; BM Pool |
@@ -291,15 +293,15 @@ milik; f-string interpolasi wajib `Show` tanpa mini-bahasa format.
 | `move \|x\| ...` tangkapan owned/agregat (String, shape owned, Array/Vec owned, Anchor/Arena/Pool, closure lain) | environment heap memiliki tangkapan, drop tepat sekali urutan terbalik | N | CL22 closure-owned-captures (`revise_closure_owned_native.cat` exact + sanitizer) |
 | mutasi tangkapan `move` (assign, field, `ref mut self` method, lend `ref mut`) | persisten lewat slot environment antar-call | N | CL22 closure-owned-captures |
 | mutasi tangkapan pinjam lewat field/method/lend | error frontend tutor (lubang ditutup slice ini) | R | CL22 closure-owned-captures |
-| tangkapan pinjam nilai owned/agregat yang tetap lokal (String, shape owned, Array/Vec owned, Anchor/Arena/Pool, closure bersarang) dan carrier borrowed-bits top-level (`Span` termasuk `Span[fn]`, `Str`, `ref T`, `ref mut T` baca-saja, `Maybe[Span[T]]`/`Maybe[Str]`/`Maybe[ref T]`, `Result[ref T, ArenaError]`) | environment stack melihat bit owner read-only, header drop null, owner tetap bisa dipakai dan drop sekali di akhir scope-nya; guard borrow frontend menahan mutasi owner selagi closure/kontainer/payload-nya hidup dan berakhir di call/last-use closure transient yang tidak escape (immediate/argumen/named/method, hasil carrier diikat), sehingga mutasi owner sesudahnya sah; simpan/return/escape/mutasi selagi hidup tetap `CAT0202`/`CAT0201`/`CAT0114`; ringkasan param-escape frontend membuktikan closure tidak lolos dari owner lewat parameter (admission backstop); tangkapan `move` carrier `Str`/`ref T` sejajar `Span`/`Maybe[Str]` native exact (if/pick merge, binding, argumen call-only, kontainer lokal, loop-store last-use `Str`/`Span[fn]`), sedangkan return/simpan lewat parameter/forward ke helper penyimpan sah exact bila provenance implisit sumber parameter terlacak (integrasi32, keputusan Setya 26 Des 2026: tanpa sintaks baru, compiler yang melacak; pemanggil tidak boleh mutasi/move/drop/reassign sumber selagi closure hidup, banyak sumber/cabang union may-set, kontainer/field/generik menyembunyikan provenance tanpa menghilangkannya, store static/global ditolak, `share` lintas modul deterministik dari parameter, sumber lokal/rekursi/ambigu tak terbukti `CAT0202` bertutor owning capture, nol alokasi/salinan diam-diam dan nol lifetime permukaan; `revise_closure_provenance_native.cat` + `revise_closure_provenance_workspace/` exact debug+release, negatif frontend `revise_bad_closure_provenance_*.cat`); tangkapan `move` carrier `ref T`/`ref mut T` berpointee owned (lokal, parameter, generik `ref T`, `Maybe[ref String]`, binding pola `Map.get`/`Pool.try_get`/`try_get_mut`, item scan) tidak pernah men-drop pointee — slot environment snapshot bit carrier, owner drop sekali — dan bentuk tersimpan `Vec[fn]`/`Maybe[fn]`/field/`Queue[fn]` menjaga owner sampai kontainer drop, mutasi/insert/reset owner selagi tersimpan `CAT0202`/`CAT0201`, assign/metode mutasi lewat tangkapan carrier `CAT0114` di check; tangkapan `move` view-shape mentransfer guard owner-nya (mutasi selagi hidup `CAT0201`, forward helper penyimpan mengikuti provenance implisit yang sama) (integrasi31, `revise_closure_ref_owned_pointee_native.cat` exact debug+release) | N | CL23 closure-borrow-owned + CL24 closure-param-escape-summary (`revise_closure_borrow_owned_native.cat` exact + sanitizer) + CL25 span-fn-borrow-owner (`revise_span_fn_borrow.cat` exact) |
+| tangkapan pinjam nilai owned/agregat yang tetap lokal (String, shape owned, Array/Vec owned, Anchor/Arena/Pool, closure bersarang) dan carrier borrowed-bits top-level (`Span` termasuk `Span[fn]`, `Str`, `ref T`, `ref mut T` baca-saja, `Maybe[Span[T]]`/`Maybe[Str]`/`Maybe[ref T]`, `Result[ref T, ArenaError]`) | environment stack melihat bit owner read-only, header drop null, owner tetap bisa dipakai dan drop sekali di akhir scope-nya; guard borrow frontend menahan mutasi owner selagi closure/kontainer/payload-nya hidup dan berakhir di call/last-use closure transient yang tidak escape (immediate/argumen/named/method, hasil carrier diikat), sehingga mutasi owner sesudahnya sah; simpan/return/escape/mutasi selagi hidup tetap `CAT0202`/`CAT0201`/`CAT0114`; ringkasan param-escape frontend membuktikan closure tidak lolos dari owner lewat parameter (admission backstop); tangkapan `move` carrier `Str`/`ref T` sejajar `Span`/`Maybe[Str]` native exact (if/pick merge, binding, argumen call-only, kontainer lokal, loop-store last-use `Str`/`Span[fn]`), sedangkan return/simpan lewat parameter/forward ke helper penyimpan sah exact bila provenance implisit sumber parameter terlacak (batch integrasi 32, keputusan desain teratifikasi 26 Des 2026: tanpa sintaks baru, compiler yang melacak; pemanggil tidak boleh mutasi/move/drop/reassign sumber selagi closure hidup, banyak sumber/cabang union may-set, kontainer/field/generik menyembunyikan provenance tanpa menghilangkannya, store static/global ditolak, `share` lintas modul deterministik dari parameter, sumber lokal/rekursi/ambigu tak terbukti `CAT0202` bertutor owning capture, nol alokasi/salinan diam-diam dan nol lifetime permukaan; `revise_closure_provenance_native.cat` + `revise_closure_provenance_workspace/` exact debug+release, negatif frontend `revise_bad_closure_provenance_*.cat`); tangkapan `move` carrier `ref T`/`ref mut T` berpointee owned (lokal, parameter, generik `ref T`, `Maybe[ref String]`, binding pola `Map.get`/`Pool.try_get`/`try_get_mut`, item scan) tidak pernah men-drop pointee — slot environment snapshot bit carrier, owner drop sekali — dan bentuk tersimpan `Vec[fn]`/`Maybe[fn]`/field/`Queue[fn]`/`Arena[fn]`/`Pool[fn]` menjaga owner selagi kontainer masih mungkin dipanggil dan guard berakhir di last-use kontainer (push/field/index/nested/helper store-effect/metode `self`/alloc, cabang dan loop), sehingga mutasi owner sesudah call terakhir sah tanpa drop kontainer; mutasi/insert/reset owner selagi masih mungkin dipanggil, termasuk lewat alias `ref mut Vec[fn]`/`Span[fn]` writable, `CAT0202`/`CAT0201`, assign/metode mutasi lewat tangkapan carrier `CAT0114` di check; tangkapan `move` view-shape mentransfer guard owner-nya (mutasi selagi hidup `CAT0201`, forward helper penyimpan mengikuti provenance implisit yang sama) (batch integrasi 31, `revise_closure_ref_owned_pointee_native.cat` exact debug+release) | N | CL23 closure-borrow-owned + CL24 closure-param-escape-summary (`revise_closure_borrow_owned_native.cat` exact + sanitizer) + CL25 span-fn-borrow-owner (`revise_span_fn_borrow.cat` exact) |
 | closure tangkapan pinjam yang lolos dari owner (disimpan lewat parameter/method/generik/`share`, di-assign ke variabel di luar scope owner lalu dipanggil sesudah owner drop, return/simpan/capture) | ditolak `CAT0202` di `check` (ringkasan param-escape sensitif-instansiasi MIR, termasuk implementasi menyimpan yang hanya terjangkau dispatch bound-contract generik; instansiasi bound yang hanya memanggil tetap sah; simpan langsung `CAT0114`), hint `move` | R | CL24 closure-param-escape-summary + closure-bound-dispatch-escape (fixture param/method/generik/share/bound terpin) |
 | closure disimpan di field shape / return literal `move` / parameter `fn(A) -> R` / dibuat di loop / ganti di `var` | nilai closure kelas satu dalam batas itu | N | CL22 closure-owned-captures |
 | closure owned (non-capturing/`move`) disimpan di elemen `Vec`/`Array`, dibaca lewat `Span`, payload `Arena`/`Pool`/`Anchor`/`Maybe`/`Result`/choice, koleksi bersarang/generik | fat pointer adalah slot elemen/payload; drop glue koleksi men-drop environment tepat sekali, tangkapan mutasi persisten lewat elemen; closure pinjam yang disimpan tetap R (baris escape di atas) | N | CL23 closure-collection (`revise_closure_collection_native.cat` exact + sanitizer) |
 | return binding/parameter closure owned, return elemen `pop`/`replace`, simpan parameter closure ke koleksi | nilai owned berpindah ke pemanggil/koleksi; closure pinjam tak pernah sampai ke return/simpan karena bukti escape di titik pembuatan | N | CL23 closure-collection |
-| signature owned/agregat/borrowed/fn bersarang (`fn(String) -> String`, `fn(ref mut Vec[T])`, `fn() -> Box[T]`/`Color`, nested `fn`, `Unit`, `Span`/`Str`, return `ref Array`), closure di field shape/elemen koleksi dengan signature itu, tangkapan borrowed-storage (`Span`, view `Str`, `Maybe[Span]`, carrier `ref T`/`ref mut` plain), tangkapan zero-size terpakai, mutasi tangkapan Tuple/`Id`, salinan closure borrow/static, klaim static Pool lewat tangkapan closure | ABI thunk mencerminkan ABI fn bernama yang diturunkan dari ejaan `fn(A) -> R` saja: owned/agregat indirect lewat slot hasil pemanggil, borrow alamat mencapai storage owner (mutasi terlihat pemanggil), tangkapan borrowed-storage menyalin bit view ke environment dengan guard frontend anti-escape/mutasi owner; signature yang tidak teresolusi native (`Float128`, raw) tetap staged bernama | N | integrasi29 (`revise_closure_signature_native.cat` + fixture carrier/static-copy/generic-literal exact debug+release; changelog `2026-12-26-check-build-parity-closure-signature`) |
-| closure owned (`move`-capture/non-capturing) di field tuple | fat pointer field tuple langsung: environment drop tepat sekali bersama tuple, tangkapan mutasi persisten, return tuple closure dan destructure exact debug+release; closure borrow-capture di tuple `CAT0111`, move-out lewat proyeksi `CAT0201` (destructure), tuple closure disematkan ke tipe lain `CAT0113`, field owned lain tetap aturan field plain `CAT0111` | N | integrasi31 (`revise_closure_tuple_field_native.cat` exact debug+release; changelog `2026-12-26-closure-ref-pointee-provenance-tuple`) |
-| tangkapan mutasi bersarang (closure `move` di dalam closure `move` memutasi tangkapan plain/copyable outer) | inner menyalin nilai slot environment outer saat dibuat; mutasi inner persisten antar-call inner, slot outer mempertahankan nilainya untuk call outer berikutnya; tangkapan owned bersarang tetap `CAT0201`, mutasi tangkapan pinjam `CAT0114` | N | integrasi30 (`revise_closure_nested_mutated_native.cat` exact debug+release) |
-| closure di fn/metode generik menyebut parameter tipe `T` (tangkapan pinjam/`move` nilai `T`, signature `fn(T) -> T`, `T.default()`/bound `Show`/`Default`/kontrak pengguna di badan, closure bersarang, return/simpan/mutasi tangkapan `move`) | satu salinan outlined per set argumen tipe konkret yang disebutnya, dedupe; tangkapan carrier `ref T` dan signature owned pada argumen owned native seperti padanan konkretnya (integrasi29) | N | CL23 monomorph-closure-native (`revise_monomorph_closure.cat` exact + sanitizer, workspace lintas modul) |
+| signature owned/agregat/borrowed/fn bersarang (`fn(String) -> String`, `fn(ref mut Vec[T])`, `fn() -> Box[T]`/`Color`, nested `fn`, `Unit`, `Span`/`Str`, return `ref Array`), closure di field shape/elemen koleksi dengan signature itu, tangkapan borrowed-storage (`Span`, view `Str`, `Maybe[Span]`, carrier `ref T`/`ref mut` plain), tangkapan zero-size terpakai, mutasi tangkapan Tuple/`Id`, salinan closure borrow/static, klaim static Pool lewat tangkapan closure | ABI thunk mencerminkan ABI fn bernama yang diturunkan dari ejaan `fn(A) -> R` saja: owned/agregat indirect lewat slot hasil pemanggil, borrow alamat mencapai storage owner (mutasi terlihat pemanggil), tangkapan borrowed-storage menyalin bit view ke environment dengan guard frontend anti-escape/mutasi owner; signature yang tidak teresolusi native (`Float128`, raw) tetap staged bernama | N | batch integrasi 29 (`revise_closure_signature_native.cat` + fixture carrier/static-copy/generic-literal exact debug+release; changelog `2026-12-26-check-build-parity-closure-signature`) |
+| closure owned (`move`-capture/non-capturing) di field tuple | fat pointer field tuple langsung: environment drop tepat sekali bersama tuple, tangkapan mutasi persisten, return tuple closure dan destructure exact debug+release; closure borrow-capture di tuple `CAT0111`, move-out lewat proyeksi `CAT0201` (destructure), tuple closure disematkan ke tipe lain `CAT0113`, field owned lain tetap aturan field plain `CAT0111` | N | batch integrasi 31 (`revise_closure_tuple_field_native.cat` exact debug+release; changelog `2026-12-26-closure-ref-pointee-provenance-tuple`) |
+| tangkapan mutasi bersarang (closure `move` di dalam closure `move` memutasi tangkapan plain/copyable outer) | inner menyalin nilai slot environment outer saat dibuat; mutasi inner persisten antar-call inner, slot outer mempertahankan nilainya untuk call outer berikutnya; tangkapan owned bersarang tetap `CAT0201`, mutasi tangkapan pinjam `CAT0114` | N | batch integrasi 30 (`revise_closure_nested_mutated_native.cat` exact debug+release) |
+| closure di fn/metode generik menyebut parameter tipe `T` (tangkapan pinjam/`move` nilai `T`, signature `fn(T) -> T`, `T.default()`/bound `Show`/`Default`/kontrak pengguna di badan, closure bersarang, return/simpan/mutasi tangkapan `move`) | satu salinan outlined per set argumen tipe konkret yang disebutnya, dedupe; tangkapan carrier `ref T` dan signature owned pada argumen owned native seperti padanan konkretnya (batch integrasi 29) | N | CL23 monomorph-closure-native (`revise_monomorph_closure.cat` exact + sanitizer, workspace lintas modul) |
 | f-string `f"...{expr}..."`, `{{`/`}}`, bersarang | interpolasi wajib `Show`, hasil `String` | N | STATUS Literals + matrix S12 (builtin Show native); SFI f-string row |
 | f-string interpolasi tipe `@derive(Show)` | bentuk konstruksi persis, rekursi field/payload tanpa pengutipan | N | CL23 derive-show-native (`revise_derive_show_native.cat` exact + sanitizer) |
 | f-string interpolasi tipe `Show` tulisan tangan/kontainer/`ArenaError`/`Anchor` | dispatch metode manual (generik konkret termasuk), kontainer `[elemen, ...]`, dan `Anchor.new(payload)` dari ekspansi, teks sama dengan `value.show()` | N | CL23 container-show-native + anchor-show-native (`revise_container_show_native.cat`, `revise_anchor_show_native.cat` exact + sanitizer) |
@@ -314,7 +316,7 @@ di kode, `claw.toml` hanya penautan.
 |---|---|---|---|
 | `foreign c { fn ... }` signature scalar, dipanggil di `raw { }` | lowering native lawan libc default lewat external contract | N | SFI foreign row; FFI F-DECL-19; SPEC backend boundary |
 | `raw { ... }` berisi panggilan foreign scalar / isi lolos admission biasa | blok unsafe eksplisit ter-lower native dalam batas itu | N | FFI F-STMT-13; SFI raw row |
-| `Str.as_c_str()`/`String.as_c_str()` -> `Result[raw CStr, CStrError]`, parameter `foreign c` `raw CStr` | keputusan Setya 26 Des 2026: pinjaman tanpa alokasi/salinan berterminator tanpa NUL interior, must-use `pick`/`try`, `Fail(InteriorNul)`/`Fail(NotTerminated)`, scan O(n), payload hanya argumen foreign di `raw { }` selagi owner utuh; `strlen`/`puts` exact debug+release | N | SPEC backend boundary; SFI foreign row; changelog `2026-12-26-foreign-c-as-c-str-link-libraries` |
+| `Str.as_c_str()`/`String.as_c_str()` -> `Result[raw CStr, CStrError]`, parameter `foreign c` `raw CStr` | keputusan desain teratifikasi 26 Des 2026: pinjaman tanpa alokasi/salinan berterminator tanpa NUL interior, must-use `pick`/`try`, `Fail(InteriorNul)`/`Fail(NotTerminated)`, scan O(n), payload hanya argumen foreign di `raw { }` selagi owner utuh; `strlen`/`puts` exact debug+release | N | SPEC backend boundary; SFI foreign row; changelog `2026-12-26-foreign-c-as-c-str-link-libraries` |
 | `[link] libraries = [...]` di `claw.toml` | penautan non-libc termasuk libm, nama polos tervalidasi anti-injeksi, duplikat dibuang deterministik; `fabs`/`fabsf` exact debug+release; entri signature di `claw.toml` error generik kunci tak dikenal bertutor `foreign c` di kode | N | SPEC backend boundary; FFI F-DECL-19; changelog `2026-12-26-foreign-c-as-c-str-link-libraries` |
 | return `raw CStr`, callback `fn(...)`, variadic, konversi teks implisit, Bool/Char/integer kecil/agregat ABI foreign | ditolak bernama bertutor `CAT0115` untuk batas raw/foreign; kepemilikan/nullability hasil asing, callback, variadic belum diputuskan | R | SPEC backend boundary; SFI foreign row; changelog `2026-12-26-foreign-c-as-c-str-link-libraries` |
 | `foreign` bahasa selain c / body / `self` / `share` / annotation / blok kosong | ditolak parser bernama | R | FFI F-DECL-19 |
@@ -326,7 +328,7 @@ di kode, `claw.toml` hanya penautan.
 
 Konsep kelompok: anotasi `@` daftar tertutup; derive dicek per
 field/payload, format derive Show bentuk konstruksi (keputusan
-Setya 23 Des 2026), bentuk di luar irisan ditolak bernama.
+keputusan desain teratifikasi 23 Des 2026), bentuk di luar irisan ditolak bernama.
 
 | Bentuk | Konsep | Status | Sumber |
 |---|---|---|---|
@@ -339,7 +341,7 @@ Setya 23 Des 2026), bentuk di luar irisan ditolak bernama.
 | `@derive(Show)` / `value.show()` derive | bentuk konstruksi: `Point { x: 1, y: 2 }`, `ok(1)`/`none`, String/Char apa adanya, bersarang/generik konkret/tuple/Maybe/Result rekursi | N | CL23 derive-show-native (`revise_derive_show_native.cat` + workspace exact) |
 | `Show` kontainer/tulisan tangan/`ArenaError`/`Anchor` (field/payload/elemen/bound/f-string) | `Vec`/`Array`/`Span` sebagai literal koleksi `[elemen, ...]`, `Range` sebagai `1..3`/`1..=3`, dispatch metode manual generik konkret, `ArenaError` nama varian, `Anchor` sebagai konstruksinya `Anchor.new(payload)`; `Set`/`Map`/`Queue` dan `Id`/`Arena`/`Pool` tetap R bernama, ditolak di `claw check` `CAT0109` (Set/Map/Queue belum ada bentuk teks yang diputuskan, tutor `scan`/`len()`; Id opaque tanpa pencetakan PRD §21 butir 2; Arena/Pool tanpa ekspresi konstruksi penama elemen) | N | CL23 container-show-native + anchor-show-native (`revise_container_show_native.cat`, `revise_anchor_show_native.cat` exact + sanitizer, workspace exact) |
 | `Show` builtin scalar/teks (lewat interpolasi f-string) | render builtin ke `String` owned | N | STATUS Annotations; FFI F-BUILTIN-09 |
-| `@derive(Default)` choice | ditolak by design di frontend pada deklarasi, dipakai atau tidak (keputusan Setya 23 Des 2026): varian tidak dipilihkan, tutor konstruksi varian/impl manual | R | CL23 derive-show-native; CL22 derive-default-native |
+| `@derive(Default)` choice | ditolak by design di frontend pada deklarasi, dipakai atau tidak (keputusan desain teratifikasi 23 Des 2026): varian tidak dipilihkan, tutor konstruksi varian/impl manual | R | CL23 derive-show-native; CL22 derive-default-native |
 | `Default` tulisan tangan (field derive/elemen `Array`/impl generik konkret/bound `T: Default`/share lintas modul) | dispatch ke metode `default()` manual tepat sekali per nilai; `Vec`/`Maybe` elemen manual tetap kosong/`None` tanpa dispatch; derive choice `Default` tetap R by design | N | CL23 default-dispatch-native (`revise_default_dispatch_native.cat` exact + sanitizer, workspace exact) |
 | anotasi tak dikenal `@sparkle`/`@inline`, tanpa `@`, argumen nyasar, duplikat, target salah | daftar tertutup, error bernama tak diabaikan | R | SFI annotations; FFI F-DECL-20 |
 
@@ -347,14 +349,14 @@ Setya 23 Des 2026), bentuk di luar irisan ditolak bernama.
 
 Basis hitungan: entri tabel lampiran ini sendiri (satu entri = satu
 batas bentuk yang sumbernya menyebut statusnya), dihitung mekanis
-dari kolom Status di atas pada basis `c32a3010` 26 Des 2026 —
-197 entri 126N/6C/63R/2?; lane integrasi32 foreign memecah
+dari kolom Status di atas pada basis `adc2d45` 26 Des 2026 —
+197 entri 126N/6C/63R/2?; slice integration batch 32 foreign memecah
 tiga entri R kelompok 9 lama menjadi dua entri N (`as_c_str`
 pinjaman + `[link] libraries`) dan tiga entri R (return/
 callback/variadic/ABI, anotasi/simpan payload + katalog raw,
 search path), total +2; lane provenance memperluas cakupan
 entri carrier closure yang sudah N tanpa entri/status baru;
-lane integrasi31 menaikkan entri
+lane batch integrasi 31 menaikkan entri
 field tuple closure owned R→N (kelompok 8) dan memperluas
 cakupan entri carrier/generik yang sudah N (tangkapan
 `ref T` berpointee owned, guard view-shape, return carrier
@@ -364,7 +366,7 @@ di bagian Delta status. Ini bukan hitungan 110 baris FFI maupun
 112 bentuk SFI seed, dan bukan ledger G2 (509 ID:
 101 `[diterima compiler]` / 284 `[diputuskan]` /
 124 `[diusulkan]`, dihitung ulang mekanis dari kolom Label baris
-tabel ledger pada basis `c32a3010` 26 Des 2026, sama dengan
+tabel ledger pada basis `adc2d45` 26 Des 2026, sama dengan
 ringkasan ledger dan tidak berubah sejak Set/Map/Queue) —
 granularitas entri di sini dipilih per batas status, jadi
 persennya tidak boleh dibaca sebagai persen kelengkapan bahasa.
@@ -389,7 +391,7 @@ tercatat = diterima atau ditolak bernama), bukan karena bahasa
 gagal; C kecil karena banyak bentuk frontend-only lama sudah naik
 native atau memang ditolak bernama, dan entri campuran dipecah.
 Dua `?`: visibilitas field view lintas modul dan generic `of` —
-keduanya keputusan Setya yang masih terbuka, bukan status yang
+keduanya keputusan desain teratifikasi yang masih terbuka, bukan status yang
 dikarang; deskripsinya diverifikasi akurat lagi pada
 rekonsiliasi 25 Des 2026 (probe di delta terakhir) tanpa
 memutuskannya.
@@ -430,7 +432,7 @@ memutuskannya.
    CL22 closure-owned-captures. Label `G2-CLOSURE-NATIVE` sama,
    hitungan ledger tak berubah dari slice ini.
 
-Gate gabungan keempat slice (CL22 integrasi4): frontend 909 counted cases,
+Gate gabungan keempat slice (CL22 batch integrasi 4): frontend 909 counted cases,
 ctest product 12/12, no-LLVM 4/4, matrix 28 rows / 102 exact /
 18 trap / 34 pinned rejection / 21 sanitizer; build sanitizer
 compiler tidak dijalankan lokal (bukti CI).
@@ -507,7 +509,7 @@ compiler tidak dijalankan lokal (bukti CI).
 
 ### Derived Show bentuk konstruksi (23 Des 2026)
 
-- **Keputusan Setya 23 Des 2026**: `@derive(Show)` mencetak
+- **Keputusan desain teratifikasi 23 Des 2026**: `@derive(Show)` mencetak
   persis bentuk konstruksinya — shape `Point { x: 1, y: 2 }`,
   choice `ok(1)` / `none` (nama varian seperti dideklarasikan),
   field/payload rekursi lewat `Show`-nya sendiri tanpa
@@ -542,12 +544,12 @@ compiler tidak dijalankan lokal (bukti CI).
   bound `ref mut self`) persisten seperti closure konkret;
   method `ref self` pada tangkapan owned kini juga jalan pada
   padanan konkretnya. Kelompok 8 bertambah satu entri N
-  (total gabungan integrasi9 112/8/66/2 dari 188). Tetap R bernama seperti
+  (total gabungan batch integrasi 9 112/8/66/2 dari 188). Tetap R bernama seperti
   padanan konkretnya: tangkapan carrier `ref T`/`ref Box[T]`
   (borrowed storage), signature owned pada argumen owned
   (`fn(String) -> String`), anotasi lokal `|x: T|` /
   `val f: fn(T) -> T` ditolak frontend bertutor inferensi.
-  Ledger +1 baris `G2-MONOMORPH-CLOSURE-NATIVE` (gabungan integrasi9: 506 ID, 91
+  Ledger +1 baris `G2-MONOMORPH-CLOSURE-NATIVE` (gabungan batch integrasi 9: 506 ID, 91
   diterima). Sumber CL23 monomorph-closure-native.
 
 ### Container/hand-written/ArenaError Show (23 Des 2026)
@@ -555,14 +557,14 @@ compiler tidak dijalankan lokal (bukti CI).
 - **Delta entri**: f-string interpolasi tulisan
   tangan/kontainer R→N (kelompok 8) dan kelompok 10 bertambah
   satu entri N `Show` kontainer/tulisan tangan/`ArenaError`,
-  total gabungan integrasi9 112/8/66/2 dari 188. `Vec`/`Array`/`Span` mencetak
+  total gabungan batch integrasi 9 112/8/66/2 dari 188. `Vec`/`Array`/`Span` mencetak
   literal koleksi `[elemen, ...]`, `Range` mencetak
   `1..3`/`1..=3`, field/payload/elemen `Show` tulisan tangan
   dispatch ke metodenya (impl generik pada argumen konkret
   termasuk, diinstansiasi scan Show monomorphizer bila hanya
   dicapai lewat derive/kontainer/bound/f-string), dan
   `ArenaError` mencetak nama variannya — semua bentuk
-  konstruksi keputusan Setya 23 Des 2026, tanpa format baru.
+  konstruksi keputusan desain teratifikasi 23 Des 2026, tanpa format baru.
   Bersarang/rekursif/generik konkret/tuple/Maybe/Result/bound
   `T: Show` dan share lintas modul rekursi cara yang sama
   (`revise_container_show_native.cat` exact debug+release +
@@ -570,13 +572,13 @@ compiler tidak dijalankan lokal (bukti CI).
   bernama: `Set`/`Map`/`Queue`, view, `Id`/`Arena`/`Pool`/
   `Anchor`/closure, parameter generik belum terinstansiasi,
   dispatch field `Default` tulisan tangan. Ledger +1 baris
-  `G2-CONTAINER-SHOW-NATIVE` (gabungan integrasi9: 506 ID, 91 diterima). Sumber
+  `G2-CONTAINER-SHOW-NATIVE` (gabungan batch integrasi 9: 506 ID, 91 diterima). Sumber
   CL23 container-show-native.
 
 ### Return `ref Array[T, N]` (23 Des 2026)
 
 - **Delta entri**: return `ref Array[T, N]` R→N (kelompok 6),
-  total gabungan integrasi10 114/8/64/2 dari 188. Hasil membawa alamat owner caller
+  total gabungan batch integrasi 10 114/8/64/2 dari 188. Hasil membawa alamat owner caller
   (ABI ptr seperti parameter `ref Array`), bukan salinan elemen:
   identity/chained/implicit-tail/downgrade `ref mut`→`ref`/
   generik/method field/nested row atas elemen plain dan owned
@@ -590,7 +592,7 @@ compiler tidak dijalankan lokal (bukti CI).
 ### Dispatch Default tulisan tangan (23 Des 2026)
 
 - **Delta entri**: kelompok 10 entri derive shape berfield
-  `Default` hand-written R→N (total gabungan integrasi10 114/8/64/2 dari 188).
+  `Default` hand-written R→N (total gabungan batch integrasi 10 114/8/64/2 dari 188).
   Tipe `implements ... with Default` dibangun dengan
   dispatch ke metodenya tepat sekali per nilai dari field
   `@derive(Default)`, elemen `Array`, impl generik pada
@@ -650,8 +652,8 @@ compiler tidak dijalankan lokal (bukti CI).
 ### Nama tipe builtin bebas kapital (23 Des 2026)
 
 - **Delta entri**: kelompok 3 bertambah satu entri N (total
-  gabungan integrasi12 117/8/65/2 dari 192, dihitung ulang
-  dari entri tree gabungan). Keputusan Setya 23 Des 2026: hanya tipe
+  gabungan batch integrasi 12 117/8/65/2 dari 192, dihitung ulang
+  dari entri tree gabungan). Keputusan desain teratifikasi 23 Des 2026: hanya tipe
   bawaan bebas kapital (`int32`, `string`, `bool`, `vec`,
   `result`, dan sejenisnya sama persis bentuk kapitalnya di
   semua posisi tipe, bound kontrak builtin, `@derive`, cast,
@@ -698,7 +700,7 @@ compiler tidak dijalankan lokal (bukti CI).
   dan entri R `String.from(...)` staged pada irisan
   `String.from` (total gabungan dengan irisan payload choice
   117/8/67/2 dari 194, dihitung ulang mekanis dari entri
-  tree hasil). Keputusan Setya
+  tree hasil). Keputusan desain teratifikasi
   23 Des 2026: `as_str()` meminjam tanpa alokasi — pada
   `String` view owner, pada `Str` pinjaman identitas terikat
   sumber yang sama (`"".as_str()` sah; mengganti/memindahkan
@@ -715,7 +717,7 @@ compiler tidak dijalankan lokal (bukti CI).
   `revise_str_string_workspace/`), subset sanitizer matrix.
   `String.to_string()` tetap R bernama bertutor `clone()`
   (satu cara per pekerjaan). Konflik tumpang tindih
-  `String.from`/`to_string()` diselesaikan keputusan Setya
+  `String.from`/`to_string()` diselesaikan keputusan desain teratifikasi
   23 Des 2026: `String.from` diperluas ke sumber selain
   `Str` saja — argumen `Str` termasuk literal ditolak
   `CAT0113` bertutor `value.to_string()` — dan karena belum
@@ -734,7 +736,7 @@ compiler tidak dijalankan lokal (bukti CI).
 ### Payload choice borrowed ditolak (23 Des 2026)
 
 - **Delta entri**: kelompok 2 bertambah satu entri R (total
-  gabungan integrasi12 + irisan `String.from` + irisan ini 117/8/67/2 dari 194);
+  gabungan batch integrasi 12 + irisan `String.from` + irisan ini 117/8/67/2 dari 194);
   ledger G2 tidak berubah. Audit borrow
   23 Des membuktikan `Span[T]` di payload choice buatan pengguna
   lolos check dan lolos dari owner-nya (use-after-free baca):
@@ -751,15 +753,15 @@ compiler tidak dijalankan lokal (bukti CI).
 
 ### Penghapusan nama mati Arena/bound + dokumen legacy (23 Des 2026)
 
-- **Delta entri**: di tree gabungan integrasi15 entri R kelompok 7
+- **Delta entri**: di tree gabungan batch integrasi 15 entri R kelompok 7
   untuk nama konstruktor Arena hilang total (total gabungan
   117/8/64/2 dari 191 di atas main `daebbab` 117/8/67/2 dari 194,
-  sesudah dua entri R kelompok 4 dihapus lane integrasi13 di
+  sesudah dua entri R kelompok 4 dihapus lane batch integrasi 13 di
   bawah; dihitung ulang mekanis dari entri tree hasil): nama
   method arena campur tipe dihapus total dari kode khusus
   (registrasi penolakan, cabang associated, pesan bernama) di
   irisan ini dan nama konstruktor mati sisanya dihapus lane
-  integrasi13, jadi method tak dikenal di `Arena` adalah error
+  batch integrasi 13, jadi method tak dikenal di `Arena` adalah error
   generik `does not provide method` bertutor permukaan sah, dan
   nama associated tak dikenal jatuh ke error konstruktor generik
   bertutor `Arena[T].new()`. Ejaan bound di dalam kurung siku
@@ -770,18 +772,18 @@ compiler tidak dijalankan lokal (bukti CI).
   dokumen aktif (SPEC, FFI F-LEX-11, SFI Keywords, invariant P3):
   kata non-keyword adalah identifier biasa, penolakan kontekstual
   generik; entri R sintaks legacy di lampiran ini dihapus lane
-  integrasi13, bukan di sini, agar tidak duplikasi. (Signature
+  batch integrasi 13, bukan di sini, agar tidak duplikasi. (Signature
   `claw.toml` waktu itu belum dihapus; penghapusannya mendarat
   24 Des 2026, lihat delta terakhir.)
   Ledger G2 tidak berubah oleh irisan ini (509 ID, 96 diterima /
   289 diputuskan / 124 diusulkan di tree gabungan sesudah
-  penghapusan baris legacy lane integrasi13). Sumber CL23
+  penghapusan baris legacy lane batch integrasi 13). Sumber CL23
   legacy-soft-delete-gapfill.
 
 ### Anchor Show; Id/Arena/Pool Show tetap R (23 Des 2026)
 
 - **Delta entri**: tidak ada entri/status baru (total tetap
-  117/8/67/2 dari 194 sesudah integrasi12 + payload choice borrowed + String.from staged); entri `Show` kontainer/tulisan
+  117/8/67/2 dari 194 sesudah batch integrasi 12 + payload choice borrowed + String.from staged); entri `Show` kontainer/tulisan
   tangan/`ArenaError` (kelompok 10) dan entri f-string
   interpolasi (kelompok 8) diperluas ke `Anchor[T]`, yang
   mencetak persis bentuk konstruksinya `Anchor.new(payload)`
@@ -790,7 +792,7 @@ compiler tidak dijalankan lokal (bukti CI).
   bound `T: Show` cara yang sama
   (`revise_anchor_show_native.cat` exact debug+release +
   sanitizer, `anchor_show.cat` check-pass). `Id`/`Arena`/
-  `Pool` Show tetap R bernama by design — keputusan Setya
+  `Pool` Show tetap R bernama by design — keputusan desain teratifikasi
   23 Des 2026: ketiganya tidak bisa di-`Show` di posisi
   mana pun (`.show()`, f-string, field derive, bound
   generik), diagnostiknya bertutor mengambil elemen lewat
@@ -802,15 +804,15 @@ compiler tidak dijalankan lokal (bukti CI).
   `bad_id_show_bound.cat` check-fail). Ini keputusan
   final, bukan residual menunggu keputusan. Ledger +1 baris `G2-ANCHOR-SHOW-NATIVE`
   (510 ID, 97 diterima / 289 diputuskan /
-  124 diusulkan pada irisan itu sesudah integrasi di atas integrasi12
-  as_str/to_string + docs self-hosting; tree gabungan integrasi15
+  124 diusulkan pada irisan itu sesudah integrasi di atas batch integrasi 12
+  as_str/to_string + docs self-hosting; tree gabungan batch integrasi 15
   509 ID, 96/289/124 sesudah penghapusan baris
-  `G2-PRD-14-LEGACY-SLICE` lane integrasi13). Sumber CL23 anchor-show-native.
+  `G2-PRD-14-LEGACY-SLICE` lane batch integrasi 13). Sumber CL23 anchor-show-native.
 
 ### Pembersihan permukaan method posisi byte (23 Des 2026)
 
 - **Delta entri**: tidak ada entri/status baru dari irisan ini
-  (total gabungan integrasi15 117/8/64/2 dari 191 sesudah
+  (total gabungan batch integrasi 15 117/8/64/2 dari 191 sesudah
   pembersihan nama mati di bawah dan penghapusan entri R
   kelompok 7 nama konstruktor Arena; 194 di atas main `b18d662`
   sebelum penghapusan dua entri R kelompok 4); entri R kelompok 8 yang dulu memuat nama
@@ -831,7 +833,7 @@ compiler tidak dijalankan lokal (bukti CI).
 
 - **Delta entri**: dua entri R kelompok 4 dihapus total di sini
   dan entri R kelompok 7 nama konstruktor Arena hilang total di
-  gabungan integrasi15 (total gabungan di atas main `daebbab`
+  gabungan batch integrasi 15 (total gabungan di atas main `daebbab`
   117/8/64/2 dari 191, dari 117/8/67/2 dari 194): entri sub-view teks/Span bernama lama
   dan entri sintaks legacy. Nama-nama itu bukan lagi permukaan
   yang ditolak bernama: method tak dikenal di `Str`/`String`
@@ -867,17 +869,17 @@ compiler tidak dijalankan lokal (bukti CI).
   belum dipin); entri berbentuk signature adalah error generik
   kunci config tak dikenal yang menutor `foreign c { ... }` di
   kode, dipanggil di `raw { }` di balik wrapper safe.
-  Breaking, keputusan Setya 24 Des 2026. Ledger G2 tidak
+  Breaking, keputusan desain teratifikasi 24 Des 2026. Ledger G2 tidak
   berubah (tanpa label baru; baris `G2-PRD-22-FOREIGN`
   diperbarui redaksi dan buktinya). Sumber changelog
   `2026-12-24-claw-toml-signature-removal`.
 
-### Rekonsiliasi integrasi17 di basis `941f1e1` (24 Des 2026)
+### Rekonsiliasi batch integrasi 17 di basis `941f1e1` (24 Des 2026)
 
 - **Delta entri**: satu entri N baru kelompok 5 (rekursi fn +
   stack guard) — total 118/7/64/2 dari 191, dari 117/7/64/2
   dari 190. Rekursi sebelumnya hanya implisit di entri `fn`
-  kelompok 2; guard stack keputusan Setya 24 Des 2026
+  kelompok 2; guard stack keputusan desain teratifikasi 24 Des 2026
   (handler SIGSEGV+sigaltstack, pesan fatal bernama, exit 101)
   membuatnya batas bentuk yang tercatat eksplisit. Entri lain
   tidak berubah status; yang berubah redaksi/deskripsi agar
@@ -915,7 +917,7 @@ compiler tidak dijalankan lokal (bukti CI).
   (probe workspace), dan `of` hari ini identifier biasa
   (`val of = 41` lolos check) tanpa bentuk generic yang
   diterima/ditolak bernama. Keduanya dicatat sebagai perilaku
-  aktual; ratifikasi/bentuk finalnya tetap keputusan Setya,
+  aktual; ratifikasi/bentuk finalnya tetap keputusan desain teratifikasi,
   tidak diputuskan di rekonsiliasi ini.
 - **Ledger G2**: dihitung ulang mekanis dari kolom Label
   baris tabel `| G2-... |` pada basis ini — 509 ID =
@@ -923,7 +925,7 @@ compiler tidak dijalankan lokal (bukti CI).
   124 `[diusulkan]`, sama dengan ringkasan ledger (basis
   hitungan kini tertulis eksplisit di ringkasan itu). Tidak
   ada baris/label baru untuk stack guard atau taksonomi
-  CAT01xx (integrasi17 juga tidak menambahkannya; keduanya
+  CAT01xx (batch integrasi 17 juga tidak menambahkannya; keduanya
   bukan irisan semantik G2 tersendiri di ledger hari ini).
   Redaksi baris `G2-PRD-15-CONFIG-LINK` dan
   `G2-PRD-15-CONFIG-DUPLICATE` diselaraskan ke penghapusan
@@ -951,7 +953,7 @@ compiler tidak dijalankan lokal (bukti CI).
   terbukti native exact. Banner dua dokumen rencana bertanggal
   yang masih menyebut kode/backend pensiun sebagai hidup
   diselaraskan; isi historisnya tidak ditulis ulang. Yang
-  ambigu tetap keputusan Setya dan tidak diubah di sini:
+  ambigu tetap keputusan desain teratifikasi dan tidak diubah di sini:
   `span()` utuh di samping `span(a, b)`, `@inline` disebut PRD
   §22 butir 7 vs daftar annotation tertutup, aritmetika `Char`,
   permukaan byte scan/range dan `starts_with`/`ends_with`/
@@ -969,7 +971,7 @@ compiler tidak dijalankan lokal (bukti CI).
   121/6/62/2 dari 191, dari 118/7/64/2; kelompok 7
   15/0/5/0 dari 12/1/7/0): tipe/storage/field `Set`/`Map`
   C→N, literal/metode/scan Set/Map R→N, dan
-  tipe/`default()`/metode/scan `Queue` R→N. Setya menyetujui
+  tipe/`default()`/metode/scan `Queue` R→N. Keputusan desain teratifikasi menyetujui
   rekomendasi Set/Map/Queue 24 Des 2026 — kontrak builtin `Hash`
   (`hash() -> UInt64`) + `Equal` (`equal(ref Self) -> Bool`),
   builtin skalar/teks + `@derive(Hash, Equal)` shape + manual
@@ -994,13 +996,13 @@ compiler tidak dijalankan lokal (bukti CI).
   101/284/124). `Show` Set/Map/Queue, `get_mut`, indeks, dan
   literal Queue tetap R/staged bernama.
 
-### `Unit` `Hash`+`Equal` builtin (keputusan Setya 24 Des 2026)
+### `Unit` `Hash`+`Equal` builtin (keputusan desain teratifikasi 24 Des 2026)
 
 - **Delta entri**: tidak ada entri/status baru (total tetap
   121/6/62/2 dari 191; kelompok 7 tetap 15/0/5/0). Yang berubah
   cakupan di dalam entri `Set[T]`/`Map[K, V]` dan `Queue[T]` yang
   sudah N: konflik posisi `Unit` (PRD/spec-semantics 11) ditutup
-  Setya dengan memberi `Unit` `Hash`+`Equal` builtin — hash satu
+  Keputusan desain teratifikasi dengan memberi `Unit` `Hash`+`Equal` builtin — hash satu
   konstanta tetap, equality selalu `true` — sehingga `Set[Unit]`
   (paling banyak satu elemen), kunci `Map[Unit, V]` (satu kunci,
   insert ganti value), `().hash()`/`equal(ref)` langsung, bound
@@ -1013,7 +1015,7 @@ compiler tidak dijalankan lokal (bukti CI).
   `G2-PRD-2-HASH-EQUALITY`/`G2-PRD-2-EQUALITY` dan celah
   `G2-PRD-22-CHAR-STRING-UNIT` disamakan ke keputusan ini.
 
-### Zero-size di semua kontainer (keputusan Setya 25 Des 2026)
+### Zero-size di semua kontainer (keputusan desain teratifikasi 25 Des 2026)
 
 - **Delta entri**: tidak ada entri/status baru (total tetap
   121/6/62/2 dari 191). Yang berubah cakupan di dalam entri
@@ -1023,7 +1025,7 @@ compiler tidak dijalankan lokal (bukti CI).
   ukuran 0, alignment 1) yang sebelumnya ditolak bernama di
   admission untuk semua kontainer kecuali `Arena` kini sah di
   semuanya dan di generik fn/metode/shape, atas keputusan
-  Setya 25 Des 2026 "Tetap dummy dulu, buktikan semantik,
+  Keputusan desain teratifikasi 25 Des 2026 "Tetap dummy dulu, buktikan semantik,
   optimasi tanpa alokasi menyusul". `@derive(Hash, Equal)`
   zero-size adalah hash konstanta tetap + equality selalu
   `true` sejajar `Unit` (`Set[Empty]` maks satu elemen,
@@ -1052,7 +1054,7 @@ compiler tidak dijalankan lokal (bukti CI).
   (`vec[make(), green]` dan `vec[green, make()]`); kunci dan
   nilai Map adalah pool penentu terpisah, jadi sibling nilai
   tidak menentukan kunci bare. Aturan yang sama dengan branch
-  tail sibling dan argumen generik (integrasi23): tepat satu
+  tail sibling dan argumen generik (batch integrasi 23): tepat satu
   kandidat sibling yang mendeklarasikan case menentukan,
   semua elemen bare tetap `CAT0116`, sibling salah choice
   adalah mismatch `CAT0101` yang menamai kedua sisi ("the
@@ -1166,7 +1168,7 @@ compiler tidak dijalankan lokal (bukti CI).
 - **Delta entri**: tidak ada entri/status/hitungan baru (total
   tetap 121/6/62/2 dari 191, sama sebelum dan sesudah
   rekonsiliasi ini). Yang basi adalah header: ia masih menyebut
-  basis PR #121 padahal isi entri sudah sampai integrasi23 +
+  basis PR #121 padahal isi entri sudah sampai batch integrasi 23 +
   bare-case koleksi, dan paragraf hitungan masih menyebut rantai
   basis lama + ledger terhitung di basis lama itu. Header,
   paragraf hitungan, definisi singkatan sumber (CL24/CL25 kini
@@ -1198,7 +1200,7 @@ compiler tidak dijalankan lokal (bukti CI).
   `CAT0110`), dan `val of = 41` tetap lolos sementara bentuk
   generic `of` tetap parse error generik `CAT0002`, bukan
   penolakan bernama; ratifikasi/bentuk final keduanya tetap
-  keputusan Setya. Enam `C` tetap `C`: deklarasi `contract`
+  keputusan desain teratifikasi. Enam `C` tetap `C`: deklarasi `contract`
   signature saja (dispatch implementasinya native exact 42,
   `claw mir` hanya membawa tag `contract=` pada fn/call tanpa
   representasi deklarasi contract), doc comment `///`
@@ -1260,7 +1262,7 @@ compiler tidak dijalankan lokal (bukti CI).
   `revise_pool_unit_payload.cat`), sejajar bunyi
   spec/semantics butir 12 dan baris Arena/Pool yang sudah N
   untuk payload zero-size; probe koleksi adversarial
-  integrasi28 (66 program sah exact, termasuk Unit
+  batch integrasi 28 (66 program sah exact, termasuk Unit
   Arena/Pool) mengonfirmasi perilaku main `01a75566`.
   `Unit` dikeluarkan dari baris R itu dan disebut eksplisit
   di baris Arena/Pool; payload borrowed/nested `Anchor`
@@ -1298,10 +1300,10 @@ compiler tidak dijalankan lokal (bukti CI).
 ### `Map.get_mut` (26 Des 2026)
 
 - **Delta entri**: tidak ada entri/status baru dari lane ini (total
-  sesudah union integrasi31 195 entri 124N/6C/63R/2?; ledger G2 tetap 509 ID
+  sesudah union batch integrasi 31 195 entri 124N/6C/63R/2?; ledger G2 tetap 509 ID
   101/284/124, label `G2-PRD-2-MAP` tidak berubah). Yang
   berubah cakupan di dalam entri kelompok 7 metode Set/Map
-  yang sudah N: Setya menyetujui `Map.get_mut(ref K) ->
+  yang sudah N: Keputusan desain teratifikasi menyetujui `Map.get_mut(ref K) ->
   Maybe[ref mut V]` receiver `ref mut` persis bentuk itu —
   kunci read-only (owned/`ref mut` key ditolak bernama
   berkode), borrow value eksklusif terikat owner
@@ -1318,7 +1320,7 @@ compiler tidak dijalankan lokal (bukti CI).
   `revise_map_get_mut_native.cat` +
   `revise_map_get_mut_workspace/` exact debug+release,
   changelog `2026-12-26-map-get-mut`.
-### Closure ref-pointee/provenance/tuple integrasi31 (26 Des 2026)
+### Closure ref-pointee/provenance/tuple batch integrasi 31 (26 Des 2026)
 
 - **Delta entri**: field tuple closure owned R→N (kelompok 8),
   total 124/6/63/2 dari 195; ledger G2 tetap 101/509. Entri
@@ -1327,18 +1329,18 @@ compiler tidak dijalankan lokal (bukti CI).
   double-drop, guard store pick/view-shape, assign lewat
   tangkapan carrier `CAT0114`, return carrier generik exact.
   Provenance `fn` lintas frame (return closure tangkapan
-  carrier parameter) tetap `CAT0202` dan keputusan Setya —
+  carrier parameter) tetap `CAT0202` dan keputusan desain teratifikasi —
   bukti + opsi di changelog
   `2026-12-26-closure-ref-pointee-provenance-tuple`, tidak
   diratifikasi di sini. Basis header dinaikkan `990b742e` →
   `305074c7` sesuai disiplin basis checker.
 
-### Provenance fn implisit integrasi32 (26 Des 2026)
+### Provenance fn implisit batch integrasi 32 (26 Des 2026)
 
 - **Delta entri**: tidak ada entri/status baru; total tetap
   124/6/63/2 dari 195, ledger G2 tetap 101/509. Entri
   carrier closure kelompok 8 diperluas: provenance `fn`
-  implisit dari parameter sumber (keputusan Setya) membuat
+  implisit dari parameter sumber (keputusan desain teratifikasi) membuat
   return/store closure `move` tangkapan carrier parameter
   sah lintas frame exact debug+release, dengan guard
   mutasi/move/drop/reassign sumber selagi closure hidup,
@@ -1347,8 +1349,10 @@ compiler tidak dijalankan lokal (bukti CI).
   dan sumber tak terbukti `CAT0202` bertutor owning
   capture. Audit P2-1: tangkapan `ref mut String`
   berpointee owned dengan `len()` baca-saja exact.
-  `Vec[fn() -> ref Pool]` tetap ditolak `CAT0114` payload
-  borrowed view dan `Maybe[fn]` terjaga provenance-nya;
+  `Vec[ref Pool]` tetap ditolak `CAT0114` payload
+  borrowed view (`Vec[fn() -> ref Pool]` sah, dikoreksi
+  audit P3 batch integrasi 33 di delta terakhir) dan
+  `Maybe[fn]` terjaga provenance-nya;
   tidak ada lubang escape static. Bukti fixture frontend
   `revise_closure_provenance_implicit.cat` +
   `revise_bad_closure_provenance_*.cat`, native
@@ -1357,14 +1361,14 @@ compiler tidak dijalankan lokal (bukti CI).
   `2026-12-26-closure-implicit-provenance`. Basis header
   dinaikkan `305074c7` → `0663d229` sesuai disiplin basis
   checker.
-### Foreign `as_c_str` + link libraries integrasi32 (26 Des 2026)
+### Foreign `as_c_str` + link libraries batch integrasi 32 (26 Des 2026)
 
 - **Delta entri**: kelompok 9 tiga entri R lama (`raw CStr`
   termasuk `as_c_str`, penautan non-libc, tipe raw katalog)
   dipecah menjadi dua entri N dan tiga entri R: total
   195 → 197 entri, 124N/6C/63R/2? → 126N/6C/63R/2?; ledger
   G2 tetap 509 ID 101/284/124, label `G2-PRD-22-FOREIGN`
-  tidak berubah. Keputusan Setya persis: "as_c_str pinjaman
+  tidak berubah. Keputusan desain teratifikasi persis: "as_c_str pinjaman
   raw/foreign saja, interior NUL Result, return CStr
   ditolak, link libraries di claw.toml." API
   `Str/String.as_c_str() -> Result[raw CStr, CStrError]`
@@ -1379,3 +1383,26 @@ compiler tidak dijalankan lokal (bukti CI).
   `revise_foreign_c_cstr_native.cat` +
   `revise_foreign_c_link_m/` exact debug+release, changelog
   `2026-12-26-foreign-c-as-c-str-link-libraries`.
+
+### Residual batch integrasi 33 + audit P3 (26 Des 2026)
+
+- **Delta entri**: tidak ada entri/status baru; total tetap
+  197 entri 126N/6C/63R/2?, ledger G2 tetap 101/509.
+  Entri carrier closure kelompok 8 diperluas: closure
+  tersimpan kontainer menjaga owner sampai last-use
+  kontainer, bukan sampai drop, exact debug+release
+  (`revise_closure_container_last_use_native.cat`);
+  mutasi lalu call lagi, termasuk lewat alias, tetap
+  `CAT0202` (`revise_bad_closure_container_*.cat`).
+  Koreksi audit P3: `Vec[fn() -> ref Pool]` sah —
+  deklarasi kosong, literal, dan push grabber
+  `fn() -> ref mut Pool` exact debug+release
+  (`revise_fn_return_downgrade_native.cat`), karena
+  return signature diserahkan saat call, bukan storage
+  tersimpan; yang tetap `CAT0114` adalah payload
+  borrowed view `Vec[ref Pool]`. Downgrade hanya
+  melemahkan return `fn` `ref mut` → `ref`; parameter
+  dan kontainer `fn` invariant, upgrade `ref` →
+  `ref mut` tetap `CAT0101`. Klaim claim sequential
+  panic tidak berubah. Basis header dinaikkan
+  `c32a3010` → `7c05a054` sesuai disiplin basis checker.

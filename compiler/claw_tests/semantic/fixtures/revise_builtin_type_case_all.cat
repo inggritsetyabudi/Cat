@@ -1,4 +1,4 @@
-// Builtin type and contract names are case-insensitive (Setya,
+// Builtin type and contract names are case-insensitive (ratified design decision,
 // 2026-12-23): every builtin below is the same type as its
 // PascalCase spelling, in every type position. User types stay
 // PascalCase (revise_bad_builtin_user_type_case.cat).

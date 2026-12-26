@@ -1,5 +1,5 @@
 // An owned (`move`-capture) closure as a tuple field
-// (integrasi31): the fat pointer's environment drops exactly
+// (integration batch 31): the fat pointer's environment drops exactly
 // once with the tuple, like a shape field or Vec element.
 // Direct tuple values only -- embedding the tuple in another
 // type stays CAT0113, a borrow-capture closure field stays

@@ -22,7 +22,7 @@ shape's private surface.
   and non-`share` fields stay fully usable inside the defining
   module (`reveal`/`rotate` in the fixture).
 - View shapes stay exempt, matching the shape-literal rule: their
-  cross-module surface is still Setya's open decision, untouched
+  cross-module surface is still an open design decision, untouched
   here. Cross-module contract export (`share contract`) likewise
   stays rejected by name.
 - An inherent `implements` block for an imported shape (or choice)

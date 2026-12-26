@@ -1,4 +1,4 @@
-// Manual Hash/Equal (Setya, 2026-12-24): a choice derives
+// Manual Hash/Equal (ratified design decision, 2026-12-24): a choice derives
 // neither contract, so both are written by hand; the manual
 // implementations are honoured by Set/Map key checks and by
 // direct hash()/equal(ref other) calls.

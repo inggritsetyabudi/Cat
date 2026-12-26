@@ -80,7 +80,7 @@ SPECS = [
     (7, 'RAW-REGISTERS', 171, 'akses register lewat `raw`', 'Akses register pada profil bare memakai raw.'),
     (7, 'INTERRUPT-HANDLER', 171, 'penangan interupsi sebagai fungsi khusus', 'Penangan interupsi pada profil bare berupa fungsi khusus, tanpa signature baru yang disimpulkan.'),
     (7, 'ARENA-OFFICIAL-STAGE', 172, 'Arena resmi pertama kali di sini', 'Arena resmi ditargetkan pertama kali pada profil embedded; eksperimental dan pengecualian gerbang v1 tetap owner PLAN.'),
-    (7, 'ARENA-FIXED-POOL', 172, 'pool memori tetap di atas buffer yang kamu sediakan (tanpa heap)', 'Arena merupakan pool tetap tanpa heap pada buffer yang disediakan pemakai.'),
+    (7, 'ARENA-FIXED-POOL', 172, 'pool memori tetap di atas buffer yang disediakan pemakai (tanpa heap)', 'Arena merupakan pool tetap tanpa heap pada buffer yang disediakan pemakai.'),
     (7, 'ARENA-READ-ONLY', 172, 'data diisi sekali lalu hanya dibaca (`ref[a]`)', 'Data Arena diisi sekali lalu dibaca melalui ref[a].'),
     (7, 'ARENA-PLAIN-TYPES', 172, 'hanya tipe polos', 'Arena hanya menyimpan tipe polos.'),
     (7, 'ARENA-ALLOC-REF', 172, '`alloc` memakai `ref Arena`', 'alloc Arena memakai ref Arena.'),

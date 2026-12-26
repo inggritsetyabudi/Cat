@@ -1,6 +1,6 @@
 # Static Pool + `take()` (21 Dec 2026)
 
-Setya's decision (2026-12-21) resolving the PRD section 22 point 14
+the ratified design decision (2026-12-21) resolving the PRD section 22 point 14
 fixed-address conflict: a `static` Pool is admitted in the `take()`
 form, without weakening the static drop rule.
 

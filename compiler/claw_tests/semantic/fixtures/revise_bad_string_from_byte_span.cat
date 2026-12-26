@@ -1,6 +1,6 @@
 // Span[UInt8] bytes need a ratified UTF-8 validation and
 // failure shape before String.from can accept them; staged
-// by name until then (Setya, 2026-12-23).
+// by name until then (ratified design decision, 2026-12-23).
 fn main() -> Int32 {
     val bytes: Array[UInt8, 2] = [97_UInt8, 98_UInt8]
     val owned = String.from(bytes.span(0, 2))

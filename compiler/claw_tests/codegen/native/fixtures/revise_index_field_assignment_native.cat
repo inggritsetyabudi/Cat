@@ -1,4 +1,4 @@
-// Field assignment through an index (integrasi29 audit
+// Field assignment through an index (integration batch 29 audit
 // P2-2), exact debug and release: hs[0].s / view[1].s write
 // the element storage itself, the right-hand side may read
 // the old field, and a compound assignment recomputes the

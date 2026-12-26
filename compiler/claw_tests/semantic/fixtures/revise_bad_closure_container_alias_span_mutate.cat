@@ -1,0 +1,18 @@
+// Stored through a writable Span[fn] aliasing a parameter
+// container the caller calls after the source changes:
+// the alias's last use must not release the guard.
+fn fill(a: ref mut Vec[Int32], fs: ref mut Vec[fn() -> Int32]) {
+    val s = a.span()
+    var view = fs.span()
+    view[0] = move || s[0]
+    println(view[0]())
+    a.push(4)
+}
+
+fn main() -> Int32 {
+    var a = vec[1, 2, 3]
+    var fs: Vec[fn() -> Int32] = vec[|| 7]
+    fill(ref mut a, ref mut fs)
+    println(fs[0]())
+    return 0
+}

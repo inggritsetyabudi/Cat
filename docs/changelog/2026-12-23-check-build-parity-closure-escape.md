@@ -1,6 +1,6 @@
 # Paritas `claw check` vs `build`: closure escape + static `take()` — 23 Des 2026
 
-Di atas `d2004ef` (main, PR #110). Lokal, belum push.
+Di atas `d2004ef` (main, PR #110). Dikerjakan lokal; saat catatan ditulis belum di-push.
 Sumber: audit 23 Des 2026 (`borrow.md`/`false-accept.md`):
 enam pola lolos `claw check` dan baru ditolak saat `build`
 (MIR drop-while-borrowed / borrowed-again), plus konflik

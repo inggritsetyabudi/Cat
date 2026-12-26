@@ -1,8 +1,8 @@
 # Paritas closure/carrier, field-disjoint, reinisialisasi pick — 26 Des 2026
 
-Lane closure/paritas integrasi30 (basis integrasi29 lokal
+Slice closure/paritas integration batch 30 (basis integration batch 29 lokal
 `3d1db962` di atas main `ecb1fe60`) menutup residual
-closure/carrier integrasi29 dan temuan audit Koda soal
+closure/carrier batch integrasi 29 dan temuan audit eksternal independen soal
 analisis moved pick, tanpa menyederhanakan semantik bentuk
 sah menjadi bentuk trivial.
 
@@ -65,7 +65,7 @@ whole-root konservatif.
 
 ## Reinisialisasi pick
 
-Temuan Koda terverifikasi: ekstraksi
+External audit finding terverifikasi: ekstraksi
 `Maybe[Wrap[Pool]]` dengan tulis-kembali di kasus `Some`
 dan kasus `None` tanpa payload menghasilkan nilai exact,
 tetapi membaca holder sesudah pick ditolak `CAT0201`

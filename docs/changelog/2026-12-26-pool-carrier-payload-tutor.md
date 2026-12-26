@@ -1,6 +1,6 @@
 # Pool payload carrier Maybe/choice/Map, tutor jujur, carrier owned — 26 Des 2026
 
-Lane integrasi30 dari temuan audit Koda (Pool payload
+Irisan batch integrasi 30 dari temuan audit eksternal independen (Pool payload
 Maybe/choice/Map tidak bisa dimutasi di tempat `CAT0112`,
 help menunjuk `var`/`ref mut` yang tidak tersedia di binding
 pola/`get`, Map tanpa `get_mut`), basis i29 lokal `3d1db962`.
@@ -71,12 +71,12 @@ soundness yang lebih mahal dari laporan awal.
    ownership statements, dan MIR — liveness satu-satunya
    yang menyimpang.
 5. **Map tanpa `get_mut`: benar, dan tetap keputusan
-   Setya.** Value Map tidak bisa dimutasi di tempat lewat
+   penulis.** Value Map tidak bisa dimutasi di tempat lewat
    binding `get`; bentuk sah hari ini `insert(key, value)`
    mengganti value dan mengembalikan yang lama (exact,
-   termasuk lewat carrier Pool/Arena). Lane ini tidak
+   termasuk lewat carrier Pool/Arena). irisan ini tidak
    menambah `Map.get_mut`/`Set.get_mut` dan tidak
-   mengarang sintaks; opsi untuk Setya di bawah.
+   mengarang sintaks; opsi untuk maintainer di bawah.
 
 ## Fix
 
@@ -119,7 +119,7 @@ soundness yang lebih mahal dari laporan awal.
 
 Semantik permukaan tidak berubah: assignment langsung ke
 hasil `get_mut(...)` tetap ditolak menunggu keputusan
-Setya, `Map`/`Set` tetap tanpa `get_mut`, binding pola
+penulis, `Map`/`Set` tetap tanpa `get_mut`, binding pola
 tetap read-only. Yang berubah hanya klasifikasi yang salah
 dan tutor yang menunjuk bentuk yang tidak ada/bohong.
 
@@ -149,20 +149,20 @@ negatif baru). ctest relevan hijau: `mir-analysis`,
 `diagnostic-quality` (termasuk 2 kasus tutor baru) 4/4;
 `native-direct-integration` 1/1 (fixture carrier baru exact
 debug+release di dalamnya); `property-fuzz-gate` +
-`native-alloc-fault` 2/2. Probe lane sesudah fix: alloc/
+`native-alloc-fault` 2/2. Probe irisan sesudah fix: alloc/
 carrier/try-pick sah exact debug+release, pasangan berbahaya
 (reset/alloc/dua get_mut/RHS membaca owner/reset di cabang
 try) ditolak `CAT0202` di check, move-out payload ditolak
 `CAT0101`, stale/foreign try terpin di fixture native,
 temporary owned sungguhan tetap `CAT0201`.
-`native-default-matrix` tidak selesai di lane ini (timeout
-110 dtk di bawah kontensi CPU lane paralel, tanpa kegagalan
+`native-default-matrix` tidak selesai di irisan ini (timeout
+110 dtk di bawah kontensi CPU pekerjaan paralel, tanpa kegagalan
 tercatat); integrasi yang menjalankan gate penuh termasuk
 subset sanitizer.
 
-## Keputusan yang menunggu Setya
+## Keputusan desain yang masih terbuka
 
-Dua permukaan yang tidak disentuh lane ini karena keputusan
+Dua permukaan yang tidak disentuh irisan ini karena keputusan
 terunda:
 
 1. **`Map.get_mut`/`Set.get_mut`** (method baru): mutasi
@@ -176,7 +176,7 @@ terunda:
    Simple — (a) cermin persis `get` dan `try_get_mut`
    Arena/Pool, (b) satu cara tetapi memaksa bangun value
    baru untuk mutasi kecil. Rekomendasi: (a) untuk Map
-   saja bila Setya mau; tidak diimplementasikan di lane ini.
+   saja bila diputuskan kemudian; tidak diimplementasikan di irisan ini.
 2. **Assignment langsung `get_mut(...) = value`**:
    pilihan lama di changelog
    `2026-12-24-get-mut-assign-diagnostic` tetap berlaku;

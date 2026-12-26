@@ -1,9 +1,9 @@
-# Rencana perapian struktur/nama Cat — untuk Setya, 11 Des 2026
+# Rencana perapian struktur/nama Cat — 11 Des 2026
 
 > **Banner (diperbarui 24 Des 2026):** dokumen rencana bertanggal ini historis. Runtime C dan jalur legacy `--native-backend=clang` sudah pensiun (flag ditolak sebagai opsi build tak dikenal generik, backend satu-satunya `llvm-direct-lld`); varian tanpa LLVM frontend-only; Fase 4 selesai 20 Des 2026: token `llvm-object`/`llvm-direct`, emitter teks, dan alias perintah IR lama pensiun (sejak 23 Des 2026 opsi/perintah tak dikenal generik), tanpa link `clang` eksternal. Sebutan legacy/runtime C di bawah dibaca sebagai keadaan saat rencana ditulis, bukan kontrak saat ini — lihat `docs/compiler/STATUS.md` dan `docs/getting_started/CLI.md`.
 
 
-Standar libwk Setya: folder nyata per tanggung jawab, build logic
+Standar libwk the author: folder nyata per tanggung jawab, build logic
 terdelegasi ke fragment CMake, satu sumber kebenaran daftar source,
 snake_case deskriptif, tanpa singkatan alay, komentar pendek teknis,
 cek unused code + includes setelah setiap slice, tree rapi bukan
@@ -65,9 +65,9 @@ Kode baru lahir rapi: `codegen/llvm_direct.h`,
 `codegen/direct/admission.*`, `codegen/direct/types.*`,
 `codegen/direct/builder.*`, `codegen/native_object_internal.h`;
 berikutnya `native/link/`, `native/runtime/`. Tidak ada rename/
-split file lama di diff fitur ini, agar diff bisa direview Setya.
+split file lama di diff fitur ini, agar diff bisa direview maintainer.
 Diff stat perapian dilaporkan terpisah dari diff fitur.
 Sisa file besar di atas belum dirapikan pada irisan ini, alasannya:
-urutan Setya — baseline, desain, irisan native terukur dulu;
+urutan penulis — baseline, desain, irisan native terukur dulu;
 perapian besar adalah slice tersendiri berikutnya, bukan ditunda
 diam-diam dan bukan disederhanakan.

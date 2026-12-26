@@ -1,4 +1,4 @@
-// Union integrasi32: calling a parameter maker carries
+// Union integration batch 32: calling a parameter maker carries
 // the maker's implicit provenance into the result, so
 // `wrap(m) { return m() }` borrows from `m` exactly as
 // returning `m` would; the source owner may change only

@@ -562,7 +562,7 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
         // `Span`, a carrier wrapping one) copies the view bits
         // into the heap environment; it does not own the viewed
         // storage. That is admitted exactly like the `Span`
-        // and `Maybe[Str]` spellings (integrasi30 parity: the
+        // and `Maybe[Str]` spellings (integration batch 30 parity: the
         // top-level `Str`/`ref` form was the odd one out): the
         // ownership capture guard keeps the owner alive and
         // unmutated while the closure may still run, and

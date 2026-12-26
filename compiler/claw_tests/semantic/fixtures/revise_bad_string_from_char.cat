@@ -1,6 +1,6 @@
 // Char is a plausible future String.from source, but no
 // non-Str source is ratified yet, so it is staged by name
-// instead of silently accepted (Setya, 2026-12-23).
+// instead of silently accepted (ratified design decision, 2026-12-23).
 fn main() -> Int32 {
     val owned = String.from('a')
     println(owned.as_str())

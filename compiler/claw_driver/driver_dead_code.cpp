@@ -78,7 +78,7 @@ struct BindingInfo {
     bool reportable = false;
     bool used = false;
     // Declared `var x: T` / `val x: T` with no initializer
-    // (Setya, 2026-12-22): legal, but it must be assigned before any
+    // (ratified design decision, 2026-12-22): legal, but it must be assigned before any
     // use, and a binding that is never assigned at all earns
     // its own warning instead of the generic unused one.
     bool declaredUninitialized = false;
@@ -493,7 +493,7 @@ private:
     // included), whose payload binding is written through,
     // not read. The wrapper form used to earn a false
     // CAT0301 on a write-only payload binding, which release
-    // then rejected (integrasi32 audit P2-2).
+    // then rejected (integration batch 32 audit P2-2).
     bool isTryGetMutResult(const Expr* expr) {
         if (!expr) return false;
         const std::string member = memberCallName(expr);
@@ -585,7 +585,7 @@ private:
             if (binding->reportable && !binding->used &&
                 binding->declaredUninitialized && !binding->everAssigned) {
                 // Declared without an initializer and never
-                // assigned anywhere: the specific warning Setya
+                // assigned anywhere: the specific warning the author
                 // asked for (2026-12-22), in place of the generic
                 // unused one. A use would already be an
                 // uninitialized-value error, so this only fires

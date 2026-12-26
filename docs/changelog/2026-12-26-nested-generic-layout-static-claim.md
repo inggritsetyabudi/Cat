@@ -1,7 +1,7 @@
 # Layout generik bersarang finite + claim static Pool — 26 Des 2026
 
 Menutup residual layout cycle nominal dan dua celah claim
-static Pool yang terbukti di basis `ecb1fe60` (integrasi28).
+static Pool yang terbukti di basis `ecb1fe60` (batch integrasi 28).
 
 ## Layout: instansiasi bersarang finite bukan cycle
 

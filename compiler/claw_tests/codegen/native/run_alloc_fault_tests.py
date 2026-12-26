@@ -15,7 +15,7 @@ code-reviewed claims:
   leaves the arena unchanged, and a retry stores it.
 - Queue.try_push mirrors Vec.try_push over owned elements.
 - Vec[Empty]/Queue[Empty] try_push at the one-byte dummy stride
-  (zero-size elements, Setya 2026-12-25): the failed growth
+  (zero-size elements, ratified design decision 2026-12-25): the failed growth
   returns the element exactly once, and the 8-byte buffer
   allocation/free report balances in both runs.
 - Infallible Vec.push, Set.insert, Map.insert, Queue.push and
@@ -65,7 +65,7 @@ QUEUE_OWNED_TRY = (
     "5\n4\n10\nstored\n5\n15\n",
 )
 QUEUE_OWNED_REPORT = "alloc-report size=6 allocations=2 frees=2 overflow=0\n"
-# Zero-size elements (Setya, 2026-12-25): cap 4 -> 8 at the
+# Zero-size elements (ratified design decision, 2026-12-25): cap 4 -> 8 at the
 # one-byte dummy stride is an 8-byte realloc; the report pins
 # that buffer allocated and freed exactly once.
 VEC_ZERO_TRY = (

@@ -1,4 +1,4 @@
-// Closure transient carrier (integrasi29): a borrow-capture
+// Closure transient carrier (integration batch 29): a borrow-capture
 // closure over a Span/Str/ref/Maybe[Span] carrier that does
 // not escape ends its guard at the call/last use, so the
 // owner may mutate afterwards. Immediate, argument, named,

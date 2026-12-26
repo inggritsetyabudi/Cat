@@ -1,13 +1,13 @@
 # Perf generik bersarang + identitas generik `Str` — 26 Des 2026
 
-Menutup dua temuan P2 audit adversarial integrasi30 di basis
-integrasi29 lokal `3d1db962`, divalidasi mandiri RED dulu.
+Menutup dua temuan P2 audit adversarial integration batch 30 di basis
+integration batch 29 lokal `3d1db962`, divalidasi mandiri RED dulu.
 
 ## `check` eksponensial pada generik bersarang
 
 `val w: Wrap[Wrap[...[Int32]]]` + literal bersarang:
 kedalaman 10 0,12 dtk, 14 4,38 dtk, 16 28,7 dtk di mesin
-terbebani lane lain (audit: 17+ timeout 25 dtk), sumber
+terbebani slice lain (audit: 17+ timeout 25 dtk), sumber
 ~1 KB. Akar utama bukan layout (sudah termemoisasi):
 klasifikasi place MIR mengevaluasi panggilan rekursifnya
 tiga kali per parameter tipe — sekali per perbandingan

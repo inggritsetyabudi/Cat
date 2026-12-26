@@ -1,4 +1,4 @@
-# Semantic audit lane C — 19 Desember 2026 (lokal)
+# Semantic audit irisan C — 19 Desember 2026 (lokal)
 
 Audit adversarial permukaan yang sudah diterima (ownership/move/borrow,
 cast/operator, pick/try payload, modul/share, CLI strict) dengan probe
@@ -66,8 +66,8 @@ must-use Result/Maybe (statement/tuple/underscore), discard
 String/Vec/shape bare statement, rekursi shape/choice, duplikat
 field/fn, arity konstruktor/builtin, private member modul, dan CLI
 strict (opsi asing, `--release` ganda, argumen ekstra) semuanya sudah
-benar. Residual yang diketahui dan tidak diubah di lane ini: akses
+benar. Residual yang diketahui dan tidak diubah di irisan ini: akses
 field privat lintas modul dan literal shape lintas modul (sudah
 dieskalasi sebelumnya), `Anchor` bare statement hanya warning
 (di-drop cleanup, bukan leak), dan SPEC baris Arena yang masih
-menyebut Arena final belum terimplementasi (wilayah lane Arena).
+menyebut Arena final belum terimplementasi (wilayah irisan Arena).

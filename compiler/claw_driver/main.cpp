@@ -5,6 +5,7 @@
 #if defined(CLAW_ENABLE_LLVM_OBJECT)
 #include "claw_backend/codegen/llvm_direct.h"
 #endif
+#include "claw_frontend/diagnostics/compiler_stack.h"
 #include "claw_frontend/diagnostics/diagnostics.h"
 #include "claw_driver/native_build.h"
 #include "claw_ir/hir/hir.h"
@@ -29,7 +30,15 @@
 
 using namespace claw::driver::driver_detail;
 
-int main(int argc, char** argv) {
+namespace {
+
+// The whole driver runs on the provisioned compiler stack
+// (claw_frontend/diagnostics/compiler_stack.h): the parser
+// depth guards bound recursion, and the provisioned stack
+// makes every program inside those guards check the same
+// in Debug and Release builds instead of segfaulting on
+// the default 8 MB main-thread stack at -O0.
+int runClawMain(int argc, char** argv) {
     const bool requestedBuild = argc > 1 &&
         (std::string_view(argv[1]) == "build" || std::string_view(argv[1]) == "build-native" ||
          std::string_view(argv[1]) == "run");
@@ -325,7 +334,7 @@ int main(int argc, char** argv) {
             return;
         }
         projectWarningsEmitted = true;
-        // Cascade suppression (integrasi28), deliberately
+        // Cascade suppression (integration batch 28), deliberately
         // narrow: a dead-code warning the root error itself
         // caused is noise on top of that error -- a typo'd use
         // (`answr`, did-you-mean 'answer') makes its binding
@@ -883,4 +892,11 @@ int main(int argc, char** argv) {
     }
 
     return 0;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    return claw::frontend::runWithCompilerStack(
+        [argc, argv] { return runClawMain(argc, argv); });
 }

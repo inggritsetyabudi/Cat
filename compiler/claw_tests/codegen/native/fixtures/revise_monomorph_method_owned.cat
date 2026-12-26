@@ -10,7 +10,7 @@
 // through the same admission/builder path as hand-written
 // concrete code. Closures mentioning a type parameter
 // instantiate in slice 3 (revise_monomorph_closure.cat); a
-// `ref T` carrier capture lowers natively since integrasi29
+// `ref T` carrier capture lowers natively since integration batch 29
 // (revise_monomorph_ref_carrier_native.cat,
 // revise_monomorph_ref_capture_native.cat).
 shape Box[T] {

@@ -1,5 +1,5 @@
 // Arena/Pool carrier payloads that are themselves choices or
-// collections (integrasi30, Koda audit validated locally):
+// collections (integration batch 30, independent external audit validated locally):
 // Pool[Maybe[String], N], Pool[choice-with-owned-payload, N],
 // and Pool[Map[String, Int32], N] alloc in place, read through
 // get, mutate in place through a bound get_mut carrier

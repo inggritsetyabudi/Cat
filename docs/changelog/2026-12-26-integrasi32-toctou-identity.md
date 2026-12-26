@@ -1,11 +1,11 @@
-# 2026-12-26 — Integrasi32 TOCTOU: publish/removal terikat identity, LLD tak lagi menamai staging
+# 2026-12-26 — Integration batch 32 TOCTOU: publish/removal terikat identity, LLD tak lagi menamai staging
 
-Kontrak Setya tetap: output eksplisit boleh menimpa file
+Kontrak desain teratifikasi tetap: output eksplisit boleh menimpa file
 biasa yang ditunjuk user, tidak pernah source/input;
 symlink root eksplisit init/fmt sah ke target asli dan
 dinyatakan di help; guard implisit anti-clobber, bukan
-tanda tangan. Guard publish integrasi30/31 menahan 30 race
-symlink Koda, tetapi residual bentuk lain terbukti di basis
+tanda tangan. Guard publish batch integrasi 30/31 menahan 30 race
+symlink dari audit eksternal, tetapi residual bentuk lain terbukti di basis
 0663d229 dengan probe watcher hidup dan probe unit
 deterministik (swap dilakukan di titik race persisnya):
 validator hanya menilai bentuk isi, jadi file biasa lain
@@ -77,7 +77,7 @@ lewat nama), build debug/release/implisit/structured,
 rebuild di atas artefak sendiri, output symlink eksplisit,
 fmt/init symlink root, dan clean normal tetap exact.
 
-Gate lane (LLVM SDK 23.1.3, 0 warning): build product,
+Slice gate (LLVM SDK 23.1.3, 0 warning): build product,
 ctest driver-fs (probe deterministik baru 9a–9d/10/11)
 + native-object-api + syntax-form-inventory +
 frontend-inventory-audit, CLI status, build UX,

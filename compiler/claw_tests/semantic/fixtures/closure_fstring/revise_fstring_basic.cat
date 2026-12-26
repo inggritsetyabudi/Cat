@@ -1,4 +1,4 @@
-// F-string (Setya, 19 Dec 2026, PRD section 22 point 11): no format
+// F-string (ratified design decision, 19 Dec 2026, PRD section 22 point 11): no format
 // mini-language, interpolated expressions must implement Show,
 // {{ and }} write literal braces. Builtin-Show interpolation
 // lowers natively; interpolating the user Show `pt` here stays

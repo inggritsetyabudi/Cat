@@ -20,7 +20,7 @@ mengonsumsi mem-move tempat owned-nya (drop pembuangan wildcard
 bukan drop-after-move), dan scan meminjam pemilik iterable selama
 body (23 Des 2026).
 
-Batas jujur slice ini: kategori parameter yang tidak bisa di-stamp
+Batas jujur irisan ini: kategori parameter yang tidak bisa di-stamp
 dihitung untracked dan tidak diinfer move-nya; partial move tidak
 ada di level MIR. Pengecekan move utama dengan diagnostik tutor tetap di
 `compiler/claw_ownership` (AST/sema); temuan definite di sini adalah bug

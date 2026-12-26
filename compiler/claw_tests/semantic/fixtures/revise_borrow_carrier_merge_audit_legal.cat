@@ -1,4 +1,4 @@
-// Legal pairs pinned by the i26 adversarial borrow/carrier
+// Legal pairs pinned by the adversarial (integration batch 26) borrow/carrier
 // audit (175 probes): two simultaneous merges release their
 // exclusive candidates independently, a copy pair rebound to
 // `None` on both bindings frees both owners, a loop-carried

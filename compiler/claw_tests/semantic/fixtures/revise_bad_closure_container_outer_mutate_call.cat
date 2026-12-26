@@ -1,0 +1,14 @@
+// Container moved into an outer container, source
+// mutated, closure called through the outer container.
+fn main() -> Int32 {
+    var a = vec[1, 2, 3]
+    val s = a.span()
+    var fs: Vec[fn() -> Int32] = vec[]
+    fs.push(move || s[0])
+    println(fs[0]())
+    var outer: Vec[Vec[fn() -> Int32]] = vec[]
+    outer.push(fs)
+    a.push(4)
+    println(outer[0][0]())
+    return 0
+}

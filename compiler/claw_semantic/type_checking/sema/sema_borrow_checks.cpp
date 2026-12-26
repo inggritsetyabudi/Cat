@@ -1250,7 +1250,7 @@ std::optional<ViewSourceExpr> SemanticAnalyzer::resolveViewSources(
         }
 
         if (!signature && !methodSignature.has_value()) {
-            // Calling a closure value (union integrasi32):
+            // Calling a closure value (union integration batch 32):
             // the result may borrow from the closure's own
             // captures and from every provenance-carrying
             // argument, so its implicit provenance is that

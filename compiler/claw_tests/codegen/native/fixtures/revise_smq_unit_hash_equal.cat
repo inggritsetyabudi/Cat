@@ -1,4 +1,4 @@
-// Unit Hash+Equal builtin (Setya, 2026-12-24, closing the
+// Unit Hash+Equal builtin (ratified design decision, 2026-12-24, closing the
 // recorded Set/Map/Queue conflict): the hash is one fixed
 // constant for every Unit value and equality is always true,
 // reading no element memory. Set[Unit] therefore holds at most

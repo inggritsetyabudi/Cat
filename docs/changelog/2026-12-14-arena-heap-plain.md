@@ -1,6 +1,6 @@
 # Arena heap profile, plain payloads (14 Dec 2026)
 
-Setya ratified the audit recommendation: the historical heap-growing
+ratified design decision the audit recommendation: the historical heap-growing
 Arena as the first admission slice, declared experimental. The
 fixed-pool v1.6 profile (user buffer, `ref[a]`, `Maybe` on pool-full)
 and self-referential payloads remain separate decisions and are not

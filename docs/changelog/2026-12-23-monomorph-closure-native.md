@@ -1,6 +1,6 @@
 # Monomorphization slice 3: closures mentioning a type parameter native (23 Dec 2026)
 
-Lane A slice on PRD section 22 points 1-2 and 10 (Setya's
+Slice A on PRD section 22 points 1-2 and 10 (ratified design decisions
 decisions: `fn f[T]` with `with T: Contract` checked at the
 definition, monomorphized, no specialization; closures borrow
 by default, `move` takes ownership). Fast/Safe/Simple: one
@@ -79,4 +79,4 @@ admission/builder path a hand-written concrete closure takes.
   group 8 gains one N entry (186 entries, N109/C8/R67/?2 ->
   N110/C8/R67/?2 of 187).
 
-Gate numbers are recorded in the lane report for this slice.
+Gate numbers are recorded in the slice report for this slice.

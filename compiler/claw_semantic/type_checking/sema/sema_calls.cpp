@@ -43,7 +43,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         return true;
     }
 
-    // There is no Queue literal (Setya, 2026-12-24): a bare
+    // There is no Queue literal (ratified design decision, 2026-12-24): a bare
     // `queue(...)` with no function or binding of that name in
     // scope is the staged literal, named with its one way
     // instead of an undefined-function error. A user `queue`
@@ -150,7 +150,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         isStringFromCall(call->callee.get()) && head &&
         !lookupSymbol(head->name)) {
         head->name = "String";
-        // Decision (Setya, 2026-12-23): `String.from` is extended
+        // Decision (ratified design decision, 2026-12-23): `String.from` is extended
         // beyond `Str` sources, and `Str` to owned `String` is
         // spelled one way only, `value.to_string()`. No non-`Str`
         // source (Char, a byte, Span[UInt8], a String clone, ...)
@@ -557,7 +557,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 (owner == "Set" || owner == "Map" || owner == "Queue");
             if (collectionOwner && member->member != "default") {
                 // Set/Map/Queue have exactly one construction
-                // form each (Setya, 2026-12-24): the `set(...)` /
+                // form each (ratified design decision, 2026-12-24): the `set(...)` /
                 // `map{...}` literal or `Type.default()` for
                 // Set/Map, `Queue[T].default()` + `push` for
                 // Queue (its literal is staged). `.new()` /
@@ -855,7 +855,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                         // surface is visible here); say so and name
                         // both fixes, plus the exact spelling when
                         // a shared member is one typo away
-                        // (integrasi28: `doubl` means `double`).
+                        // (integration batch 28: `doubl` means `double`).
                         std::vector<std::string> exportedNames;
                         for (const auto& [exportedName, exportedBinding] :
                              sym->moduleInfo->exportedItems) {
@@ -970,7 +970,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 }
             }
 
-            // Static take (Setya decision, 2026-12-21): a static
+            // Static take (ratified design decision, 2026-12-21): a static
             // whose type has mutating methods is shared by
             // default, so the only access path is take(), which
             // claims the one exclusive handle. Direct method
@@ -1727,7 +1727,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
             }
             if (isBuiltinPrint && !isRuntimePrintableType(argType)) {
                 // Name the one legal way to print this type
-                // (integrasi28): a bare "cannot print" leaves a
+                // (integration batch 28): a bare "cannot print" leaves a
                 // derive-Show user guessing whether println or
                 // the derive is wrong.
                 std::string printHint;
@@ -1933,7 +1933,7 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                     // Cat text never converts implicitly: the one
                     // producer is `text.as_c_str()`, whose must-use
                     // Result must be discriminated first, so the
-                    // argument is its Ok payload (Setya,
+                    // argument is its Ok payload (ratified design decision,
                     // 2026-12-26).
                     reportError(
                         call->args[i].get(),
