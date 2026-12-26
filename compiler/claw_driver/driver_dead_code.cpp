@@ -369,11 +369,13 @@ private:
             define(pattern->name, pattern->span, looksLikeBinding,
                    payloadIsBorrow, "pattern binding");
         }
-        // `pick arena.try_get_mut(id) { Ok(cell) { cell = v } }`:
-        // the Ok payload is the slot carrier, so writing through
-        // it is its use.
+        // `pick arena.try_get_mut(id) { Ok(cell) { cell = v } }`
+        // and `pick table.get_mut(ref key) { Some(cell) {
+        // cell = v } }`: the payload is the slot/value carrier,
+        // so writing through it is its use.
         const bool elementIsBorrow =
-            payloadIsBorrow && pattern->name == "Ok";
+            payloadIsBorrow &&
+            (pattern->name == "Ok" || pattern->name == "Some");
         for (const auto& element : pattern->elements) {
             definePattern(element.get(), true, elementIsBorrow);
         }
@@ -404,10 +406,14 @@ private:
         return false;
     }
 
-    // True when `expr` is (or names) a `try_get_mut` result.
+    // True when `expr` is (or names) a mutable-borrow carrier
+    // result: `try_get_mut` (Result[ref mut T, ArenaError]) or
+    // `Map.get_mut` (Maybe[ref mut V], 2026-12-26), whose
+    // payload binding is written through, not read.
     bool isTryGetMutResult(const Expr* expr) {
         if (!expr) return false;
-        if (memberCallName(expr) == "try_get_mut") return true;
+        const std::string member = memberCallName(expr);
+        if (member == "try_get_mut" || member == "get_mut") return true;
         if (const auto* ident = dynamic_cast<const IdentExpr*>(expr)) {
             const BindingInfo* source = resolve(ident->name);
             return source && source->isTryGetMutResult;

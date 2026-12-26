@@ -223,8 +223,9 @@ std::string unratifiedBuiltinMethodMessage(
                "policy is not part of the surface.";
     } else if (receiverName == "Map") {
         hint = "Hint: a Map has insert(key, value), get(ref key), "
-               "contains(ref key), remove(ref key), len(), is_empty() "
-               "and scan; capacity policy is not part of the surface.";
+               "get_mut(ref key), contains(ref key), "
+               "remove(ref key), len(), is_empty() and scan; "
+               "capacity policy is not part of the surface.";
     } else if (receiverName == "Queue") {
         hint = "Hint: a Queue has push(value), pop(), len(), "
                "is_empty() and scan; capacity policy is not part of "
@@ -253,7 +254,10 @@ std::string collectionUseHint(const std::string& receiverName) {
     if (receiverName == "Map") {
         return " Hint: a `Map` is not indexed; read with "
                "`values.get(ref key)` (a `Maybe[ref V]` borrow of "
-               "the stored value), test with "
+               "the stored value), mutate the stored value in "
+               "place with `values.get_mut(ref key)` (a "
+               "`Maybe[ref mut V]` borrow; the key stays "
+               "read-only), test with "
                "`values.contains(ref key)`, write with "
                "`values.insert(key, value)`, remove with "
                "`values.remove(ref key)`, or walk it in insertion "
@@ -301,7 +305,7 @@ std::string typoMethodSuggestion(
     } else if (receiverName == "Set") {
         addAll({"insert", "contains", "remove"});
     } else if (receiverName == "Map") {
-        addAll({"insert", "get", "contains", "remove"});
+        addAll({"insert", "get", "get_mut", "contains", "remove"});
     } else if (receiverName == "Queue") {
         addAll({"push", "pop"});
     } else if (receiverName == "Arena" || receiverName == "Pool") {
@@ -354,6 +358,29 @@ std::string typoMethodSuggestion(
 std::string nearMissMethodHint(
     const std::string& receiverName,
     const std::string& methodName) {
+    // `Set` has no `get_mut` by design (Setya, 2026-12-26):
+    // the element is the key, so a mutable borrow of it could
+    // change the value its stored hash was computed from and
+    // the element would never be found again. Name that reason
+    // and the one legal way to change an element instead of a
+    // generic surface lecture. `Map.get_mut` exists because
+    // only the value is borrowed; the key stays read-only.
+    if (receiverName == "Set" && methodName == "get_mut") {
+        return " Hint: a `Set` has no `get_mut`: the element is "
+               "the key, and mutating it in place would corrupt "
+               "the hash it is stored under. Test with "
+               "`values.contains(ref value)`, or change an "
+               "element with `values.remove(ref old)` followed "
+               "by `values.insert(new)`; `Map.get_mut(ref key)` "
+               "exists because only the value is borrowed there.";
+    }
+    if (receiverName == "Queue" && methodName == "get_mut") {
+        return " Hint: a `Queue` has no `get_mut`: elements "
+               "leave from the front with `values.pop()` (a "
+               "must-use `Maybe[T]`) and new ones join at the "
+               "back with `values.push(value)`; walk it read-only "
+               "with `scan item over values`.";
+    }
     // Text search lives on the borrowed view, not the owner:
     // `String` has no starts_with/ends_with/contains/get of its
     // own, the `Str` from as_str() does.

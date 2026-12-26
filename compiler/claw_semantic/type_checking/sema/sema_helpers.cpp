@@ -56,10 +56,15 @@ bool isBorrowedStrMaybeType(const ResolvedType& type) {
         return false;
     }
     const ResolvedType& payload = type.params.front();
-    if (payload.isView() && payload.viewKind == "ref") {
-        // Maybe[ref Str] (range view) and Maybe[ref V]
-        // (Map.get, 2026-12-24): the payload borrow is rooted
-        // in the owner the Maybe came from.
+    if (payload.isView() &&
+        (payload.viewKind == "ref" || payload.viewKind == "ref mut")) {
+        // Maybe[ref Str] (range view), Maybe[ref V]
+        // (Map.get, 2026-12-24), and Maybe[ref mut V]
+        // (Map.get_mut, 2026-12-26): the payload borrow is
+        // rooted in the owner the Maybe came from, so the
+        // carrier can be bound, picked, and returned from a
+        // `ref mut` parameter exactly like its shared mirror,
+        // with the exclusive borrow tracked on the owner.
         return payload.scopeName.empty() && payload.viewScope.empty();
     }
     return payload.name == "Span" && payload.params.size() == 1 &&
@@ -212,6 +217,16 @@ bool isSupportedTupleDestructuringField(const ResolvedType& type) {
     }
     if (type.name == "Anchor" && type.isOwned() && type.params.size() == 1) {
         return isPlainTupleDestructuringField(type.params.front());
+    }
+    // An owned closure (`move` capture) is a fat pointer whose
+    // environment drops exactly once, exactly like a shape
+    // field or a Vec element holding one: the tuple slot owns
+    // it, projection calls borrow it, and the tuple drop glue
+    // releases the environment. A borrow-capture closure is a
+    // view and stays rejected above; other owned fields
+    // (String, Vec) keep the plain-field rule.
+    if (type.name == "Fn" && type.isOwned()) {
+        return true;
     }
     return false;
 }

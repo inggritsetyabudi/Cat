@@ -578,6 +578,10 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                 continue;
             }
             captureStates.push_back({name, it->second});
+            const std::string captureSourceIdentity =
+                it->second.bindingIdentity;
+            const size_t captureTokenStart =
+                pendingClosureCaptureFrames.back().borrowIds.size();
             if (!isDefinitelyInitialized(it->second.storageState)) {
                 reportError(
                     closure,
@@ -601,8 +605,20 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                 bool synthesizeCarrierGuard = false;
                 std::string synthesizeRootIdentity;
                 size_t synthesizeRootDepth = 0;
+                // A view-shape capture (`Parser[borrow]`) is
+                // not a top-level carrier spelling, but it
+                // carries borrowed fields exactly like one:
+                // without the transfer, moving it into the
+                // environment dropped its guard and the owner
+                // could change while the closure still read
+                // the viewed bits (the borrow spelling was
+                // guarded, the `move` spelling was not). The
+                // general typeCarriesBorrow gate covers it and
+                // every other aggregate carrier the frontend
+                // admits.
                 if (it->second.lexicalBorrow.has_value() ||
                     isBorrowCarrierType(it->second.type) ||
+                    typeCarriesBorrow(it->second.type) ||
                     typeContainsFnDeep(it->second.type)) {
                     std::vector<BorrowToken> sourceTokens;
                     std::unordered_set<size_t> seenIds;
@@ -829,6 +845,48 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                         if (acquireBorrowToken(rootToken, closure)) {
                             pendingClosureCaptureFrames.back().borrowIds
                                 .push_back(rootToken.borrowId);
+                        }
+                    }
+                }
+            }
+            // Stamp this capture's guard tokens with the
+            // binding they were captured from: the token root
+            // is the ultimate owner, but a pick-pattern or
+            // carrier binding nested inside a branch dies at
+            // the branch end even when the owner (and a
+            // container the closure is stored into) lives in
+            // the outer scope, so the escape scope check must
+            // measure the capture binding's depth, not only
+            // the owner's (`Map.get`/`get_mut` Some(cell)
+            // move capture stored into an outer Vec, then
+            // insert/remove on the Map).
+            {
+                const auto& frameIds =
+                    pendingClosureCaptureFrames.back().borrowIds;
+                std::unordered_set<size_t> captureIds;
+                for (size_t i = captureTokenStart;
+                     i < frameIds.size(); ++i) {
+                    captureIds.insert(frameIds[i]);
+                }
+                if (!captureIds.empty()) {
+                    for (auto& [ownerName, ownerState] : varStates) {
+                        (void)ownerName;
+                        for (BorrowToken& active :
+                             ownerState.activeBorrows) {
+                            if (captureIds.count(active.borrowId)) {
+                                active.captureSourceName = name;
+                                active.captureSourceBindingIdentity =
+                                    captureSourceIdentity;
+                            }
+                        }
+                    }
+                    for (auto& [orphan, ownerDepth] :
+                         orphanedCaptureTokens) {
+                        (void)ownerDepth;
+                        if (captureIds.count(orphan.borrowId)) {
+                            orphan.captureSourceName = name;
+                            orphan.captureSourceBindingIdentity =
+                                captureSourceIdentity;
                         }
                     }
                 }

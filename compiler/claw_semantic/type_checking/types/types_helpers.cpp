@@ -97,6 +97,14 @@ bool isSupportedTupleField(const ResolvedType& type) {
     if (type.name == "Anchor" && type.isOwned() && type.params.size() == 1) {
         return isPlainConcreteTupleField(type.params.front());
     }
+    // An owned closure field: the fat pointer's environment
+    // drops exactly once with the tuple, like a shape field
+    // or Vec element holding one. The annotated `fn(A) -> R`
+    // type is owned; a borrow-capture closure is a view and
+    // stays rejected above.
+    if (type.name == "Fn" && type.isOwned()) {
+        return true;
+    }
     return false;
 }
 

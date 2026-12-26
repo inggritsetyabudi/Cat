@@ -592,6 +592,48 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                                  "or mutate the payload through `cell`.";
         };
 
+        // Map access calls (`table.get_mut(ref key) = value`)
+        // are likewise not assignment targets: direct
+        // assignment through a call result is a separate
+        // undecided surface (Setya, 2026-12-26), so name the
+        // rejection and tutor the legal forms -- bind the
+        // `Maybe[ref mut V]` (or pick it directly) and write
+        // through the `Some(cell)` binding, which replaces the
+        // stored value in place with the old value dropped
+        // exactly once. `get` tutors its mutable mirror.
+        struct MapAccessCall {
+            std::string method;
+            std::string receiver;
+            ResolvedType value;
+        };
+        const auto mapAccessCall = [&](const Expr* expr) -> std::optional<MapAccessCall> {
+            const auto* call = dynamic_cast<const CallExpr*>(expr);
+            const auto* callee = call ? dynamic_cast<const MemberExpr*>(call->callee.get()) : nullptr;
+            if (!callee || (callee->member != "get" && callee->member != "get_mut")) {
+                return std::nullopt;
+            }
+            const ResolvedType* receiverType = lookupExprType(callee->object.get());
+            if (!receiverType || receiverType->name != "Map" ||
+                receiverType->params.size() != 2) {
+                return std::nullopt;
+            }
+            std::string receiver = "table";
+            if (const auto* ident = dynamic_cast<const IdentExpr*>(callee->object.get())) {
+                receiver = ident->name;
+            }
+            return MapAccessCall{callee->member, receiver, receiverType->params[1]};
+        };
+        const auto mapWriteHint = [&](const MapAccessCall& access,
+                                      const std::string& write) {
+            return "Hint: pick the mutable borrow and write "
+                   "through its binding: `pick " + access.receiver +
+                   ".get_mut(ref key) { Some(cell) { " + write +
+                   " } None { ... } }`, or bind it first (`val "
+                   "found = " + access.receiver +
+                   ".get_mut(ref key)`) and pick `found` the same "
+                   "way.";
+        };
+
         if (assign->value &&
             (typeStoresBorrowedCarrier(valueType) ||
              typeStoresBorrowedCarrier(targetType))) {
@@ -673,8 +715,11 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                             "value in place, mutate its owner through a mutable view "
                             "of the owner -- for example bind `val cell = "
                             "pool.get_mut(id)` and assign `cell = value` to replace "
-                            "an Arena/Pool payload, or `table.insert(key, value)` "
-                            "to replace a Map value (it returns the old one).";
+                            "an Arena/Pool payload, or pick "
+                            "`table.get_mut(ref key)` and assign through its "
+                            "`Some(cell)` binding to change a Map value in "
+                            "place (`table.insert(key, value)` also replaces "
+                            "it and returns the old one).";
                     } else if (sym->type.viewKind == "ref" &&
                                sym->origin == BindingOrigin::Parameter) {
                         hint = " Hint: '" + ident->name +
@@ -939,7 +984,26 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                     "Nested field assignment is not supported yet. "
                     "Hint: borrow the inner value first, for example `val inner = ref mut outer.inner` then `inner.field = ...`, or replace the whole inner field.", "CAT0112");
             } else if (!canMutate) {
-                if (const auto access = arenaAccessCall(member->object.get());
+                if (const auto access = mapAccessCall(member->object.get())) {
+                    // `table.get_mut(ref key).field = ...` /
+                    // `table.get(ref key).field = ...`: the
+                    // result is a `Maybe` borrow, not the
+                    // stored value, so the field store goes
+                    // through the picked binding.
+                    reportError(
+                        assign,
+                        "Cannot assign a field through `" + access->method +
+                            "(...)`: it returns `Maybe[" +
+                            std::string(access->method == "get_mut"
+                                            ? "ref mut "
+                                            : "ref ") +
+                            access->value.describeDiagnostic() +
+                            "]`, not the stored value. " +
+                            mapWriteHint(*access,
+                                         "cell." + member->member +
+                                             " = value"),
+                        "CAT0112");
+                } else if (const auto access = arenaAccessCall(member->object.get());
                     access && access->method != "get_mut") {
                     // `arena.get(id).field = ...` / the `try_` forms:
                     // the owner may already be a `var`, so the generic
@@ -989,8 +1053,9 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                                 "' is a read-only view bound here that cannot be declared "
                                 "`var` or `ref mut`. Hint: mutate its owner through a "
                                 "mutable view of the owner -- for example bind `val cell = "
-                                "pool.get_mut(id)` and assign through `cell`, or replace a "
-                                "Map value with `table.insert(key, value)`.",
+                                "pool.get_mut(id)` and assign through `cell`, or pick "
+                                "`table.get_mut(ref key)` and assign a field through "
+                                "its `Some(cell)` binding.",
                             "CAT0112");
                     } else {
                         reportError(
@@ -1062,6 +1127,18 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                         "Hint: declare the owner with `var` instead of `val`, or take a "
                         "`ref mut` view of it first.", "CAT0112");
                 }
+            } else if (const auto access = mapAccessCall(index->object.get())) {
+                reportError(
+                    assign,
+                    "Cannot assign an element through `" + access->method +
+                        "(...)`: it returns `Maybe[" +
+                        std::string(access->method == "get_mut"
+                                        ? "ref mut "
+                                        : "ref ") +
+                        access->value.describeDiagnostic() +
+                        "]`, not the stored value. " +
+                        mapWriteHint(*access, "cell[0] = value"),
+                    "CAT0112");
             } else if (!canBorrowExprAsRefMut(index)) {
                 reportError(
                     assign,
@@ -1097,6 +1174,22 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             // mutable forms tutor their own legal write.
             message += arenaWriteHint(*access, tryForm);
             reportError(assign, message, "CAT0112");
+        } else if (const auto access = mapAccessCall(assign->target.get())) {
+            const bool mutableForm = access->method == "get_mut";
+            reportError(
+                assign,
+                std::string("Cannot assign directly to the result of `") +
+                    access->method + "(...)`: it returns `Maybe[" +
+                    (mutableForm ? "ref mut " : "ref ") +
+                    access->value.describeDiagnostic() +
+                    "]`, not the stored value" +
+                    (mutableForm
+                         ? ", and assigning through a call result "
+                           "is not part of Cat today. "
+                         : ", and that borrow is read-only. ") +
+                    mapWriteHint(*access,
+                                 "cell " + assign->op + " value"),
+                "CAT0112");
         } else if (dynamic_cast<CallExpr*>(assign->target.get())) {
             reportError(
                 assign,
@@ -1144,7 +1237,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             // proven non-source temporary stays legal and a
             // proven source reports exactly once.
             if (currentSignature &&
-                typeCarriesBorrow(currentSignature->returnType)) {
+                typeMayCarryBorrow(currentSignature->returnType)) {
                 recordViewReturnSources(returnStmt->value.get(),
                                         returnStmt);
             }
@@ -1172,7 +1265,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                         "` because it contains a view that is only valid inside `scope " + scopeName + "`.", "CAT0114");
             }
         } else if (currentSignature &&
-                   typeCarriesBorrow(currentSignature->returnType)) {
+                   typeMayCarryBorrow(currentSignature->returnType)) {
             const bool returnTypeMatches = valueType.isUnknown() ||
                 (currentSignature->returnType.isView()
                      ? canBorrowAsView(valueType, currentSignature->returnType)
@@ -1309,7 +1402,8 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                         if (receiverType && receiverType->name == "Map" &&
                             (member->member == "insert" ||
                              member->member == "remove" ||
-                             member->member == "get")) {
+                             member->member == "get" ||
+                             member->member == "get_mut")) {
                             arenaMustUse =
                                 member->member == "insert"
                                     ? "the `Maybe` from `insert` must be "
@@ -1324,6 +1418,14 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                                       "value (`None` when the key was "
                                       "absent), so handle it with "
                                       "`pick`, or bind it to `_` "
+                                      "explicitly if you intend to "
+                                      "ignore it."
+                                    : member->member == "get_mut"
+                                    ? "the `Maybe` from `get_mut` must "
+                                      "be used; handle `None` for an "
+                                      "absent key with `pick` and "
+                                      "write through the `Some(cell)` "
+                                      "binding, or bind it to `_` "
                                       "explicitly if you intend to "
                                       "ignore it."
                                     : "the `Maybe` from `get` must be "

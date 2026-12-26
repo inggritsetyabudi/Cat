@@ -757,13 +757,17 @@ struct Monomorphizer {
                 continue;
             }
             if (i < capture_count) {
-                param.passKind =
-                    normalize_direct_type(param.type)
-                            .starts_with("ref mut ")
-                        ? AbiPassKind::Borrow
-                        : is_scalar_spelling(param.type)
-                              ? AbiPassKind::Scalar
-                              : AbiPassKind::Direct;
+                // The mutated flag, not the `ref mut` spelling:
+                // a carrier capture instantiated at `ref mut T`
+                // is a read-only pointee snapshot arriving
+                // direct from the environment, exactly like its
+                // concrete spelling; only a mutated capture
+                // receives the slot address.
+                param.passKind = param.mutatedCapture
+                    ? AbiPassKind::Borrow
+                    : is_scalar_spelling(param.type)
+                          ? AbiPassKind::Scalar
+                          : AbiPassKind::Direct;
             } else if (
                 const auto kind =
                     substituted_pass_kind(types, param.type)) {
@@ -1473,7 +1477,8 @@ struct Monomorphizer {
                 } else if (tag == "Set.literal" || tag == "Map.literal" ||
                            tag == "Set.insert" || tag == "Set.contains" ||
                            tag == "Set.remove" || tag == "Map.insert" ||
-                           tag == "Map.get" || tag == "Map.contains" ||
+                           tag == "Map.get" || tag == "Map.get_mut" ||
+                           tag == "Map.contains" ||
                            tag == "Map.remove") {
                     // The key/element type is the contract
                     // dispatch target; a generic hand-written

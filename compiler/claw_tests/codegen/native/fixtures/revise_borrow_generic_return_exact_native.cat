@@ -1,0 +1,42 @@
+// Generic return-carrier provenance (integrasi31): a return
+// type that only may carry a borrow (`T`, `Maybe[T]`) records
+// the same source equation a definite carrier does, so
+// `first[T](left, right) -> T { return left }` proves source
+// {0} exactly -- the non-source owner may change while the
+// carrier lives, in the direct, wrapped, and forwarded
+// forms. Mutating the proven source stays CAT0201 in the
+// frontend suite. Exact stdout, debug and release.
+fn first[T](left: T, _: T) -> T {
+    return left
+}
+
+fn wrap[T](left: T, _: T) -> Maybe[T] {
+    return Some(left)
+}
+
+fn forward[T](left: T, right: T) -> T {
+    return first(left, right)
+}
+
+fn main() -> Int32 {
+    var a = "alpha".to_string()
+    var b = "beta!".to_string()
+    val v = first(a.as_str(), b.as_str())
+    b = "changed!".to_string()
+    println(v.len())
+    println(b.len())
+    val m = wrap(a.as_str(), b.as_str())
+    b = "changed again!".to_string()
+    pick m {
+        Some(inner) { println(inner.len()) }
+        None { println(0) }
+    }
+    println(b.len())
+    val w = forward(a.as_str(), b.as_str())
+    b = "last!".to_string()
+    println(w.len())
+    println(b.len())
+    a = "changed".to_string()
+    println(a.len())
+    return 0
+}

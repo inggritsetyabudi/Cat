@@ -1,0 +1,12 @@
+// Reassigning the owner drops the old storage under a live
+// Map.get_mut borrow, so it is rejected.
+fn main() {
+    var table = map{1: 10, 2: 20}
+    val key: Int32 = 1
+    val found = table.get_mut(ref key)
+    table = map{9: 90}
+    pick found {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+}

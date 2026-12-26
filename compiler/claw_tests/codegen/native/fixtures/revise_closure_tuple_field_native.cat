@@ -1,0 +1,30 @@
+// An owned (`move`-capture) closure as a tuple field
+// (integrasi31): the fat pointer's environment drops exactly
+// once with the tuple, like a shape field or Vec element.
+// Direct tuple values only -- embedding the tuple in another
+// type stays CAT0113, a borrow-capture closure field stays
+// CAT0111, moving the field out through projection stays
+// CAT0201 (destructure instead), and other owned fields keep
+// the plain-field rule. Exact stdout, debug and release.
+fn make() -> (fn() -> USize, Int32) {
+    var text = "alpha".to_string()
+    return (move || text.len(), 41)
+}
+
+fn main() -> Int32 {
+    var count: Int32 = 0
+    val pair = (move || -> {
+        count += 1
+        return count
+    }, 7)
+    println(pair.0())
+    println(pair.0())
+    println(pair.1)
+    val made = make()
+    println(made.0())
+    println(made.1)
+    val (f, n) = pair
+    println(f())
+    println(n)
+    return 0
+}

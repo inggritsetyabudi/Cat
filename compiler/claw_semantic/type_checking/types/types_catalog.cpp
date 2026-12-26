@@ -142,7 +142,7 @@ ResolvedType TypeCatalog::resolveType(
                 if (diagnostics) {
                     pushDiagnosticOnce(Diagnostic{
                         "semantic",
-                        "Tuple fields must be concrete plain values or Anchor[T] with concrete plain T; views, Span, generic fields, and other owned types are not supported.",
+                        "Tuple fields must be concrete plain values, Anchor[T] with concrete plain T, or an owned `fn(A) -> R` closure; views, Span, generic fields, and other owned types are not supported. Hint: keep an owned value in a shape field or a Vec element, or capture it in a `move` closure stored in the tuple.",
                         node->params[i] ? node->params[i]->span : node->span, {}, DiagnosticSeverity::Error, {}, {}, "CAT0111"});
                 }
             }
@@ -417,13 +417,18 @@ ResolvedType TypeCatalog::resolveType(
             return self(self, param);
         });
     };
-    // Maybe[ref T] is a tracked borrow carrier: Maybe[ref Str]
-    // from a Str range view and Maybe[ref V] from Map.get
-    // (Setya, 2026-12-24) both root the payload borrow in the
-    // owner the value came from; it is not stored payload.
+    // Maybe[ref T] / Maybe[ref mut T] is a tracked borrow
+    // carrier: Maybe[ref Str] from a Str range view,
+    // Maybe[ref V] from Map.get (Setya, 2026-12-24), and
+    // Maybe[ref mut V] from Map.get_mut (2026-12-26) all root
+    // the payload borrow in the owner the value came from; it
+    // is not stored payload, so the type may be spelled in a
+    // binding or a return type and provenance is checked like
+    // a plain view.
     const bool trackedMaybeStr = type.name == "Maybe" && type.params.size() == 1 &&
         type.params.front().isView() &&
-        type.params.front().viewKind == "ref" &&
+        (type.params.front().viewKind == "ref" ||
+         type.params.front().viewKind == "ref mut") &&
         type.params.front().scopeName.empty() && type.params.front().viewScope.empty();
     // Maybe[Span[T]] is the try_span result (PRD section 22 point
     // 4): the span inside is a tracked borrow rooted in the source

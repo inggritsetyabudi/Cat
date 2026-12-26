@@ -1,0 +1,25 @@
+// The shared mirror: a move closure capturing the
+// `Some(cell)` binding of a Map.get borrow views the stored
+// value, so storing it into an outer container and then
+// removing the entry would call it through freed storage.
+// Rejected CAT0202 at check.
+fn main() {
+    var table = map{"ana".to_string(): "payload-value".to_string()}
+    val ana = "ana".to_string()
+    var fs: Vec[fn(Int32) -> Int32] = vec[]
+    pick table.get(ref ana) {
+        Some(cell) {
+            fs.push(move |x: Int32| -> {
+                println(cell.len())
+                return x + 1
+            })
+        }
+        None { println("missing") }
+    }
+    val removed = table.remove(ref ana)
+    pick removed {
+        Some(value) { println(value) }
+        None { println("gone") }
+    }
+    scan f over fs { println(f(41)) }
+}

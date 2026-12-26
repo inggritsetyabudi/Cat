@@ -1001,9 +1001,12 @@ void FunctionBuilder::build_smq_builtin(
         return;
     }
 
-    // Searching reads/removals: contains, get, remove. The key
-    // argument is borrowed; nothing about it is dropped here.
-    if (method != "contains" && method != "get" && method != "remove") {
+    // Searching reads/removals: contains, get, get_mut,
+    // remove. The key argument is borrowed read-only;
+    // nothing about it is dropped here, and the stored key
+    // and its hash are never written by any of these.
+    if (method != "contains" && method != "get" &&
+        method != "get_mut" && method != "remove") {
         throw std::runtime_error(
             "internal compiler error: unsupported builtin reached "
             "native code generation: '" + tag + "'.");
@@ -1058,14 +1061,26 @@ void FunctionBuilder::build_smq_builtin(
             abi_type(slot_type), stored,
             {builder.getInt32(0), builder.getInt32(1)},
             temp_name("map.search.value.ptr"));
-        if (tag == "Map.get") {
-            // Maybe[ref V]: the borrow names the stored pair's
-            // value inside the owner's buffer.
-            const std::string name = temp_name("map.get.value");
+        if (tag == "Map.get" || tag == "Map.get_mut") {
+            // Maybe[ref V] / Maybe[ref mut V]: the borrow names
+            // the stored pair's value inside the owner's
+            // buffer. The search is the same one `get` runs
+            // (stored-hash filter, Equal decides, insertion
+            // order untouched); only the borrow kind differs,
+            // and exclusivity was proven by the borrow
+            // checker, so writing through the address cannot
+            // alias another live view or move the buffer.
+            const bool mutable_borrow = tag == "Map.get_mut";
+            const std::string name = temp_name(
+                mutable_borrow ? "map.get_mut.value" : "map.get.value");
             addresses_by_identity[name] = value_ptr;
             construct_choice(
                 result_slot, call.type, "Some",
-                {LirValue{name, "ref " + container.value_type, false}});
+                {LirValue{name,
+                          std::string(mutable_borrow ? "ref mut "
+                                                     : "ref ") +
+                              container.value_type,
+                          false}});
             addresses_by_identity.erase(name);
         } else {
             // Map.remove: the value moves to the caller, the

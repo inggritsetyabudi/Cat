@@ -1129,6 +1129,94 @@ def run_artifact_guard_tests(root: Path) -> None:
             fail("user build-info file must be refused", refused)
         if (info_dir / "build.json").read_bytes() != b"user build info\n":
             fail("build-info refusal modified the sentinel", refused)
+        # Merely similar build-info shapes are not prior-
+        # artifact proof (integrasi31): each is refused with
+        # the sentinel byte-identical, while a genuine marked
+        # build-info set rebuilds exact.
+        for label, name, content in (
+                ("dep-words", "dependency-info", b"hello world"),
+                ("dep-words-nl", "dependency-info", b"hello world\n"),
+                ("ver-other", "compiler-version", b"1.2.3"),
+                ("ver-other-nl", "compiler-version", b"1.2.3\n"),
+                ("json-entry", "build.json",
+                 b'{"name":"mine","profile":"debug","entry":"x"}'),
+                ("json-entry-nl", "build.json",
+                 b'{"name":"mine","profile":"debug","entry":"x"}\n')):
+            shape_project = collide / f"shape-{label}"
+            shape_project.mkdir()
+            (shape_project / "claw.toml").write_text(
+                '[project]\nname = "p"\nversion = "0.1.0"\n'
+                'edition = "2025"\nentry = "main.cat"\n\n'
+                '[dependencies]\n', encoding="utf-8")
+            (shape_project / "main.cat").write_text(
+                'fn main() -> Int32 { println("shape") return 0 }\n',
+                encoding="utf-8")
+            shape_info = (shape_project / "target" / "debug"
+                          / "build-info")
+            shape_info.mkdir(parents=True)
+            (shape_info / name).write_bytes(content)
+            refused = run("build", shape_project, cwd=collide)
+            if refused.returncode != 1 \
+                    or "implicit build-info path" not in refused.stderr:
+                fail(f"similar build-info {label} must be refused",
+                     refused)
+            if (shape_info / name).read_bytes() != content:
+                fail(f"build-info {label} refusal modified the "
+                     "sentinel", refused)
+        genuine_project = collide / "genuine-info"
+        genuine_project.mkdir()
+        (genuine_project / "claw.toml").write_text(
+            '[project]\nname = "p"\nversion = "0.1.0"\n'
+            'edition = "2025"\nentry = "main.cat"\n\n'
+            '[dependencies]\nfoo = "0.1.0"\n', encoding="utf-8")
+        (genuine_project / "main.cat").write_text(
+            'fn main() -> Int32 { println("genuine") return 0 }\n',
+            encoding="utf-8")
+        for _ in range(2):
+            built = run("build", genuine_project, cwd=collide)
+            if built.returncode != 0:
+                fail("genuine build-info rebuild must succeed", built)
+        genuine_info = (genuine_project / "target" / "debug"
+                        / "build-info")
+        if b'"generator":"claw-artifact-v1"' not in \
+                (genuine_info / "build.json").read_bytes() \
+                or not (genuine_info / "compiler-version") \
+                .read_bytes().endswith(b"\nclaw-artifact-v1\n") \
+                or (genuine_info / "dependency-info").read_bytes() \
+                != b"# claw-artifact-v1\nfoo 0.1.0\n":
+            fail("marked build-info contents changed shape", built)
+        # Dangling explicit output chain: out -> mid -> created
+        # (absent) creates the final target, links preserved;
+        # a loop, a FIFO target, and /dev/null stay refused
+        # whole.
+        chain_dir = collide / "chain"
+        chain_dir.mkdir()
+        (chain_dir / "mid").symlink_to(chain_dir / "created")
+        (chain_dir / "out").symlink_to(chain_dir / "mid")
+        built = run("build", hello, chain_dir / "out")
+        assert_build(built, chain_dir / "out", "debug + unoptimized")
+        if not (chain_dir / "out").is_symlink() \
+                or not (chain_dir / "mid").is_symlink() \
+                or (chain_dir / "created").read_bytes()[:4] != b"\x7fELF":
+            fail("dangling output chain must create its final "
+                 "target with links preserved", built)
+        (chain_dir / "loop-a").symlink_to(chain_dir / "loop-b")
+        (chain_dir / "loop-b").symlink_to(chain_dir / "loop-a")
+        refused = run("build", hello, chain_dir / "loop-a")
+        if refused.returncode != 1 \
+                or "symlink loop" not in refused.stderr:
+            fail("output symlink loop must be refused by name",
+                 refused)
+        os.mkfifo(chain_dir / "pipe")
+        (chain_dir / "fifo-out").symlink_to(chain_dir / "pipe")
+        refused = run("build", hello, chain_dir / "fifo-out")
+        if refused.returncode != 1 \
+                or "not a regular file" not in refused.stderr:
+            fail("output symlink to FIFO must be refused", refused)
+        refused = run("build", hello, "/dev/null")
+        if refused.returncode != 1 \
+                or "not a regular file" not in refused.stderr:
+            fail("explicit /dev/null output must be refused", refused)
         # Implicit output parent symlink is never followed.
         parent_project = collide / "parent-project"
         parent_project.mkdir()

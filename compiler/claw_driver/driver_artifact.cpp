@@ -1,5 +1,6 @@
 #include "claw_driver/driver_artifact.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <fstream>
@@ -13,15 +14,6 @@
 #endif
 
 namespace claw::driver::artifact_detail {
-namespace {
-
-bool lexistsPath(const std::filesystem::path& path) {
-    std::error_code error;
-    const auto status = std::filesystem::symlink_status(path, error);
-    return !error && std::filesystem::exists(status);
-}
-
-} // namespace
 
 bool sameFilePath(const std::filesystem::path& a,
                   const std::filesystem::path& b) {
@@ -373,11 +365,18 @@ void guardDestination(const Destination& destination,
 // symlink there is followed to its regular-file target, which
 // is replaced with the link preserved -- the same contract
 // as naming the target directly. A dangling explicit symlink
-// creates its target. Never a source/input/manifest, through
-// any spelling: symlink, hardlink, or symlinked directory all
-// resolve through sameFilePath/equivalent and the publish-time
-// inode check. An implicit (default) output symlink is
-// refused: the user never named it.
+// creates its target, through a whole chain of symlinks
+// (out -> mid -> created): the final absent target is the
+// publish path, created by the same pinned-directory
+// NOREPLACE publish as any new destination, so a swap after
+// this walk is re-judged at replacement time and never
+// written through. A loop, or a chain ending at a folder,
+// FIFO, device, or other non-regular file, is refused whole
+// with every link intact. Never a source/input/manifest,
+// through any spelling: symlink, hardlink, or symlinked
+// directory all resolve through sameFilePath/equivalent and
+// the publish-time inode check. An implicit (default) output
+// symlink is refused: the user never named it.
 Destination resolveOutputDestination(
     const std::filesystem::path& absoluteOutput, bool explicitOutput,
     const std::vector<ProtectedPath>& protectedPaths) {
@@ -397,21 +396,47 @@ Destination resolveOutputDestination(
                 "artifact. Remove the symlink or choose a different "
                 "output path.");
         }
-        const auto target = std::filesystem::canonical(absoluteOutput, error);
-        if (!error) {
-            if (!std::filesystem::is_regular_file(target, error)) {
+        // Walk the chain hop by hop. weakly_canonical resolves
+        // the existing components of each hop (a symlinked
+        // parent folder counts as the kernel would resolve
+        // it) while leaving the absent tail lexical, which is
+        // exactly the dangling target to create.
+        std::filesystem::path current = absoluteOutput;
+        std::vector<std::filesystem::path> visited;
+        for (int hop = 0;; ++hop) {
+            const auto hopStatus =
+                std::filesystem::symlink_status(current, error);
+            if (error ||
+                hopStatus.type() == std::filesystem::file_type::not_found) {
+                // Final dangling target: created at publish.
+                destination.publish = current;
+                break;
+            }
+            if (hopStatus.type() != std::filesystem::file_type::symlink) {
+                if (hopStatus.type() !=
+                    std::filesystem::file_type::regular) {
+                    refuseDestination(
+                        "output path '" + absoluteOutput.string() +
+                        "' is a symlink to '" + current.string() +
+                        "', which is not a regular file; refusing to "
+                        "overwrite it. Choose a different output path.");
+                }
+                destination.publish = current;
+                break;
+            }
+            if (hop >= 40 ||
+                std::find(visited.begin(), visited.end(), current) !=
+                    visited.end()) {
                 refuseDestination(
                     "output path '" + absoluteOutput.string() +
-                    "' is a symlink to '" + target.string() +
-                    "', which is not a regular file; refusing to "
-                    "overwrite it. Choose a different output path.");
+                    "' is a symlink loop (following it never reaches "
+                    "a file); refusing to replace it. Remove the "
+                    "loop or choose a different output path.");
             }
-            destination.publish = target;
-        } else {
-            // Dangling symlink: the target it names is created.
+            visited.push_back(current);
             error.clear();
             const auto linkTarget =
-                std::filesystem::read_symlink(absoluteOutput, error);
+                std::filesystem::read_symlink(current, error);
             if (error) {
                 refuseDestination(
                     "output path '" + absoluteOutput.string() +
@@ -420,20 +445,15 @@ Destination resolveOutputDestination(
                     "); refusing to replace it. Choose a different "
                     "output path.");
             }
-            destination.publish =
+            const std::filesystem::path next =
                 linkTarget.is_absolute()
-                    ? linkTarget.lexically_normal()
-                    : (absoluteOutput.parent_path() / linkTarget)
-                          .lexically_normal();
-            if (lexistsPath(destination.publish) &&
-                !std::filesystem::is_regular_file(destination.publish,
-                                                  error)) {
-                refuseDestination(
-                    "output path '" + absoluteOutput.string() +
-                    "' is a symlink to '" +
-                    destination.publish.string() +
-                    "', which is not a regular file; refusing to "
-                    "overwrite it. Choose a different output path.");
+                    ? linkTarget
+                    : current.parent_path() / linkTarget;
+            error.clear();
+            current = std::filesystem::weakly_canonical(next, error);
+            if (error) {
+                current = next.lexically_normal();
+                error.clear();
             }
         }
     }
@@ -450,57 +470,212 @@ Destination resolveOutputDestination(
 // build-info file is recognized by its exact shape.
 // ---------------------------------------------------------------------------
 
+// Prior build-info proof (integrasi31 audit): a merely
+// similar shape is not proof. A user file reading
+// "hello world" at dependency-info, "1.2.3" at
+// compiler-version, or {"name":"mine","profile":"debug",
+// "entry":"x"} at build.json used to be silently replaced.
+// Proof is now the exact byte format writeStructuredAuxiliary
+// emits, marker included going forward:
+//   build.json:       {"name":"<escaped>","profile":
+//                     "debug"|"release","entry":"main.cat",
+//                     "generator":"claw-artifact-v1"}\n
+//   compiler-version: <x.y.z>\nclaw-artifact-v1\n
+//   dependency-info:  # claw-artifact-v1\n then sorted
+//                     "<identifier> <version>\n" lines
+// Pre-marker files are accepted only in their exact legacy
+// form: build.json as above without the generator field
+// (entry is always "main.cat" -- config rejects any other),
+// compiler-version exactly this compiler's version line, and
+// dependency-info empty or sorted identifier lines whose
+// version token carries a digit or `*`. Anything else is a
+// user file and is refused byte-identical. Like the ELF
+// guard this is an accidental-clobber guard, not a signature:
+// a file deliberately forged into the exact marked format is
+// out of scope, the same documented boundary as a forged
+// legacy symtab.
+#ifndef CLAW_VERSION
+#define CLAW_VERSION "unknown"
+#endif
+
+namespace {
+
+bool isIdentifierText(std::string_view text) {
+    if (text.empty()) {
+        return false;
+    }
+    const auto start = [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+               c == '_';
+    };
+    if (!start(text.front())) {
+        return false;
+    }
+    for (const char c : text.substr(1)) {
+        if (!start(c) && (c < '0' || c > '9')) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool isVersionText(std::string_view text) {
+    // Exactly x.y.z, decimal parts without leading zeros
+    // (the CMake project version shape).
+    size_t parts = 0;
+    size_t begin = 0;
+    while (begin <= text.size()) {
+        const size_t dot = text.find('.', begin);
+        const std::string_view part = text.substr(
+            begin, dot == std::string_view::npos ? std::string_view::npos
+                                                 : dot - begin);
+        if (part.empty() ||
+            (part.size() > 1 && part.front() == '0')) {
+            return false;
+        }
+        for (const char c : part) {
+            if (c < '0' || c > '9') {
+                return false;
+            }
+        }
+        ++parts;
+        if (dot == std::string_view::npos) {
+            break;
+        }
+        begin = dot + 1;
+    }
+    return parts == 3;
+}
+
+bool looksLikePriorBuildJson(const std::string& content) {
+    constexpr std::string_view prefix = "{\"name\":\"";
+    if (!content.starts_with(prefix)) {
+        return false;
+    }
+    // The name exactly as jsonEscape writes it: `"` and `\`
+    // backslash-escaped, control bytes already folded to
+    // spaces, everything else raw. Non-empty once decoded.
+    size_t i = prefix.size();
+    size_t decoded = 0;
+    for (;;) {
+        if (i >= content.size()) {
+            return false;
+        }
+        const char c = content[i];
+        if (c == '"') {
+            ++i;
+            break;
+        }
+        if (c == '\\') {
+            if (i + 1 >= content.size() ||
+                (content[i + 1] != '"' && content[i + 1] != '\\')) {
+                return false;
+            }
+            i += 2;
+        } else if (static_cast<unsigned char>(c) < 0x20) {
+            return false;
+        } else {
+            ++i;
+        }
+        ++decoded;
+    }
+    if (decoded == 0) {
+        return false;
+    }
+    const std::string_view rest =
+        std::string_view(content).substr(i);
+    for (const std::string_view profile : {"debug", "release"}) {
+        const std::string middle = ",\"profile\":\"" +
+                                   std::string(profile) +
+                                   "\",\"entry\":\"main.cat\"";
+        if (!rest.starts_with(middle)) {
+            continue;
+        }
+        const std::string_view tail = rest.substr(middle.size());
+        return tail == "}\n" ||
+               tail == ",\"generator\":\"claw-artifact-v1\"}\n";
+    }
+    return false;
+}
+
+bool looksLikePriorDependencyInfo(const std::string& content) {
+    constexpr std::string_view marker = "# claw-artifact-v1\n";
+    const bool marked = content.starts_with(marker);
+    std::string_view body = content;
+    if (marked) {
+        body = body.substr(marker.size());
+    } else if (body.empty()) {
+        return true; // legacy: no dependencies
+    }
+    std::string_view previousName;
+    while (!body.empty()) {
+        const size_t newline = body.find('\n');
+        if (newline == std::string_view::npos) {
+            return false; // every emitted line ends in \n
+        }
+        const std::string_view line = body.substr(0, newline);
+        body = body.substr(newline + 1);
+        const size_t space = line.find(' ');
+        if (space == std::string_view::npos) {
+            return false;
+        }
+        const std::string_view depName = line.substr(0, space);
+        const std::string_view version = line.substr(space + 1);
+        if (!isIdentifierText(depName) || version.empty() ||
+            version.front() == ' ' || version.back() == ' ' ||
+            version.find('\t') != std::string_view::npos ||
+            version.find('\r') != std::string_view::npos ||
+            (!previousName.empty() && depName <= previousName)) {
+            return false;
+        }
+        previousName = depName;
+        if (!marked) {
+            // Legacy lines carry no marker, so the version
+            // must itself look like a version requirement
+            // token, not a word: no spaces, and a digit or
+            // `*` present ("hello world" proves nothing).
+            bool versionLike = false;
+            for (const char c : version) {
+                if ((c >= '0' && c <= '9') || c == '*') {
+                    versionLike = true;
+                } else if (!((c >= 'a' && c <= 'z') ||
+                             (c >= 'A' && c <= 'Z') || c == '.' ||
+                             c == '-' || c == '_' || c == '+' ||
+                             c == '~' || c == '^' || c == '<' ||
+                             c == '>' || c == '=' || c == '!' ||
+                             c == '|' || c == ',')) {
+                    return false;
+                }
+            }
+            if (!versionLike) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+} // namespace
+
 bool looksLikePriorBuildInfoContent(const std::string& content,
                                     const std::string& name) {
     if (content.size() > (1u << 20)) {
         return false;
     }
     if (name == "build.json") {
-        return content.starts_with("{\"name\":\"") &&
-               (content.find(",\"profile\":\"debug\"") != std::string::npos ||
-                content.find(",\"profile\":\"release\"") !=
-                    std::string::npos) &&
-               content.find(",\"entry\":\"") != std::string::npos;
+        return looksLikePriorBuildJson(content);
     }
     if (name == "compiler-version") {
-        // Exactly the version line writeStructuredAuxiliary emits.
-        size_t i = 0;
-        int parts = 0;
-        while (i < content.size() && content[i] != '\n') {
-            if (content[i] == '.') {
-                ++parts;
-            } else if (content[i] < '0' || content[i] > '9') {
-                return false;
-            }
-            ++i;
+        if (content == std::string(CLAW_VERSION) + "\n") {
+            return true; // exact legacy line of this compiler
         }
-        return parts == 2 && i > 0 &&
-               (i == content.size() ||
-                (i + 1 == content.size() && content[i] == '\n'));
+        constexpr std::string_view marker = "\nclaw-artifact-v1\n";
+        return content.ends_with(marker) &&
+               isVersionText(std::string_view(content).substr(
+                   0, content.size() - marker.size()));
     }
     if (name == "dependency-info") {
-        size_t start = 0;
-        while (start < content.size()) {
-            const size_t newline = content.find('\n', start);
-            const std::string line = content.substr(
-                start, newline == std::string::npos
-                           ? std::string::npos
-                           : newline - start);
-            if (!line.empty()) {
-                const size_t space = line.find(' ');
-                if (space == std::string::npos || space == 0 ||
-                    space + 1 >= line.size() ||
-                    line.find(' ', space + 1) != std::string::npos ||
-                    line.find('\t') != std::string::npos) {
-                    return false;
-                }
-            }
-            if (newline == std::string::npos) {
-                break;
-            }
-            start = newline + 1;
-        }
-        return true;
+        return looksLikePriorDependencyInfo(content);
     }
     return false;
 }

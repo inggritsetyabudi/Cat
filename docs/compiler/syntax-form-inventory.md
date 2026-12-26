@@ -189,7 +189,7 @@ declarations, with non-fatal warnings carried on the module).
 | `Arena[T].new/alloc/try_alloc/get/get_mut/try_get/try_get_mut/reset/len` | accepted+validated | final Arena surface; `ArenaError` pick is exhaustive |
 | `Char.from(UInt32) -> Maybe[Char]` | accepted+validated | `None` for surrogates and above U+10FFFF |
 | operator methods `equal`/`compare` and custom operators | accepted+validated | return types enforced (Bool/Int32); complete overload library not claimed |
-| `Map`/`Set`/`Queue` literals, methods, `scan` | accepted+validated | semantics decided 2026-12-24 (`Hash`+`Equal`, deterministic insertion order, minimal surface, Queue mirrors Vec) and native exact debug+release since the same day's integration gate; extras (`get_mut`, indexing, `in`, capacity/clear, container `Show`, Queue literal) rejected by name in `check` |
+| `Map`/`Set`/`Queue` literals, methods, `scan` | accepted+validated | semantics decided 2026-12-24 (`Hash`+`Equal`, deterministic insertion order, minimal surface, Queue mirrors Vec) and native exact debug+release since the same day's integration gate; `Map.get_mut(ref K) -> Maybe[ref mut V]` decided 2026-12-26 (key read-only, exclusive owner-bound borrow, `Set` stays without it); other extras (indexing, `in`, capacity/clear, container `Show`, Queue literal, direct assignment through a call result) rejected by name in `check` |
 
 ## Keywords (lexer vocabulary)
 

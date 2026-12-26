@@ -1,0 +1,17 @@
+// Move capture of a view shape transfers its guard: the
+// viewed owner cannot change while the closure lives.
+view shape Parser[s] {
+    input: ref[s] Str,
+}
+fn main() -> Int32 {
+    var text = "alpha".to_string()
+    scope s {
+        val view = text.as_str()
+        val parser = Parser { input: ref[s] view }
+        val f = move || parser.input.len()
+        println(f())
+        text = "beta-longer".to_string()
+        println(f())
+    }
+    return 0
+}

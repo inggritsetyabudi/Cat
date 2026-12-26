@@ -540,6 +540,23 @@ bool typeCarriesBorrow(const ResolvedType& type) {
         });
 }
 
+bool typeMayCarryBorrow(const ResolvedType& type) {
+    if (typeCarriesBorrow(type)) {
+        return true;
+    }
+    if (type.name == "Fn" || type.name == "Id") {
+        return false;
+    }
+    if (type.isGeneric) {
+        return true;
+    }
+    return std::any_of(
+        type.params.begin(), type.params.end(),
+        [](const ResolvedType& param) {
+            return typeMayCarryBorrow(param);
+        });
+}
+
 ViewSourceExpr unionViewSources(ViewSourceExpr left,
                                 const ViewSourceExpr& right) {
     left.unknown = left.unknown || right.unknown;
@@ -660,8 +677,11 @@ namespace {
 bool typeMayCarryBorrowSource(const ResolvedType& type) {
     // A scoped view shape (`PairView[borrow]`) carries
     // borrowed fields without itself being a view/carrier:
-    // its scope name is the tell, at any nesting level.
-    if (type.isView() || typeCarriesBorrow(type) ||
+    // its scope name is the tell, at any nesting level. A
+    // generic parameter may instantiate as a carrier, so it
+    // is a candidate source until the body equation narrows
+    // the set exactly.
+    if (type.isView() || typeMayCarryBorrow(type) ||
         type.name == "Fn" || !type.scopeName.empty() ||
         !type.viewScope.empty()) {
         return true;
@@ -673,6 +693,15 @@ bool typeMayCarryBorrowSource(const ResolvedType& type) {
 } // namespace
 
 void deriveConservativeViewReturnSource(FunctionSignature& signature) {
+    // Only a definite carrier return seeds the conservative
+    // summary. A may-carry return (`T`, `Set[T]`) gets its
+    // summary from a proven body equation instead
+    // (refineViewReturnSummaries): seeding every generic
+    // input here would guard owned instantiations whose
+    // result borrows nothing (`collect("a".to_string(),
+    // ...)` returning `Set[String]`), while a carrier
+    // instantiation of an unproven equation is already
+    // guarded by the caller's candidate set.
     if (!typeCarriesBorrow(signature.returnType) ||
         signature.hasViewReturnSourceSummary()) {
         return;

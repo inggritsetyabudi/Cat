@@ -126,3 +126,7 @@ Setya menyetujui rekomendasi pada 24 Des 2026 — kunci `Set`/`Map` memakai dua 
 ## Keputusan zero-size 25 Des 2026: semantik dulu, slot dummy, optimasi menyusul
 
 Setya memutuskan 25 Des 2026 — "Tetap dummy dulu, buktikan semantik, optimasi tanpa alokasi menyusul." Tipe zero-size sah di semua kontainer dan generik; representasi awalnya slot dummy internal satu byte; optimasi count-only tanpa alokasi menyusul tanpa mengubah semantik.
+
+## Keputusan `Map.get_mut` 26 Des 2026: cermin `get`, `Set` tetap tanpa
+
+Setya menyetujui 26 Des 2026 `Map.get_mut(ref K) -> Maybe[ref mut V]` pada receiver `ref mut` sebagai cermin `get`, kunci read-only, borrow value eksklusif terikat owner, absent `None` must-use; `Set` tetap tanpa `get_mut` karena elemennya adalah kunci, dan assignment langsung `get_mut(...) = value` tetap keputusan tertunda terpisah.

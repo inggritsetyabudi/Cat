@@ -2,8 +2,12 @@
 
 Folder ini menyimpan log perubahan compiler dan dokumentasi per topik/tanggal. Changelog mendokumentasikan implementasi dan validasi yang terjadi; dokumen desain kanonis tetap berada di [`docs/design/`](../design/).
 
-Indeks ini digenerate dari nama berkas (358 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
+Indeks ini digenerate dari nama berkas (362 entri, terbaru dulu; judul diambil dari heading pertama tiap berkas). Perbarui dengan menggenerate ulang, jangan edit daftarnya manual.
 ## 2026-12
+- [`2026-12-26-integrasi31-tiga-lane.md`](./2026-12-26-integrasi31-tiga-lane.md) — Integrasi31: tiga lane di atas integrasi30 — 26 Des 2026
+- [`2026-12-26-map-get-mut.md`](./2026-12-26-map-get-mut.md) — `Map.get_mut(ref K) -> Maybe[ref mut V]` — 26 Des 2026
+- [`2026-12-26-integrasi31-cli-robustness.md`](./2026-12-26-integrasi31-cli-robustness.md) — 2026-12-26 — Integrasi31 CLI/robustness: bukti build-info persis, sanitizer tanpa definisi tempaan, rantai symlink dangling, sumber UTF-8 — 26 Des 2026
+- [`2026-12-26-closure-ref-pointee-provenance-tuple.md`](./2026-12-26-closure-ref-pointee-provenance-tuple.md) — Closure ref-pointee, provenance generik, field tuple — 26 Des 2026
 - [`2026-12-26-integrasi30-empat-lane.md`](./2026-12-26-integrasi30-empat-lane.md) — Integrasi30: empat lane di atas integrasi29 — 26 Des 2026
 - [`2026-12-26-cli-artifact-guard-symlink-term-sanitizer.md`](./2026-12-26-cli-artifact-guard-symlink-term-sanitizer.md) — 2026-12-26 — Guard artefak implisit anti header ELF palsu, kontrak symlink eksplisit, TERM, sanitizer IR gabungan
 - [`2026-12-26-closure-parity-field-disjoint-pick-reinit.md`](./2026-12-26-closure-parity-field-disjoint-pick-reinit.md) — Paritas closure/carrier, field-disjoint, reinisialisasi pick — 26 Des 2026

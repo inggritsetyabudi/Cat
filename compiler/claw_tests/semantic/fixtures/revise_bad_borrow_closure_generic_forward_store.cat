@@ -1,0 +1,18 @@
+// Generic capture T instantiated as a carrier, forwarded
+// to a storing helper: CAT0202 at check.
+fn store(f: fn() -> USize, box: ref mut Vec[fn() -> USize]) {
+    box.push(f)
+}
+fn make[T](v: T, box: ref mut Vec[fn() -> USize]) with T: Show {
+    store(move || v.show().len(), box)
+}
+fn main() -> Int32 {
+    var box: Vec[fn() -> USize] = Vec[fn() -> USize].default()
+    if true {
+        var text = "alpha".to_string()
+        make(text.as_str(), ref mut box)
+        println(box[0]())
+    }
+    println(box[0]())
+    return 0
+}

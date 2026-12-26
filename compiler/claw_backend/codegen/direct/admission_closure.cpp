@@ -1027,8 +1027,14 @@ void validate_closure_create(
         // validate_capture_use below rejects any mutation or
         // move-out of the copy, and the frontend guard keeps
         // the owner unmutated while the closure is live.
-        const bool mutated = is_move &&
-            starts_with(capture_type, "ref mut ");
+        // Only the flag distinguishes a mutated capture (the
+        // `ref mut T` spelling names the environment slot that
+        // owns `T`) from a read-only carrier capture of a
+        // `ref mut T` binding (the slot holds a pointee
+        // snapshot the body must not write through). Reading
+        // mutation off the spelling admitted the carrier form
+        // as mutated and skipped its read-only validation.
+        const bool mutated = is_move && capture.mutatedCapture;
         const std::string inner_type = strip_direct_ref(capture_type);
         const auto inner = resolve_direct_type(context.program, inner_type);
         // Borrow and move captures admit the same value types:
@@ -1070,7 +1076,7 @@ void validate_closure_create(
                 "' does not match the outlined body parameter type '" +
                 outlined->params[i].type + "'.");
         }
-        if (!is_move &&
+        if (!mutated &&
             starts_with(capture_type, "ref mut ")) {
             // Borrow capture of a `ref mut` carrier: the slot
             // holds a read-only pointee snapshot; any write

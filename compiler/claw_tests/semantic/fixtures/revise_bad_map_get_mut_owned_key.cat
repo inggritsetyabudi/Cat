@@ -1,0 +1,10 @@
+// The lookup key is borrowed read-only, never moved: an
+// owned key argument is rejected naming `get_mut(ref key)`.
+fn main() {
+    var table = map{"a".to_string(): 10}
+    val key = "a".to_string()
+    pick table.get_mut(key) {
+        Some(value) { value = 99 }
+        None { println(0) }
+    }
+}

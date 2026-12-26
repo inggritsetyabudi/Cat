@@ -1,0 +1,11 @@
+// The key argument is exactly `ref K`: a `ref mut` key
+// would suggest the stored key can change under its hash.
+// Only the returned value borrow is mutable.
+fn main() {
+    var table = map{1: 10}
+    var key: Int32 = 1
+    pick table.get_mut(ref mut key) {
+        Some(value) { value = 99 }
+        None { println(0) }
+    }
+}

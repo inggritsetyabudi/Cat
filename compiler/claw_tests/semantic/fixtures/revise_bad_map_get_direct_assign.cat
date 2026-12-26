@@ -1,0 +1,7 @@
+// `get(...) = value` is doubly wrong (a Maybe, and a
+// read-only borrow); the tutor names the get_mut pick form.
+fn main() {
+    var table = map{1: 10}
+    val key: Int32 = 1
+    table.get(ref key) = 99
+}

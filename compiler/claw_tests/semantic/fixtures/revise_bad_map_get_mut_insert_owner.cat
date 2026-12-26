@@ -1,0 +1,14 @@
+// A live `ref mut V` from Map.get_mut borrows the owner
+// exclusively: insert may grow and move the storage under
+// the returned ref, so it is rejected while the get_mut
+// result is still used afterwards.
+fn main() {
+    var table = map{1: 10, 2: 20}
+    val key: Int32 = 1
+    val found = table.get_mut(ref key)
+    val _ = table.insert(3, 30)
+    pick found {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+}

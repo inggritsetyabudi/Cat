@@ -967,7 +967,7 @@ Setya memutuskan pada 23 Des 2026: Cat self-hosting mulai versi 0.5 dan self-hos
 
 Ringkas: Setya menyetujui rekomendasi pada 24 Des 2026 — kunci `Set`/`Map` memakai dua kontrak builtin `Hash` dan `Equal` (bukan satu kontrak gabungan), iterasi mengikuti urutan insertion secara deterministik, permukaan method minimal `insert`/`get`/`contains`/`remove`/`len`/`is_empty` plus `scan`, `Queue` mencerminkan `Vec` (`push`/`try_push`/`pop`), literal `set(...)`/`map{...}` adalah konstruksi `Set`/`Map`, dan literal `Queue` staged (`Queue[T].default()` + `push` adalah satu-satunya cara hari ini).
 
-**Status jujur.** Keputusan Setya 24 Des 2026 ini diterima compiler pada gate integrasi hari yang sama: frontend + storage buffer insertion-order + lowering native exact debug+release (`revise_set_map_queue_native.cat`) + fault-injection OOM, dan lima label ledger `G2-PRD-2-SET/MAP/QUEUE/HASH-EQUALITY/EQUALITY` naik `[diterima compiler]`. Batasnya tetap sempit: literal Queue, `get_mut`, indeks, `in`, capacity/clear/reserve, dan `Show` kontainer ini belum diputuskan dan ditolak bernama; pencarian linear terfilter hash belum dibenchmark. Daftar probe adversarial dan hasil gate ada di changelog `docs/changelog/2026-12-24-set-map-queue-hash-equal.md`.
+**Status jujur.** Keputusan Setya 24 Des 2026 ini diterima compiler pada gate integrasi hari yang sama: frontend + storage buffer insertion-order + lowering native exact debug+release (`revise_set_map_queue_native.cat`) + fault-injection OOM, dan lima label ledger `G2-PRD-2-SET/MAP/QUEUE/HASH-EQUALITY/EQUALITY` naik `[diterima compiler]`. Batasnya tetap sempit: literal Queue, indeks, `in`, capacity/clear/reserve, dan `Show` kontainer ini belum diputuskan dan ditolak bernama (`Map.get_mut` diputuskan kemudian 26 Des 2026, bagian akhir dokumen ini; `Set` tetap tanpa `get_mut`); pencarian linear terfilter hash belum dibenchmark. Daftar probe adversarial dan hasil gate ada di changelog `docs/changelog/2026-12-24-set-map-queue-hash-equal.md`.
 
 **Kontrak `Hash` dan `Equal`.**
 
@@ -1000,7 +1000,7 @@ Ringkas: Setya menyetujui rekomendasi pada 24 Des 2026 — kunci `Set`/`Map` mem
 - `get(key: ref K) -> Maybe[ref V]` pada receiver `ref`, hasilnya must-use: `Some` meminjam value tersimpan selama pinjaman receiver hidup, `None` bila kunci tidak ada; `get` tidak pernah panic dan tidak memasukkan apa pun. `contains(key: ref K) -> Bool` pada receiver `ref`. Lookup memakai `ref K` persis tipe kuncinya — lookup kunci `String` dengan `Str` pinjaman tidak diputuskan di sini dan tidak boleh dikarang sebagai overload diam-diam.
 - `remove(key: ref K) -> Maybe[V]` pada receiver `ref mut`, hasilnya must-use: `Some(value)` memindahkan value keluar (kunci tersimpan di-drop tepat sekali, value tidak di-drop di dalam map), `None` bila kunci tidak ada.
 - `len() -> USize`, `is_empty() -> Bool` pada receiver `ref`.
-- `scan entry over map` meminjam map selama scan dan mengikat `entry` sebagai `ref (K, V)`: `entry.0` kunci tersimpan dan `entry.1` value-nya, keduanya pinjaman baca — kunci tidak pernah bisa diubah di dalam map, jadi hash kunci tersimpan tidak bisa dirusak dari luar (Safe). Tidak ada `get_mut` yang diputuskan; mengubah value adalah `insert` ulang (value lama kembali) atau `remove` lalu `insert`, dan `get_mut` tetap staged bernama sampai kebutuhan nyata meratifikasinya.
+- `scan entry over map` meminjam map selama scan dan mengikat `entry` sebagai `ref (K, V)`: `entry.0` kunci tersimpan dan `entry.1` value-nya, keduanya pinjaman baca — kunci tidak pernah bisa diubah di dalam map, jadi hash kunci tersimpan tidak bisa dirusak dari luar (Safe). Pada keputusan 24 Des ini belum ada `get_mut`; mengubah value adalah `insert` ulang (value lama kembali) atau `remove` lalu `insert`. `Map.get_mut` diratifikasi kemudian 26 Des 2026 (bagian akhir); `Set` tetap tanpa `get_mut` karena elemennya adalah kunci.
 
 **Permukaan `Queue[T]`** (tanpa syarat `Hash`/`Equal`; elemen bebas termasuk drop, borrowed/`Float128` ditolak bernama; `Queue[Unit]` sah dan native dengan slot dummy satu byte seperti `Vec[Unit]`, keputusan Setya 24 Des 2026 di bawah).
 
@@ -1010,7 +1010,7 @@ Ringkas: Setya menyetujui rekomendasi pada 24 Des 2026 — kunci `Set`/`Map` mem
 
 **Keputusan `Unit` di `Set`/`Map`/`Queue` (Setya, 24 Des 2026).** Konflik yang tercatat hari yang sama — teks permukaan di atas semula menyatakan elemen `Unit` `Set` ditolak bernama dan `Unit` di `Map`/`Queue` staged, sedangkan compiler menjalankan `Queue[Unit]`/value `Map[K, Unit]` native dan menolak `Set[Unit]`/kunci `Map[Unit, V]` hanya lewat gerbang `Hash`/`Equal` — ditutup Setya dengan memilih opsi (c): `Unit` mendapat `Hash`+`Equal` builtin. Hash `Unit` adalah satu konstanta tetap untuk semua nilai `Unit` dan equality-nya selalu `true`, tanpa membaca memori elemen zero-size. Konsekuensinya persis semantik umum di atas, tanpa kasus khusus: `Set[Unit]` berisi paling banyak satu elemen dan insert kedua adalah duplikat (argumen di-drop tepat sekali, `insert` mengembalikan `false`); `Map[Unit, V]` punya tepat satu kunci dan insert mengganti value sambil mengembalikan value lama `Maybe[V]` must-use; `remove` lalu insert lagi berjalan seperti kunci lain; `@derive(Hash, Equal)` pada shape berfield `Unit` sah, field itu menyumbang konstanta hash dan equality `true`; bound generik `with T: Hash`/`T: Equal` terinstansiasi `Unit` sah. `Queue[Unit]` dan value `Map[K, Unit]` tetap native apa adanya (slot dummy satu byte seperti `Vec[Unit]`; §22 butir 5 elemen koleksi tidak dibatasi, butir 12 `Unit` nilai tersimpan). `Float` tetap bukan kunci. Bukti: fixture native `revise_smq_unit_hash_equal.cat` exact debug+release di samping `revise_smq_unit_elements.cat`, changelog `2026-12-24-unit-hash-equal.md`; cermin di spec/semantics butir 11 (selesai).
 
-**Yang sengaja tidak ada.** Permukaan di atas adalah seluruh permukaan yang diputuskan: `capacity`/`has_capacity`/`reserve`/`shrink_to_fit`/`clear`/`truncate`, indeks `map[k]`/`set[i]`/`queue[i]`, operator `in` untuk keanggotaan, `get_mut`, dan `Show` untuk `Set`/`Map`/`Queue` tidak diputuskan di sini dan tetap ditolak bernama dengan tutor permukaan di atas (`get`/`contains`/`scan`) sampai kebutuhan nyata meratifikasinya satu per satu — satu cara best practice saja (Simple), dan tidak ada method yang diterima diam-diam lalu gagal di backend.
+**Yang sengaja tidak ada.** Permukaan di atas adalah seluruh permukaan yang diputuskan: `capacity`/`has_capacity`/`reserve`/`shrink_to_fit`/`clear`/`truncate`, indeks `map[k]`/`set[i]`/`queue[i]`, operator `in` untuk keanggotaan, dan `Show` untuk `Set`/`Map`/`Queue` tidak diputuskan di sini (`Map.get_mut` diputuskan 26 Des 2026, bagian akhir) dan tetap ditolak bernama dengan tutor permukaan di atas (`get`/`contains`/`scan`) sampai kebutuhan nyata meratifikasinya satu per satu — satu cara best practice saja (Simple), dan tidak ada method yang diterima diam-diam lalu gagal di backend.
 
 **Drop dan OOM.** Kontainer yang di-drop men-drop elemen/entri tersisa tepat sekali dalam urutan terbalik dari urutan scan-nya. Nilai yang berpindah keluar (`pop`, `remove` `Map`, value lama dari `insert` `Map`) tidak di-drop di dalam kontainer; nilai yang ditolak masuk (duplikat `Set`, kunci baru pada insert `Map` duplikat, duplikat literal) di-drop tepat sekali oleh operasi itu. Konstruksi literal dan pertumbuhan yang gagal alokasi abort deterministik seperti `vec[...]`/`Vec.push`; hanya `Queue.try_push` (cermin `Vec.try_push`) yang mengembalikan elemennya pada kegagalan alokasi.
 
@@ -1055,3 +1055,50 @@ Ringkas: Setya memutuskan 25 Des 2026 — "Tetap dummy dulu, buktikan semantik, 
 **Piagam: pinjam mekanisme, tolak biaya permukaan.** Rust membuktikan tipe zero-size (ZST) count-only bisa tanpa alokasi sama sekali — itu target optimasi Cat, bukan titik mulai, karena membuktikan semantik di semua kontainer lebih dulu (Safe) dan dummy satu byte adalah mekanisme yang sudah terbukti untuk `Unit`/`Arena[Empty]` tanpa cabang khusus per operasi (Fast cukup untuk sekarang: 1 byte/elemen, tanpa cek tambahan). C punya struct kosong sebagai ekstensi GNU berukuran 0, tetapi tidak portabel dan alamatnya tidak unik — Cat tidak meminjam janji alamat/ABI-nya. Zig punya `void`/tipe zero-bit sebagai warga kelas satu — Cat meminjam keberaniannya menjadikan zero-size sah di mana-mana, tanpa menambah konsep permukaan baru: tidak ada konsep alamat, stride, atau ukuran yang harus dipelajari pemakai (Simple: satu aturan, elemen bebas termasuk zero-size, §22 butir 5). Batas yang tetap staged bernama di luar keputusan ini: tangkapan closure zero-size (batas closure lama, bukan dibuka di sini).
 
 Bukti: fixture native `revise_zero_size_containers.cat` exact debug+release (semua kontainer, generik fn/metode/shape, derive Hash/Equal/Show/Default, duplikat Set/Map, scan/get/pop/replace/remove dan urutan, Arena/Pool reset dan id basi, field shape, kontainer bersarang), fault-injection OOM `Vec`/`Queue[Empty]` `try_push` mengembalikan elemen dan `push`/`Set`/`Map` insert abort bernama, penolakan `foreign c` dan mutasi owner saat scan (`CAT0202`) terpin, changelog `2026-12-25-zero-size-containers.md`.
+
+---
+
+## Keputusan `Map.get_mut` 26 Des 2026: cermin `get`, `Set` tetap tanpa
+
+Ringkas: Setya menyetujui 26 Des 2026 `Map.get_mut(ref K) -> Maybe[ref mut V]` pada receiver `ref mut` sebagai cermin `get`, kunci read-only, borrow value eksklusif terikat owner, absent `None` must-use; `Set` tetap tanpa `get_mut` karena elemennya adalah kunci, dan assignment langsung `get_mut(...) = value` tetap keputusan tertunda terpisah.
+
+Setya menyetujui 26 Des 2026 bentuk persis
+`Map.get_mut(ref K) -> Maybe[ref mut V]` pada receiver
+`ref mut`, cermin `get(ref K) -> Maybe[ref V]`. Dinilai
+bertiga: Fast — satu pencarian yang sama dengan `get`
+(hash tersimpan menyaring, `Equal` memutuskan), tanpa
+alokasi, tanpa hash ulang, tanpa membangun value baru untuk
+mutasi kecil; Safe — kunci tetap read-only (argumen persis
+`ref K`; kunci owned/`ref mut` ditolak bernama berkode),
+borrow value eksklusif terikat owner Map sehingga
+insert/remove/move/reassign owner dan get/get_mut lain
+selama borrow hidup ditolak `CAT0202` di `check`, kunci dan
+hash tersimpan tidak pernah terjangkau lewat borrow value;
+Simple — satu bentuk cermin `get` dan `try_get_mut`
+Arena/Pool, absent adalah `None` must-use (tidak pernah
+insert/panic), urutan insertion tidak berubah, mutasi
+terlihat `get`/`scan` sesudah borrow berakhir, value
+owned/carrier/choice/Pool diganti di tempat lewat binding
+`Some(cell)` dengan value lama di-drop tepat sekali.
+
+`Set` tetap tanpa `get_mut`: elemen Set adalah kuncinya,
+jadi borrow mutabel atasnya bisa mengubah nilai yang hash
+tersimpannya dihitung darinya dan elemen tidak akan pernah
+ketemu lagi; `Set.get_mut` ditolak bernama dengan alasan itu
+dan tutor `remove` + `insert`. Assignment langsung
+`get_mut(...) = value` tetap keputusan tertunda terpisah:
+tidak diimplementasikan di slice ini, ditolak bernama
+bertutor bentuk sah (bind `Maybe`-nya lalu `pick`, atau
+`pick` langsung, dan tulis lewat binding `Some(cell)`).
+
+Bukti: fixture native `revise_map_get_mut_native.cat` dan
+`revise_map_get_mut_workspace/` exact debug+release (value
+skalar/String/shape/Vec/`Maybe`/choice/Pool, collision Hash
+manual konstan, kunci generik berbatas Hash/Equal, method
+shape berisi Map, return dari fn `ref mut Map`, tangkapan
+closure, lintas modul `share`), fixture negatif frontend
+untuk tiap konflik owner dan bentuk kunci/receiver/arity
+salah, changelog `2026-12-26-map-get-mut`. Label ledger
+`G2-PRD-2-MAP` tidak berubah; cakupannya meluas ke method
+ini.
+

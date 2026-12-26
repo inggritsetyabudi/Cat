@@ -269,7 +269,9 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
     // Insertion order is the iteration order; the hash only
     // decides lookup. Mutating methods take `ref mut`, reading
     // methods `ref`, so a live scan item or `Map.get` borrow
-    // blocks mutation through the ordinary borrow rules. Key
+    // blocks mutation through the ordinary borrow rules, and
+    // `Map.get_mut`'s exclusive borrow blocks every other
+    // access to the owner while it is live. Key
     // types must implement `Hash` + `Equal`; that gate needs a
     // diagnostic, so it runs at the call site
     // (validateCollectionKeyType), not in this const lookup.
@@ -334,14 +336,27 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
             signature.function.returnType = maybeOf(valueType);
             return signature;
         }
-        if (receiverType.name == "Map" && methodName == "get") {
+        if (receiverType.name == "Map" &&
+            (methodName == "get" || methodName == "get_mut")) {
             // A borrow of the stored value, bound to the map:
             // while it is live the map cannot be mutated, moved
-            // or dropped (ordinary borrow rules).
-            signature.receiverType = asViewType(receiverType, "ref");
+            // or dropped (ordinary borrow rules). `get_mut`
+            // (Setya, 2026-12-26) is the exact mirror with a
+            // `ref mut` receiver and a `ref mut V` payload: the
+            // key argument stays a read-only `ref K` (the stored
+            // key and its hash are never reachable through the
+            // value borrow), and the exclusive receiver borrow
+            // is what rejects a second `get_mut`, a live `get`,
+            // and insert/remove/move/reassign of the owner while
+            // the result is live. `Set` has no `get_mut`: its
+            // element is the key, so mutating it in place would
+            // corrupt the stored hash.
+            const bool mutableBorrow = methodName == "get_mut";
+            signature.receiverType =
+                asViewType(receiverType, mutableBorrow ? "ref mut" : "ref");
             signature.function.paramTypes.push_back(asViewType(keyType, "ref"));
-            signature.function.returnType =
-                maybeOf(asViewType(valueType, "ref"));
+            signature.function.returnType = maybeOf(
+                asViewType(valueType, mutableBorrow ? "ref mut" : "ref"));
             signature.viewReturnFromReceiver = true;
             return signature;
         }

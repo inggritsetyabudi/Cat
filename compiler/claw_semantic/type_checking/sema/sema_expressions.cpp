@@ -242,7 +242,7 @@ ResolvedType SemanticAnalyzer::analyzeExpr(
                 if (!isSupportedTupleDestructuringField(elementType)) {
                     reportError(
                         tupleExpr->elements[i].get(),
-                        "Tuple fields must be concrete plain values or Anchor[T] with concrete plain T; views, Span, generic fields, and other owned types are not supported.", "CAT0111");
+                        "Tuple fields must be concrete plain values, Anchor[T] with concrete plain T, or an owned `fn(A) -> R` closure; views, Span, generic fields, and other owned types are not supported. Hint: keep an owned value in a shape field or a Vec element, or capture it in a `move` closure stored in the tuple.", "CAT0111");
                     hasUnsupportedElement = true;
                 }
                 hasOwnedElement = elementType.isOwned() || hasOwnedElement;

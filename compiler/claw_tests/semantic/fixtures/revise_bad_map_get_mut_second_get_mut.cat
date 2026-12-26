@@ -1,0 +1,18 @@
+// Two live get_mut borrows of one Map would alias the
+// stored values mutably, even for different keys: the
+// borrow is bound to the owner, so the second is rejected.
+fn main() {
+    var table = map{1: 10, 2: 20}
+    val key: Int32 = 1
+    val found = table.get_mut(ref key)
+    val other_key: Int32 = 2
+    val second = table.get_mut(ref other_key)
+    pick second {
+        Some(value) { value = 99 }
+        None { println(0) }
+    }
+    pick found {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+}

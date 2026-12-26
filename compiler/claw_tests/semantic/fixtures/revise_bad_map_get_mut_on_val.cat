@@ -1,0 +1,10 @@
+// get_mut needs a mutable owner: a `val` Map can only hand
+// out the shared `get` borrow.
+fn main() {
+    val table = map{1: 10}
+    val key: Int32 = 1
+    pick table.get_mut(ref key) {
+        Some(value) { value = 99 }
+        None { println(0) }
+    }
+}

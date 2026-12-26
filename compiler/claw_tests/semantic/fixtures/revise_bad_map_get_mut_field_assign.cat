@@ -1,0 +1,11 @@
+// A field store through the Maybe result is rejected the
+// same way: pick first, then store through the binding.
+shape Counter {
+    count: Int32
+}
+
+fn main() {
+    var table = map{1: Counter { count: 1 }}
+    val key: Int32 = 1
+    table.get_mut(ref key).count = 99
+}

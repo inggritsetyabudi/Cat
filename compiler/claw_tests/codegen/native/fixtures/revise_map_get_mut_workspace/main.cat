@@ -1,0 +1,24 @@
+import src.lib.{ Ledger, lookup_mut }
+
+fn main() -> Int32 {
+    var ledger = Ledger.new()
+    val ana = "ana".to_string()
+    val missing = "citra".to_string()
+    println(ledger.bump(ref ana, 10))
+    println(ledger.bump(ref missing, 10))
+    scan entry over ledger.scores {
+        println(entry.0.clone())
+        println(entry.1)
+    }
+    var table = map{1: 5, 2: 6}
+    val two: Int32 = 2
+    pick lookup_mut(ref mut table, ref two) {
+        Some(value) { value = value + 60 }
+        None { println("missing") }
+    }
+    scan entry over table {
+        println(entry.0)
+        println(entry.1)
+    }
+    return 0
+}

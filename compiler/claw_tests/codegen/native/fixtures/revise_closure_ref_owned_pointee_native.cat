@@ -1,0 +1,118 @@
+// Move capture of a `ref`/`ref mut` carrier whose pointee is
+// owned (integrasi31, audit P1): the environment slot holds a
+// snapshot of the pointee bits and must never drop the
+// pointee -- stripping the `ref` before classifying the slot
+// turned it into an owned `String` slot and double-freed
+// every family below (local `ref String`, Map.get and
+// Pool try_get/try_get_mut pattern bindings, `Maybe[ref
+// String]`, a `ref String` parameter, a scan item, and a
+// generic `T` instantiated as `ref String`). Stored forms
+// (Vec/Maybe/field/Queue) guard the owner until the
+// container drops; only then may the owner change. Exact
+// stdout, debug and release; the pick-store owner-mutation
+// pairs reject in the frontend suite.
+shape Holder {
+    f: fn() -> USize,
+}
+
+fn apply(v: ref String) -> USize {
+    val f = move || v.len()
+    return f()
+}
+
+fn apply_generic[T](v: ref T) -> USize with T: Show {
+    val f = move || v.show().len()
+    return f()
+}
+
+fn main() -> Int32 {
+    var text = "alpha".to_string()
+    val v = ref text
+    val f = move || v.len()
+    println(f())
+    println(text.len())
+    println(apply(ref text))
+    println(apply_generic(ref text))
+
+    val m: Maybe[ref String] = Some(ref text)
+    val g = move || -> {
+        pick m {
+            Some(inner) { return inner.len() }
+            None { return 0 as USize }
+        }
+    }
+    println(g())
+    println(text.len())
+
+    var table: Map[String, String] = map{"k".to_string(): "alpha".to_string()}
+    val key = "k".to_string()
+    pick table.get(ref key) {
+        Some(inner) {
+            val h = move || inner.len()
+            println(h())
+        }
+        None { println(0) }
+    }
+    println(table.len())
+
+    var pool: Pool[Maybe[String], 2] = Pool[Maybe[String], 2].new()
+    val id = pool.alloc(Some("alpha".to_string()))
+    pick pool.try_get(id) {
+        Ok(cell) {
+            pick cell {
+                Some(inner) {
+                    val h = move || inner.len()
+                    println(h())
+                }
+                None { println(0) }
+            }
+        }
+        Fail(_) { println(0) }
+    }
+    pick pool.try_get_mut(id) {
+        Ok(cell) {
+            val h = move || -> {
+                pick cell {
+                    Some(inner) { return inner.len() }
+                    None { return 0 as USize }
+                }
+            }
+            println(h())
+        }
+        Fail(_) { println(0) }
+    }
+    pool.reset()
+    println(pool.len())
+
+    var texts: Vec[String] = vec["alpha".to_string(), "beta".to_string()]
+    var total: USize = 0
+    scan item over texts {
+        val h = move || item.len()
+        total += h()
+    }
+    println(total)
+    println(texts.len())
+
+    var fs: Vec[fn() -> USize] = vec[move || v.len()]
+    println(fs[0]())
+    fs = Vec[fn() -> USize].default()
+    var slot: Maybe[fn() -> USize] = Some(move || v.len())
+    pick slot {
+        Some(h) { println(h()) }
+        None { println(0) }
+    }
+    slot = None
+    var holder = Holder { f: move || v.len() }
+    println(holder.f())
+    holder = Holder { f: || 0 as USize }
+    var queue: Queue[fn() -> USize] = Queue[fn() -> USize].default()
+    queue.push(move || v.len())
+    val popped = queue.pop()
+    pick popped {
+        Some(h) { println(h()) }
+        None { println(0) }
+    }
+    text = "beta-longer".to_string()
+    println(text.len())
+    return 0
+}

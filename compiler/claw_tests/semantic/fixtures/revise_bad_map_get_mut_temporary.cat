@@ -1,0 +1,13 @@
+// A get_mut borrow of a temporary Map would outlive its
+// owner; the Map must be bound to a variable first.
+fn make() -> Map[Int32, Int32] {
+    return map{1: 10}
+}
+
+fn main() {
+    val key: Int32 = 1
+    pick make().get_mut(ref key) {
+        Some(value) { value = 99 }
+        None { println(0) }
+    }
+}

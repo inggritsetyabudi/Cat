@@ -77,6 +77,14 @@ private:
     bool unterminatedBlockComment = false;
     size_t unterminatedBlockCommentLine = 1;
     size_t unterminatedBlockCommentColumn = 1;
+    // First invalid UTF-8 byte found inside a comment (line,
+    // block, or doc). Cat source is UTF-8 including comments;
+    // tokenize() surfaces this as one Error token instead of
+    // silently skipping the bytes (integrasi31).
+    bool invalidUtf8InComment = false;
+    size_t invalidUtf8Line = 1;
+    size_t invalidUtf8Column = 1;
+    std::string invalidUtf8Text;
 
     char peek() const;
     char peekAhead(size_t offset) const;
@@ -84,6 +92,10 @@ private:
     bool isAtEnd() const;
     void skipWhitespace();
     bool skipBlockComment();
+    // Consume one comment character, validating UTF-8:
+    // a valid scalar is consumed whole, an invalid byte is
+    // recorded once for tokenize() to surface as an Error.
+    void consumeCommentChar();
     Token readDocComment();
 
     Token readIdentifierOrKeyword();

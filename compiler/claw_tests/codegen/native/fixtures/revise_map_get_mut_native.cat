@@ -1,0 +1,286 @@
+// Map.get_mut (Setya, 2026-12-26): `get_mut(ref K) ->
+// Maybe[ref mut V]` on a `ref mut` receiver, the exact mirror
+// of `get`. The key stays read-only (its stored hash is never
+// reachable), the value borrow is exclusive and bound to the
+// owner, absent keys are `None` (must-use), insertion order
+// and stored keys never change, and the mutation is visible
+// to `get`/`scan` after the borrow ends. Owned, carrier,
+// choice and Pool values replace in place with the old value
+// dropped exactly once; a constant hand-written Hash proves
+// Equal alone decides which colliding entry is borrowed.
+shape Counter {
+    count: Int32
+    label: String
+}
+
+shape Token {
+    code: Int32
+}
+
+implements Token with Hash {
+    fn hash(self: ref) -> UInt64 {
+        return 7
+    }
+}
+
+implements Token with Equal {
+    fn equal(self: ref, other: ref Token) -> Bool {
+        return self.code == other.code
+    }
+}
+
+choice Signal {
+    text(String),
+    code(Int32)
+}
+
+shape Ledger {
+    scores: Map[String, Int32]
+}
+
+implements Ledger {
+    fn bump(self: ref mut, name: ref String, delta: Int32) -> Bool {
+        pick self.scores.get_mut(name) {
+            Some(score) {
+                score = score + delta
+                return true
+            }
+            None { return false }
+        }
+    }
+}
+
+fn add_to[K](table: ref mut Map[K, Int32], key: ref K, delta: Int32) -> Bool
+    with K: Hash, K: Equal {
+    pick table.get_mut(key) {
+        Some(value) {
+            value = value + delta
+            return true
+        }
+        None { return false }
+    }
+}
+
+fn lookup_mut(table: ref mut Map[Int32, Int32], key: ref Int32) -> Maybe[ref mut Int32] {
+    return table.get_mut(key)
+}
+
+fn main() -> Int32 {
+    // Scalar value: mutate in place, absent key is None, the
+    // order and the other entries are untouched.
+    var scores = map{"ana".to_string(): 10, "budi".to_string(): 20, "citra".to_string(): 30}
+    val ana = "ana".to_string()
+    val citra = "citra".to_string()
+    val missing = "dodi".to_string()
+    pick scores.get_mut(ref ana) {
+        Some(score) { score = score + 5 }
+        None { println("missing") }
+    }
+    pick scores.get_mut(ref missing) {
+        Some(score) { score = 99 }
+        None { println("none") }
+    }
+    println(scores.len())
+    scan entry over scores {
+        println(entry.0.clone())
+        println(entry.1)
+    }
+    // The owner is free again after the borrow: insert and
+    // remove work, and a later get_mut sees the new entry.
+    pick scores.insert(missing.clone(), 40) {
+        Some(old) { println(old) }
+        None { println("new") }
+    }
+    pick scores.get_mut(ref missing) {
+        Some(score) { score += 2 }
+        None { println("missing") }
+    }
+    pick scores.get(ref missing) {
+        Some(score) { println(score) }
+        None { println("missing") }
+    }
+    pick scores.remove(ref citra) {
+        Some(old) { println(old) }
+        None { println("missing") }
+    }
+    println(scores.len())
+
+    // Owned String value: whole-value replacement drops the
+    // old String exactly once; the key is never touched.
+    var words = map{1: "old".to_string(), 2: "keep".to_string()}
+    val one: Int32 = 1
+    val two: Int32 = 2
+    pick words.get_mut(ref one) {
+        Some(word) { word = "new".to_string() }
+        None { println("missing") }
+    }
+    pick words.get(ref one) {
+        Some(word) { println(word.clone()) }
+        None { println("missing") }
+    }
+    pick words.get(ref two) {
+        Some(word) { println(word.clone()) }
+        None { println("missing") }
+    }
+
+    // Shape value: field mutation and whole replacement.
+    var counters = map{1: Counter { count: 1, label: "a".to_string() }}
+    pick counters.get_mut(ref one) {
+        Some(counter) {
+            counter.count = counter.count + 10
+            println(counter.label.clone())
+        }
+        None { println("missing") }
+    }
+    pick counters.get_mut(ref one) {
+        Some(counter) {
+            counter = Counter { count: 100, label: "b".to_string() }
+        }
+        None { println("missing") }
+    }
+    pick counters.get(ref one) {
+        Some(counter) {
+            println(counter.count)
+            println(counter.label.clone())
+        }
+        None { println("missing") }
+    }
+
+    // Vec value: grow the stored Vec through the borrow; the
+    // header write-back lands in the stored slot.
+    var groups = Map[Int32, Vec[String]].default()
+    val group_old = groups.insert(1, vec["a".to_string()])
+    pick group_old {
+        Some(old) { println(old.len()) }
+        None { println("new") }
+    }
+    pick groups.get_mut(ref one) {
+        Some(items) {
+            items.push("bb".to_string())
+            println(items.len())
+        }
+        None { println("missing") }
+    }
+    pick groups.get(ref one) {
+        Some(items) {
+            scan item over items {
+                println(item.clone())
+            }
+        }
+        None { println("missing") }
+    }
+
+    // Carrier value: Maybe[String] replaced whole, then read
+    // back through get.
+    var maybe_values: Map[Int32, Maybe[String]] = map{1: Some("first".to_string()), 2: None}
+    pick maybe_values.get_mut(ref two) {
+        Some(cell) { cell = Some("second".to_string()) }
+        None { println("missing") }
+    }
+    pick maybe_values.get_mut(ref one) {
+        Some(cell) { cell = None }
+        None { println("missing") }
+    }
+    scan entry over maybe_values {
+        println(entry.0)
+        pick entry.1 {
+            Some(text) { println(text.clone()) }
+            None { println("none") }
+        }
+    }
+
+    // Choice value with an owned payload, replaced whole.
+    var signals: Map[Int32, Signal] = map{1: text("hi".to_string())}
+    pick signals.get_mut(ref one) {
+        Some(signal) { signal = code(42) }
+        None { println("missing") }
+    }
+    pick signals.get(ref one) {
+        Some(signal) {
+            pick signal {
+                text(text) { println(text.clone()) }
+                code(code) { println(code) }
+            }
+        }
+        None { println("missing") }
+    }
+
+    // Pool value: alloc through the stored pool, read back.
+    var pools = Map[Int32, Pool[String, 2]].default()
+    val pool_old = pools.insert(1, Pool[String, 2].new())
+    pick pool_old {
+        Some(old) { println(old.len()) }
+        None { println("new") }
+    }
+    var seed_pool = Pool[String, 2].new()
+    var stored_id = seed_pool.alloc("seed".to_string())
+    pick pools.get_mut(ref one) {
+        Some(pool) {
+            stored_id = pool.alloc("in-map".to_string())
+            println(pool.len())
+        }
+        None { println("missing") }
+    }
+    pick pools.get(ref one) {
+        Some(pool) { println(pool.get(stored_id).clone()) }
+        None { println("missing") }
+    }
+
+    // Manual Hash/Equal: constant hash, every key collides,
+    // Equal decides -- only the matching entry changes and
+    // the order stays insertion order.
+    var tokens = map{Token { code: 1 }: 10, Token { code: 2 }: 20, Token { code: 3 }: 30}
+    val token_two = Token { code: 2 }
+    pick tokens.get_mut(ref token_two) {
+        Some(value) { value = 99 }
+        None { println("missing") }
+    }
+    scan entry over tokens {
+        println(entry.0.code)
+        println(entry.1)
+    }
+
+    // Generic key with Hash/Equal bounds, a method on a shape
+    // holding a Map, and returning the borrow from a function
+    // taking `ref mut Map`.
+    var generic_table = map{"x".to_string(): 1}
+    val x_key = "x".to_string()
+    println(add_to(ref mut generic_table, ref x_key, 41))
+    println(add_to(ref mut generic_table, ref missing, 1))
+    pick generic_table.get(ref x_key) {
+        Some(value) { println(value) }
+        None { println("missing") }
+    }
+    var ledger = Ledger { scores: map{"ana".to_string(): 3} }
+    println(ledger.bump(ref ana, 4))
+    println(ledger.bump(ref missing, 4))
+    pick ledger.scores.get(ref ana) {
+        Some(score) { println(score) }
+        None { println("missing") }
+    }
+    var returned = map{1: 5, 2: 6}
+    pick lookup_mut(ref mut returned, ref two) {
+        Some(value) { value = value * 10 }
+        None { println("missing") }
+    }
+    scan entry over returned {
+        println(entry.0)
+        println(entry.1)
+    }
+
+    // A closure capturing the borrowed value reads it while
+    // the borrow is live; the write after it still lands.
+    pick returned.get_mut(ref one) {
+        Some(value) {
+            val read = |delta: Int32| value + delta
+            println(read(100))
+            value = value + 1
+        }
+        None { println("missing") }
+    }
+    pick returned.get(ref one) {
+        Some(value) { println(value) }
+        None { println("missing") }
+    }
+    return 0
+}

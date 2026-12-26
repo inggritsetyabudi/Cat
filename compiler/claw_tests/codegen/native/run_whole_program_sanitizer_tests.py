@@ -289,8 +289,76 @@ def main() -> int:
                 "release-ir: library sanitizer over already-merged "
                 f"IR failed:\n{proc.stdout}{proc.stderr}")
         print("[whole-program-sanitizer/pass] release-ir: "
-              "already-merged IR marked as-is, exact stdout, no "
-              "multiply-defined error", flush=True)
+              "already-merged IR re-merged with the real runtime, "
+              "exact stdout, no multiply-defined error", flush=True)
+
+        # Forged runtime definitions are never trusted
+        # (integrasi31): an unknown runtime name, defined or
+        # merely declared, is rejected by name instead of
+        # relinking undefined; a real runtime name with a
+        # wrong body is stripped and replaced by the real
+        # runtime, so the sanitized program runs exact.
+        forged = artifacts / "forged-runtime.ll"
+        forged.write_text(
+            'target triple = "x86_64-unknown-linux-gnu"\n'
+            "define void @claw.runtime.fake() { ret void }\n"
+            "declare void @claw.runtime.println.i32(i32)\n"
+            "define i32 @main() { call void @claw.runtime.fake() "
+            "call void @claw.runtime.println.i32(i32 1) "
+            "ret i32 0 }\n", encoding="utf-8")
+        proc = run([helper, "--whole-program-sanitizer", forged,
+                    artifacts / "forged-runtime.san.ll"])
+        if proc.returncode == 0 \
+                or "claw.runtime.fake" not in proc.stderr \
+                or "does not define" not in proc.stderr:
+            raise Failure(
+                "forged claw.runtime.fake definition must be "
+                f"rejected by name:\n{proc.stdout}{proc.stderr}")
+        forged_decl = artifacts / "forged-runtime-decl.ll"
+        forged_decl.write_text(
+            'target triple = "x86_64-unknown-linux-gnu"\n'
+            "declare void @claw.runtime.fake()\n"
+            "define i32 @main() { call void @claw.runtime.fake() "
+            "ret i32 0 }\n", encoding="utf-8")
+        proc = run([helper, "--sanitizer-library", forged_decl,
+                    artifacts / "forged-runtime-decl.san.ll"])
+        if proc.returncode == 0 \
+                or "claw.runtime.fake" not in proc.stderr:
+            raise Failure(
+                "unknown runtime declaration must be rejected "
+                f"by name:\n{proc.stdout}{proc.stderr}")
+        wrong_body = artifacts / "wrong-body-runtime.ll"
+        wrong_body.write_text(
+            'target triple = "x86_64-unknown-linux-gnu"\n'
+            "define void @claw.runtime.println.i32(i32 %0) "
+            "{ ret void }\n"
+            "define i32 @main() { "
+            "call void @claw.runtime.println.i32(i32 42) "
+            "ret i32 0 }\n", encoding="utf-8")
+        wrong_combined = combined_ir("wrong-body", wrong_body)
+        exe = sanitized_exe("wrong-body", wrong_combined)
+        proc = run([exe], env=SAN_ENV, timeout=60)
+        if proc.returncode != 0 or proc.stdout != "42\n" \
+                or proc.stderr:
+            raise Failure(
+                "wrong-body runtime definition must be replaced "
+                f"by the real runtime: rc={proc.returncode} "
+                f"stdout={proc.stdout!r} stderr={proc.stderr!r}")
+        # Idempotent: sanitizer output fed back through the
+        # helper strips and re-merges the same real runtime.
+        again = combined_ir("release-ir-again", combined)
+        exe = sanitized_exe("release-ir-again", again)
+        proc = run([exe], env=SAN_ENV, timeout=60)
+        if proc.returncode != 0 \
+                or proc.stdout != CASES["single-file"][1] \
+                or proc.stderr:
+            raise Failure(
+                f"sanitizer re-feed mismatch: rc={proc.returncode} "
+                f"stdout={proc.stdout!r} stderr={proc.stderr!r}")
+        print("[whole-program-sanitizer/pass] forged-runtime: "
+              "unknown runtime names rejected by name, wrong-body "
+              "definition replaced by the real runtime, re-feed "
+              "idempotent exact", flush=True)
 
         # Stack guard under ASan: handler uninstrumented by design,
         # foreign faults chain to ASan's handler; exhaustion must

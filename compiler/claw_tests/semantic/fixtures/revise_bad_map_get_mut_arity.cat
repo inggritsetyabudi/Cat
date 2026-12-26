@@ -1,0 +1,8 @@
+// get_mut takes exactly the one borrowed key argument.
+fn main() {
+    var table = map{1: 10}
+    pick table.get_mut() {
+        Some(value) { value = 99 }
+        None { println(0) }
+    }
+}

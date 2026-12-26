@@ -1,0 +1,25 @@
+// View-shape capture forwarded to a storing helper:
+// CAT0202 at check.
+view shape Parser[s] {
+    input: ref[s] Str,
+}
+fn store(f: fn() -> USize, box: ref mut Vec[fn() -> USize]) {
+    box.push(f)
+}
+fn make(p: Parser[borrow], box: ref mut Vec[fn() -> USize]) {
+    store(move || p.input.len(), box)
+}
+fn main() -> Int32 {
+    var box: Vec[fn() -> USize] = Vec[fn() -> USize].default()
+    if true {
+        var text = "alpha".to_string()
+        scope s {
+            val view = text.as_str()
+            val parser = Parser { input: ref[s] view }
+            make(parser, ref mut box)
+            println(box[0]())
+        }
+    }
+    println(box[0]())
+    return 0
+}
