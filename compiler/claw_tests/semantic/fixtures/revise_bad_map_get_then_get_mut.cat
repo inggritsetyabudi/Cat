@@ -1,0 +1,17 @@
+// A live shared `get` borrow and an exclusive `get_mut`
+// borrow of the same Map cannot coexist: the get result is
+// still used after the get_mut is taken.
+fn main() {
+    var table = map{1: 10, 2: 20}
+    val key: Int32 = 1
+    val shared = table.get(ref key)
+    val found = table.get_mut(ref key)
+    pick found {
+        Some(value) { value = 99 }
+        None { println(0) }
+    }
+    pick shared {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+}

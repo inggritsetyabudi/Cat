@@ -34,6 +34,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 
 #if LLVM_VERSION_MAJOR != 23 || LLVM_VERSION_MINOR != 1 || LLVM_VERSION_PATCH != 3
@@ -372,25 +373,176 @@ namespace {
 // foreign faults to the previously installed handler -- under
 // a sanitizer relink that is ASan's handler, so foreign
 // SIGSEGV reporting is preserved, not swallowed.
-// True when the module already defines runtime functions,
-// i.e. it is already a merged program+runtime module -- the
-// exact output of `claw llvm --release`. Feeding that IR to
-// the sanitizer helper used to merge the runtime a second
-// time and die with LLVM's raw "symbol multiply defined"
-// linker error (integrasi30). An already-merged module needs
-// no second merge and no second whole-program transform: it
-// is marked as-is, which is the same combined-module
-// evidence, honestly labeled. A program-only module merely
-// declares claw.runtime.* functions, so declarations do not
-// count here.
-bool alreadyMergedWithRuntime(const llvm::Module& module) {
-    for (const llvm::Function& function : module) {
-        if (!function.isDeclaration() &&
-            function.getName().starts_with("claw.runtime.")) {
-            return true;
+// The sanitizer helper never trusts a supplied runtime
+// definition (integrasi31 audit): a forged module defining
+// `claw.runtime.fake` plus declarations of real runtime
+// functions used to be taken for an already-merged
+// `claw llvm --release` module, marked as-is, and relinked
+// with the declared runtime undefined; a definition reusing
+// a real runtime name with a wrong body passed the same way.
+// The exact runtime definition set is known -- it is the
+// runtime module built beside this call -- so preparation
+// is: every runtime-named function/global in the program
+// module must be one the runtime actually defines, with the
+// exact signature/type; a supplied definition of one is
+// stripped back to a declaration and the real runtime is
+// merged in its place. Unknown runtime names (defined or
+// merely declared, so they would relink undefined) and
+// signature mismatches are rejected by name. Legit inputs
+// stay exact: `claw llvm` program IR merely declares known
+// runtime functions and merges as before; `claw llvm
+// --release` IR has its surviving runtime definitions
+// (stack-guard install/handler after globaldce) replaced by
+// the identical real ones and the whole-program transform
+// re-run, which is idempotent -- feeding sanitizer output
+// back through strips and re-merges the same way. Private
+// runtime-named globals are data the merged module carries
+// (`.claw.runtime.str.*` constants the optimizer inlined
+// references to, the stack-guard alt stack): they cannot
+// shadow a runtime definition, so they stay; the runtime's
+// own private copies merge beside them and globaldce drops
+// the unused ones.
+bool isRuntimeName(llvm::StringRef name) {
+    return name.starts_with("claw.runtime.") ||
+           name.starts_with(".claw.runtime.");
+}
+
+[[noreturn]] void rejectSanitizerIr(const std::string& message) {
+    throw std::runtime_error("Cat sanitizer IR: " + message);
+}
+
+void prepareSanitizerProgram(llvm::Module& program,
+                             llvm::Module& runtime) {
+    std::unordered_map<std::string, llvm::Function*> runtimeFunctions;
+    for (llvm::Function& function : runtime) {
+        if (!function.isDeclaration()) {
+            runtimeFunctions.emplace(function.getName().str(),
+                                     &function);
         }
     }
-    return false;
+    std::unordered_map<std::string, llvm::GlobalVariable*>
+        runtimeGlobals;
+    for (llvm::GlobalVariable& global : runtime.globals()) {
+        if (global.hasInitializer()) {
+            runtimeGlobals.emplace(global.getName().str(), &global);
+        }
+    }
+    for (const llvm::GlobalAlias& alias : program.aliases()) {
+        if (isRuntimeName(alias.getName())) {
+            rejectSanitizerIr(
+                "the program module defines the alias '" +
+                alias.getName().str() +
+                "', which reuses a Claw runtime name; the "
+                "sanitizer helper merges the real runtime and "
+                "cannot take a supplied runtime definition. "
+                "Feed it IR from `claw llvm` or "
+                "`claw llvm --release`.");
+        }
+    }
+    // Runtime definitions the program references as
+    // declarations (originally, or after stripping below)
+    // must bind at merge time even when the runtime defines
+    // them private/internal (the stack-guard handler is
+    // private): externalize exactly those in the runtime
+    // module we built. Whole-program internalize puts back
+    // everything outside the preserve list.
+    std::unordered_set<std::string> referencedRuntime;
+    for (llvm::Function& function : program) {
+        const llvm::StringRef name = function.getName();
+        if (!isRuntimeName(name)) {
+            continue;
+        }
+        const auto found = runtimeFunctions.find(name.str());
+        if (found == runtimeFunctions.end()) {
+            rejectSanitizerIr(
+                "the program module " +
+                std::string(function.isDeclaration()
+                                ? "declares"
+                                : "defines") +
+                " '" + name.str() +
+                "', which the Claw runtime does not define, so "
+                "the merged sanitizer module would relink with "
+                "it undefined. Feed the helper IR from "
+                "`claw llvm` or `claw llvm --release`; a "
+                "runtime name cannot be supplied by the "
+                "program module.");
+        }
+        llvm::Function& real = *found->second;
+        if (function.getFunctionType() != real.getFunctionType() ||
+            function.getCallingConv() != real.getCallingConv()) {
+            rejectSanitizerIr(
+                "the program module's '" + name.str() +
+                "' does not have the Claw runtime's signature "
+                "for that name, so it is not the runtime "
+                "definition it claims to be. Feed the helper "
+                "IR from `claw llvm` or `claw llvm --release`.");
+        }
+        if (!function.isDeclaration()) {
+            function.deleteBody();
+            if (function.hasPersonalityFn()) {
+                function.setPersonalityFn(nullptr);
+            }
+            function.setLinkage(
+                llvm::GlobalValue::ExternalLinkage);
+            function.setVisibility(
+                llvm::GlobalValue::DefaultVisibility);
+            function.setUnnamedAddr(
+                llvm::GlobalValue::UnnamedAddr::None);
+        }
+        referencedRuntime.insert(name.str());
+    }
+    for (llvm::GlobalVariable& global : program.globals()) {
+        const llvm::StringRef name = global.getName();
+        if (!isRuntimeName(name) ||
+            global.hasPrivateLinkage()) {
+            continue;
+        }
+        const auto found = runtimeGlobals.find(name.str());
+        if (found == runtimeGlobals.end()) {
+            rejectSanitizerIr(
+                "the program module " +
+                std::string(global.hasInitializer() ? "defines"
+                                                    : "declares") +
+                " the global '" + name.str() +
+                "', which the Claw runtime does not define, so "
+                "the merged sanitizer module would relink with "
+                "it undefined. Feed the helper IR from "
+                "`claw llvm` or `claw llvm --release`.");
+        }
+        llvm::GlobalVariable& real = *found->second;
+        if (global.getValueType() != real.getValueType()) {
+            rejectSanitizerIr(
+                "the program module's global '" + name.str() +
+                "' does not have the Claw runtime's type for "
+                "that name, so it is not the runtime definition "
+                "it claims to be. Feed the helper IR from "
+                "`claw llvm` or `claw llvm --release`.");
+        }
+        if (global.hasInitializer()) {
+            global.setInitializer(nullptr);
+        }
+        global.setLinkage(llvm::GlobalValue::ExternalLinkage);
+        global.setVisibility(llvm::GlobalValue::DefaultVisibility);
+        global.setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::None);
+        global.setConstant(real.isConstant());
+        referencedRuntime.insert(name.str());
+    }
+    for (const std::string& name : referencedRuntime) {
+        if (const auto found = runtimeFunctions.find(name);
+            found != runtimeFunctions.end() &&
+            (found->second->hasPrivateLinkage() ||
+             found->second->hasInternalLinkage())) {
+            found->second->setLinkage(
+                llvm::GlobalValue::ExternalLinkage);
+        }
+        if (const auto found = runtimeGlobals.find(name);
+            found != runtimeGlobals.end() &&
+            (found->second->hasPrivateLinkage() ||
+             found->second->hasInternalLinkage())) {
+            found->second->setLinkage(
+                llvm::GlobalValue::ExternalLinkage);
+        }
+    }
 }
 
 // Any other defined-symbol overlap between program and
@@ -418,21 +570,40 @@ void rejectDefinedSymbolOverlap(const llvm::Module& program,
                 name.str() +
                 "', which the Claw runtime also defines, so the "
                 "two cannot be merged into one sanitizer module. "
-                "If this IR came from `claw llvm --release` it "
-                "is already the merged whole-program module and "
-                "is marked without re-merging; otherwise rename "
-                "the colliding foreign symbol.");
+                "Rename the colliding foreign symbol; runtime "
+                "definitions come from the real runtime, never "
+                "from the program module.");
         }
     };
+    // Private definitions cannot collide at merge time (the
+    // linker renames them); the merged module's private
+    // runtime data (stack-guard alt stack, string constants)
+    // is exactly that case.
     for (const llvm::Function& function : program) {
-        if (!function.isDeclaration()) {
+        if (!function.isDeclaration() &&
+            !function.hasPrivateLinkage()) {
             check(function.getName());
         }
     }
     for (const llvm::GlobalVariable& global : program.globals()) {
-        if (global.hasInitializer()) {
+        if (global.hasInitializer() &&
+            !global.hasPrivateLinkage()) {
             check(global.getName());
         }
+    }
+}
+
+// The stack-guard handler was externalized in the runtime
+// module only so a stripped declaration in the program
+// module binds to the real definition at merge time (see
+// prepareSanitizerProgram). Once merged it is module-local
+// again, exactly as the runtime defines it: private, its
+// address escaping only through sigaction at run time.
+void restoreStackGuardHandlerLinkage(llvm::Module& module) {
+    if (llvm::Function* handler = module.getFunction(
+            "claw.runtime.internal.stack_guard_handler");
+        handler != nullptr && !handler->isDeclaration()) {
+        handler->setLinkage(llvm::GlobalValue::PrivateLinkage);
     }
 }
 
@@ -455,17 +626,16 @@ std::string emitWholeProgramSanitizerIr(
     std::unique_ptr<llvm::Module> runtime) {
     const NativeTarget target = createNativeTarget(true);
     prepareModule(*program, target);
-    if (alreadyMergedWithRuntime(*program)) {
-        // `claw llvm --release` output: the exact merged
-        // whole-program module already. Mark it as-is; do not
-        // merge the runtime (or re-run the transform) again.
-        markSanitizeAddress(*program);
-        verify(*program);
-        return printModule(*program);
-    }
     prepareModule(*runtime, target);
+    // Supplied runtime definitions are stripped and the real
+    // runtime merged (see prepareSanitizerProgram), so
+    // `claw llvm --release` IR and `claw llvm` IR take the
+    // same exact path and the output's runtime definitions
+    // are precisely the runtime's own.
+    prepareSanitizerProgram(*program, *runtime);
     rejectDefinedSymbolOverlap(*program, *runtime);
     applyWholeProgramTransform(*program, std::move(runtime), *target.machine);
+    restoreStackGuardHandlerLinkage(*program);
     markSanitizeAddress(*program);
     verify(*program);
     return printModule(*program);
@@ -476,15 +646,12 @@ std::string emitSanitizerLibraryIr(
     std::unique_ptr<llvm::Module> runtime) {
     const NativeTarget target = createNativeTarget(true);
     prepareModule(*program, target);
-    if (alreadyMergedWithRuntime(*program)) {
-        // Already a merged program+runtime module (see
-        // emitWholeProgramSanitizerIr): mark as-is instead of
-        // merging the runtime a second time.
-        markSanitizeAddress(*program);
-        verify(*program);
-        return printModule(*program);
-    }
     prepareModule(*runtime, target);
+    // Same supplied-runtime stripping as the whole-program
+    // form (see prepareSanitizerProgram): an already-merged
+    // module gets the real runtime re-merged, never its own
+    // supplied definitions trusted.
+    prepareSanitizerProgram(*program, *runtime);
     rejectDefinedSymbolOverlap(*program, *runtime);
     // Library form of the same combined-module evidence: merge
     // program+runtime into one module and mark it, but do NOT
@@ -501,6 +668,7 @@ std::string emitSanitizerLibraryIr(
             "attempted.");
     }
     verify(*program);
+    restoreStackGuardHandlerLinkage(*program);
     markSanitizeAddress(*program);
     verify(*program);
     return printModule(*program);

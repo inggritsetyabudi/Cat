@@ -1,0 +1,14 @@
+// Generic return provenance is exact, not absent: the
+// proven source owner stays guarded (CAT0201).
+fn first[T](left: T, right: T) -> T {
+    return left
+}
+fn main() -> Int32 {
+    var a = "alpha".to_string()
+    var b = "beta!".to_string()
+    val v = first(a.as_str(), b.as_str())
+    a = "changed".to_string()
+    println(v.len())
+    println(b.len())
+    return 0
+}

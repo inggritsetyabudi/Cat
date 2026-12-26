@@ -563,6 +563,45 @@ if "$CLAW_EXE" check "$clean_init_dir/cafe.cat" >"$clean_out" 2>"$clean_err"; th
   fail "check accepted a non-ASCII identifier"
 fi
 grep -Fq "identifiers and keywords are ASCII" "$clean_err" || fail "non-ASCII identifier diagnostic does not tutor ASCII identifiers"
+# Non-UTF-8 bytes inside a comment are invalid source, not
+# skipped bytes (integrasi31): check/validate reject with
+# the coded UTF-8 tutor, and fmt leaves the file unchanged.
+printf '// \377\376 comment\nfn main() -> Int32 { return 0 }\n' > "$clean_init_dir/badcomment.cat"
+for verb in check validate; do
+  if "$CLAW_EXE" $verb "$clean_init_dir/badcomment.cat" >"$clean_out" 2>"$clean_err"; then
+    fail "$verb accepted a non-UTF-8 comment"
+  fi
+  grep -Fq "error[CAT0002]: Invalid UTF-8 in source file" "$clean_err" || fail "$verb non-UTF-8 comment diagnostic is not the coded UTF-8 error"
+  grep -Fq "including comments and strings" "$clean_err" || fail "$verb non-UTF-8 comment diagnostic does not tutor UTF-8 comments"
+done
+printf '/* \377 */\nfn main() -> Int32 { return 0 }\n' > "$clean_init_dir/badblock.cat"
+if "$CLAW_EXE" check "$clean_init_dir/badblock.cat" >"$clean_out" 2>"$clean_err"; then
+  fail "check accepted a non-UTF-8 block comment"
+fi
+grep -Fq "Invalid UTF-8 in source file" "$clean_err" || fail "block comment diagnostic does not name invalid UTF-8"
+cp "$clean_init_dir/badcomment.cat" "$clean_init_dir/badcomment.before"
+if "$CLAW_EXE" fmt "$clean_init_dir/badcomment.cat" >"$clean_out" 2>"$clean_err"; then
+  fail "fmt accepted a non-UTF-8 comment"
+fi
+cmp -s "$clean_init_dir/badcomment.cat" "$clean_init_dir/badcomment.before" || fail "fmt modified a non-UTF-8 source file"
+# A dangling explicit init symlink is named exactly: a link
+# whose target does not exist, never "already exists and is
+# not a folder"; nothing is created through it.
+if [[ "$IS_POSIX" -eq 1 ]]; then
+  ln -s "$clean_init_dir/no-such-target" "$clean_init_dir/init-dangle"
+  if "$CLAW_EXE" init "$clean_init_dir/init-dangle" >"$clean_out" 2>"$clean_err"; then
+    fail "init accepted a dangling symlink folder"
+  fi
+  grep -Fq "is a symlink to" "$clean_err" || fail "init dangling diagnostic does not name the symlink"
+  grep -Fq "which does not exist" "$clean_err" || fail "init dangling diagnostic does not name the missing target"
+  [[ -L "$clean_init_dir/init-dangle" && ! -e "$clean_init_dir/no-such-target" ]] || fail "init dangling refusal created the target or removed the link"
+  ln -s "$clean_init_dir/init-loop-b" "$clean_init_dir/init-loop-a"
+  ln -s "$clean_init_dir/init-loop-a" "$clean_init_dir/init-loop-b"
+  if "$CLAW_EXE" init "$clean_init_dir/init-loop-a" >"$clean_out" 2>"$clean_err"; then
+    fail "init accepted a symlink loop folder"
+  fi
+  grep -Fq "symlink loop" "$clean_err" || fail "init loop diagnostic does not name the loop"
+fi
 
 nomarker="$clean_init_dir/nomarker"
 mkdir -p "$nomarker/target/debug"

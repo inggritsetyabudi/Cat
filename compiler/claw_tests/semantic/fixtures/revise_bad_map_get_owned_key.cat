@@ -1,0 +1,10 @@
+// The same exact key form on the shared mirror: `get`
+// takes `ref K`, not an owned key.
+fn main() {
+    var table = map{1: 10}
+    val key: Int32 = 1
+    pick table.get(key) {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+}

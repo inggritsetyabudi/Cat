@@ -1,0 +1,8 @@
+// A borrow-capture closure is a view, not an owned tuple
+// field: CAT0111 (the move form is native exact).
+fn main() -> Int32 {
+    var text = "alpha".to_string()
+    val pair = (|| text.len(), 41)
+    println(pair.0())
+    return 0
+}

@@ -2,6 +2,7 @@
 
 #include "claw_driver/driver_fs.h"
 
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #if defined(_WIN32)
@@ -42,6 +43,73 @@ bool lexists(const fs::path& path) {
     std::error_code ec;
     const auto status = fs::symlink_status(path, ec);
     return !ec && fs::exists(status);
+}
+
+// Exact refusal for an init path that exists but is not a
+// folder. A dangling symlink is named as what it is -- a
+// link whose target does not exist (through a whole chain),
+// never flattened into "already exists and is not a folder"
+// (integrasi31) -- and a symlink loop is named as a loop. An
+// explicitly named symlink to a real folder is followed by
+// the caller and never reaches here.
+std::string nonFolderRefusal(const fs::path& path) {
+    std::error_code ec;
+    fs::path current = fs::absolute(path, ec).lexically_normal();
+    if (ec) {
+        current = path;
+    }
+    std::vector<fs::path> visited;
+    for (int hop = 0;; ++hop) {
+        ec.clear();
+        const auto status = fs::symlink_status(current, ec);
+        if (ec || status.type() == fs::file_type::not_found) {
+            return "claw init: '" + path.string() +
+                   "' is a symlink to '" + current.string() +
+                   "', which does not exist; nothing was created. "
+                   "Hint: create that target folder first, or "
+                   "remove the symlink and run `claw init` again.\n";
+        }
+        if (status.type() != fs::file_type::symlink) {
+            if (hop == 0) {
+                return "claw init: '" + path.string() +
+                       "' already exists and is not a folder; "
+                       "nothing was created. Hint: pass a new "
+                       "folder name or an existing folder.\n";
+            }
+            return "claw init: '" + path.string() +
+                   "' is a symlink to '" + current.string() +
+                   "', which is not a folder; nothing was "
+                   "created. Hint: pass a new folder name or an "
+                   "existing folder.\n";
+        }
+        if (hop >= 40 ||
+            std::find(visited.begin(), visited.end(), current) !=
+                visited.end()) {
+            return "claw init: '" + path.string() +
+                   "' is a symlink loop (following it never "
+                   "reaches a folder); nothing was created. "
+                   "Hint: remove the loop, then run `claw init` "
+                   "again.\n";
+        }
+        visited.push_back(current);
+        ec.clear();
+        const fs::path target = fs::read_symlink(current, ec);
+        if (ec) {
+            return "claw init: '" + path.string() +
+                   "' is a symlink that cannot be resolved (" +
+                   ec.message() +
+                   "); nothing was created. Hint: pass a new "
+                   "folder name or an existing folder.\n";
+        }
+        const fs::path next = target.is_absolute()
+                                  ? target
+                                  : current.parent_path() / target;
+        ec.clear();
+        current = fs::weakly_canonical(next, ec);
+        if (ec) {
+            current = next.lexically_normal();
+        }
+    }
 }
 
 // Strict UTF-8: no overlong forms, no surrogates, nothing above
@@ -218,10 +286,7 @@ int executeInitPosix(const fs::path& dir, const fs::path& absoluteDir,
     }
     std::error_code ec;
     if (!fs::is_directory(existing, ec)) {
-        std::cerr << "claw init: '" << existing.string()
-                  << "' already exists and is not a folder; nothing was "
-                     "created. Hint: pass a new folder name or an "
-                     "existing folder.\n";
+        std::cerr << nonFolderRefusal(existing);
         return 1;
     }
     const fs::path canonicalExisting = fs::canonical(existing, ec);
@@ -411,15 +476,25 @@ int runInitCommand(int argc, char** argv) {
                      "Hint: rename the folder to a UTF-8 name, then run `claw init` again.\n";
         return 1;
     }
-    if (lexists(dir) && !fs::is_directory(dir)) {
-        std::cerr << "claw init: '" << dir.string()
-                  << "' already exists and is not a folder; nothing was created. "
-                     "Hint: pass a new folder name or an existing folder.\n";
+    std::error_code dirEc;
+    if (lexists(dir) && !fs::is_directory(dir, dirEc)) {
+        std::cerr << nonFolderRefusal(dir);
         return 1;
     }
     const fs::path manifest = dir / "claw.toml";
     const fs::path entry = dir / "main.cat";
     if (lexists(manifest)) {
+        std::error_code manifestEc;
+        const auto manifestStatus =
+            fs::symlink_status(manifest, manifestEc);
+        if (!manifestEc &&
+            manifestStatus.type() == fs::file_type::symlink) {
+            std::cerr << "claw init: " << manifest.string()
+                      << " is a symlink, so init will not write through it; "
+                         "nothing was changed. Hint: move the symlink aside, "
+                         "then run `claw init` again.\n";
+            return 1;
+        }
         std::cerr << "claw init: " << manifest.string()
                   << " already exists; this folder is already a Claw project. Nothing was changed.\n";
         return 1;
@@ -430,10 +505,18 @@ int runInitCommand(int argc, char** argv) {
         std::error_code statusEc;
         const auto status = fs::symlink_status(entry, statusEc);
         if (statusEc || !fs::is_regular_file(status)) {
+            const bool isSymlink =
+                !statusEc &&
+                status.type() == fs::file_type::symlink;
             std::cerr << "claw init: " << entry.string()
-                      << " already exists but is not a regular file, so init will not write "
-                         "through it; nothing was created. Hint: move it aside, then run "
-                         "`claw init` again.\n";
+                      << (isSymlink
+                              ? " is a symlink, so init will not write "
+                                "through it; nothing was created. Hint: "
+                                "move the symlink aside, then run "
+                                "`claw init` again.\n"
+                              : " already exists but is not a regular file, so init will not write "
+                                "through it; nothing was created. Hint: move it aside, then run "
+                                "`claw init` again.\n");
             return 1;
         }
         keepEntry = true;

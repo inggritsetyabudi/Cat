@@ -1,0 +1,13 @@
+// Inside the pick branch the value borrow is live, so
+// inserting into the same Map there is rejected too.
+fn main() {
+    var table = map{1: 10}
+    val key: Int32 = 1
+    pick table.get_mut(ref key) {
+        Some(value) {
+            val _ = table.insert(2, 20)
+            value = 99
+        }
+        None { println(0) }
+    }
+}

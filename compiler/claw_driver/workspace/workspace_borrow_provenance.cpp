@@ -961,6 +961,22 @@ private:
                     return plain("String");
                 }
                 if ((member->member == "get" ||
+                     member->member == "get_mut") &&
+                    receiver.has_value() &&
+                    receiver->name == "Map" &&
+                    receiver->params.size() == 2) {
+                    // Map lookup borrows the value (params[1]),
+                    // never the key: `Maybe[ref V]` for `get`,
+                    // `Maybe[ref mut V]` for `get_mut`.
+                    ResolvedType pattern = plain("Maybe");
+                    ResolvedType value = receiver->params[1];
+                    value.viewKind =
+                        member->member == "get_mut" ? "ref mut" : "ref";
+                    value.category = TypeCategory::View;
+                    pattern.params.push_back(value);
+                    return pattern;
+                }
+                if ((member->member == "get" ||
                      member->member == "get_mut" ||
                      member->member == "try_get" ||
                      member->member == "try_get_mut") &&
@@ -1495,7 +1511,12 @@ private:
                    member->member == "try_get_mut")
                     ? (receiverType == "Arena" || receiverType == "Pool" ||
                        receiverType == "Vec" || receiverType == "Array" ||
-                       receiverType == "Span")
+                       receiverType == "Span" ||
+                       // Map.get/get_mut borrow the stored value
+                       // from the receiver only; the `ref K`
+                       // argument is read for the lookup and is
+                       // not a source of the returned borrow.
+                       receiverType == "Map")
                     : false;
             if (builtinReceiver && objectIsValue) {
                 return receiver;

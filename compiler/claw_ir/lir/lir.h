@@ -30,6 +30,8 @@ struct LirValue {
     std::string type;
     bool isUnit = false;
     std::string bindingKey;
+    // Closure creation argument only; see MirValue::mutatedCapture.
+    bool mutatedCapture = false;
 };
 
 struct LirParam {
@@ -38,6 +40,8 @@ struct LirParam {
     AbiPassKind passKind = AbiPassKind::Unknown;
     // Outlined closure parameter/capture identity; see MirParam.
     std::string bindingKey;
+    // Outlined closure capture only; see MirParam::mutatedCapture.
+    bool mutatedCapture = false;
 };
 
 struct LirPhiInput {

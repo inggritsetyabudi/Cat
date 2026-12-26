@@ -21,7 +21,8 @@ std::string formatValue(const LirValue& value) {
 }
 
 LirValue lowerValue(const MirValue& value) {
-    return LirValue{value.text, value.type, value.isUnit, value.bindingKey};
+    return LirValue{value.text, value.type, value.isUnit, value.bindingKey,
+        value.mutatedCapture};
 }
 
 std::string tailSegment(std::string_view text) {

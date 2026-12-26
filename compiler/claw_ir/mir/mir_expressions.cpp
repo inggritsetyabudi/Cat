@@ -1265,8 +1265,19 @@ MirValue lowerExpr(
         // Every argument the return may-set names is a
         // borrow source, not only the first: a multi-source
         // return's provenance is the whole set.
+        // Only a result that actually carries borrowed
+        // storage at this instantiation stamps borrow
+        // sources: a generic identity `pair[T](first, _) -> T`
+        // proven source {0} returns an owned `Vec[Color]`
+        // here, and stamping the temporary argument as a
+        // borrow source rejected the binding as a temporary
+        // escape. A carrier instantiation (`T = Str`) still
+        // stamps exactly the proven sources.
         std::vector<size_t> borrowSourceArgs;
-        for (size_t i = 0; i < call->args.size(); ++i) {
+        for (size_t i = 0;
+             callResultCarriesBorrowedStorage &&
+             i < call->args.size();
+             ++i) {
             if (callReturnsBorrowFromArgument(
                     callableSignature,
                     methodSignature.has_value() ? &*methodSignature : nullptr,

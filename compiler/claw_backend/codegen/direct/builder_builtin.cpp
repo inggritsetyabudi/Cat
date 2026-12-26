@@ -285,7 +285,8 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         tag == "Set.literal" || tag == "Set.insert" ||
         tag == "Set.contains" || tag == "Set.remove" ||
         tag == "Map.literal" || tag == "Map.insert" ||
-        tag == "Map.get" || tag == "Map.contains" ||
+        tag == "Map.get" || tag == "Map.get_mut" ||
+        tag == "Map.contains" ||
         tag == "Map.remove" ||
         tag == "Queue.push" || tag == "Queue.try_push" ||
         tag == "Queue.pop") {

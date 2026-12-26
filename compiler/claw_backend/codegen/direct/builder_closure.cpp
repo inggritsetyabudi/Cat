@@ -101,11 +101,32 @@ void ModuleBuilder::prepare_closures() {
                             ? param_is_address(program, outlined->params[i])
                             : capture_type.rfind("ref mut ", 0) == 0;
                     entry.type = strip_direct_ref(capture_type);
+                    // The slot drops exactly what the capture
+                    // owns. A mutated capture's `ref mut T`
+                    // spelling names the slot itself, so the
+                    // slot owns (and drops) `T`. Every other
+                    // capture drops by its own spelling: a
+                    // carrier capture (`ref String`, `ref mut
+                    // Maybe[String]`, `Maybe[ref String]`)
+                    // copies the pointee/view bits into the
+                    // slot, and dropping those bits would drop
+                    // the owner's value a second time -- the
+                    // `ref` spelling's owned_drop is false, so
+                    // the slot drop is a no-op for the borrowed
+                    // part and the owner drops exactly once.
+                    // Stripping the `ref` before asking (the old
+                    // rule) turned a `ref String` snapshot into
+                    // an owned `String` slot and double-freed
+                    // every owned pointee. A static is never
+                    // captured (sema names it directly); the
+                    // guard stays as the backstop it was.
                     entry.drop_owned =
-                        !(capture.bindingKey.empty() &&
-                          find_direct_static(
-                              program, function->moduleName,
-                              capture.text) != nullptr);
+                        capture.mutatedCapture ||
+                        (type_info(capture_type).owned_drop &&
+                         !(capture.bindingKey.empty() &&
+                           find_direct_static(
+                               program, function->moduleName,
+                               capture.text) != nullptr));
                     const DirectTypeInfo capture_info = type_info(entry.type);
                     info.env_align_bytes =
                         std::max(info.env_align_bytes, capture_info.align_bytes);

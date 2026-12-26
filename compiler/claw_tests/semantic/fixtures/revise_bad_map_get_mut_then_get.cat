@@ -1,0 +1,17 @@
+// The mirror order: a live exclusive `get_mut` borrow
+// blocks even a shared `get` of the same Map while the
+// get_mut result is still used afterwards.
+fn main() {
+    var table = map{1: 10, 2: 20}
+    val key: Int32 = 1
+    val found = table.get_mut(ref key)
+    val shared = table.get(ref key)
+    pick shared {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+    pick found {
+        Some(value) { value = 99 }
+        None { println(0) }
+    }
+}

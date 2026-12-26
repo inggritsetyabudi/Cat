@@ -1,0 +1,29 @@
+// Cross-module Map.get_mut (Setya, 2026-12-26): a shared
+// shape holding a Map mutates a stored value in place
+// through a shared method, and a shared function returns
+// the `Maybe[ref mut V]` borrow of its `ref mut Map`
+// parameter -- the borrow stays bound to the caller's owner
+// across the module boundary, the key stays read-only.
+share shape Ledger {
+    share scores: Map[String, Int32]
+}
+
+implements Ledger {
+    share fn new() -> Ledger {
+        return Ledger { scores: map{"ana".to_string(): 3, "budi".to_string(): 4} }
+    }
+
+    share fn bump(self: ref mut, name: ref String, delta: Int32) -> Bool {
+        pick self.scores.get_mut(name) {
+            Some(score) {
+                score = score + delta
+                return true
+            }
+            None { return false }
+        }
+    }
+}
+
+share fn lookup_mut(table: ref mut Map[Int32, Int32], key: ref Int32) -> Maybe[ref mut Int32] {
+    return table.get_mut(key)
+}

@@ -749,7 +749,8 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
     if (tag == "Set.literal" || tag == "Map.literal" ||
         tag == "Set.insert" || tag == "Set.contains" ||
         tag == "Set.remove" || tag == "Map.insert" ||
-        tag == "Map.get" || tag == "Map.contains" ||
+        tag == "Map.get" || tag == "Map.get_mut" ||
+        tag == "Map.contains" ||
         tag == "Map.remove" || tag == "Queue.push" ||
         tag == "Queue.try_push" || tag == "Queue.pop") {
         // Buffer containers (insertion order, hash-filtered
@@ -875,6 +876,25 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         const bool mutating = method == "insert" || method == "remove" ||
             method == "push" || method == "try_push" ||
             method == "pop";
+        // `Map.get_mut` writes no header (the value slot lives
+        // in the owner's buffer), so an owned `var` receiver
+        // (plain Map type, like insert) and a projection
+        // receiver whose header was loaded by value both name
+        // the stored value exactly; but the borrow it hands
+        // out is exclusive, so a shared-ref receiver must
+        // never reach the builder even if sema were bypassed.
+        if (tag == "Map.get_mut") {
+            const std::string receiver_type_text =
+                normalize_direct_type(receiver.type);
+            if (starts_with(receiver_type_text, "ref ") &&
+                !starts_with(receiver_type_text, "ref mut ")) {
+                reject_admission(context.where() + ": builtin 'Map.get_mut' "
+                    "receiver" + receiver_display(receiver.text) +
+                    " is a shared `ref` Map, not a mutable one; "
+                    "bind the Map to a `var` or pass `ref mut` so "
+                    "the exclusive value borrow reaches the owner.");
+            }
+        }
         if (mutating) {
             // Growth/removal writes the buffer header back into
             // the owner slot, mirroring Vec.push: the receiver
@@ -974,7 +994,7 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
             return;
         }
         // Searching reads/removals borrow the key: contains and
-        // remove on Set/Map, get on Map.
+        // remove on Set/Map, get/get_mut on Map.
         if (call.args.size() != 1) {
             reject_admission(context.where() + ": builtin '" + tag +
                 "' takes 1 argument, got " +
@@ -987,6 +1007,9 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
             require_result_type("Bool");
         } else if (tag == "Map.get") {
             require_result_type("Maybe[ref " + container->value_type + "]");
+        } else if (tag == "Map.get_mut") {
+            require_result_type(
+                "Maybe[ref mut " + container->value_type + "]");
         } else if (tag == "Map.remove") {
             require_result_type("Maybe[" + container->value_type + "]");
         } else {
@@ -1239,7 +1262,8 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
             "Vec.literal, Vec.len, Vec.is_empty, Vec.capacity, Vec.span, Vec.try_span, "
             "Vec.push, Vec.try_push, Vec.pop, Array.len, Array.is_empty, "
             "Set.literal, Set.insert, Set.contains, Set.remove, Set.len, "
-            "Set.is_empty, Map.literal, Map.insert, Map.get, Map.contains, "
+            "Set.is_empty, Map.literal, Map.insert, Map.get, Map.get_mut, "
+            "Map.contains, "
             "Map.remove, Map.len, Map.is_empty, Queue.push, Queue.try_push, Queue.pop, "
             "Queue.len, Queue.is_empty, Hash.hash, Equal.equal, "
             "Array.replace, Vec.replace, "

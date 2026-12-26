@@ -745,13 +745,23 @@ void writeStructuredAuxiliary(
         }
         return out;
     };
+    // Every build-info file carries the claw-artifact-v1
+    // marker (integrasi31): the exact marked format is the
+    // prior-artifact proof guardAuxiliaryFile and the publish
+    // validator judge, so a merely similar user file at these
+    // implicit paths is refused instead of replaced. The
+    // entry is always "main.cat" (config rejects any other);
+    // it is written from the config value regardless, and the
+    // proof accepts exactly that.
     const std::vector<std::pair<std::string, std::string>> files = {
         {"build.json",
          "{\"name\":\"" + jsonEscape(projectName) +
              "\",\"profile\":\"" + (release ? "release" : "debug") +
-             "\",\"entry\":\"" + jsonEscape(entry) + "\"}\n"},
-        {"compiler-version", std::string(CLAW_VERSION) + "\n"},
-        {"dependency-info", dependencyInfo},
+             "\",\"entry\":\"" + jsonEscape(entry) +
+             "\",\"generator\":\"claw-artifact-v1\"}\n"},
+        {"compiler-version",
+         std::string(CLAW_VERSION) + "\nclaw-artifact-v1\n"},
+        {"dependency-info", "# claw-artifact-v1\n" + dependencyInfo},
     };
 #if defined(CLAW_DRIVER_FS_POSIX)
     Fd infoDirFd = pinDirectory(infoDir);

@@ -1,0 +1,20 @@
+// A closure capturing a Map.get pattern carrier, stored in
+// a local Vec, guards the table until the Vec's last use:
+// inserting under it is CAT0202.
+fn main() -> Int32 {
+    var table: Map[String, String] = map{"k".to_string(): "alpha".to_string()}
+    var fs: Vec[fn() -> USize] = Vec[fn() -> USize].default()
+    val key = "k".to_string()
+    pick table.get(ref key) {
+        Some(v) { fs.push(move || v.len()) }
+        None { println(0) }
+    }
+    println(fs[0]())
+    val replaced = table.insert("k".to_string(), "beta-longer".to_string())
+    pick replaced {
+        Some(old) { println(old.len()) }
+        None { println(0) }
+    }
+    println(fs[0]())
+    return 0
+}

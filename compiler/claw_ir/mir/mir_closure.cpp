@@ -131,6 +131,7 @@ std::string MirEmitter::outlineClosure(
             ? MirPlaceKind::Plain
             : MirPlaceKind::Owned;
         param.bindingKey = capture.bindingKey;
+        param.mutatedCapture = mutated;
         context.function.params.push_back(std::move(param));
     }
     for (size_t i = 0; i < closure->params.size(); ++i) {

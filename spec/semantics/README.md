@@ -618,13 +618,24 @@ menyalin semantik bekunya; bila ada beda redaksi, PRD yang menang.
   `get(key: ref K) -> Maybe[ref V]` receiver `ref`, must-use, tidak
   pernah panic dan tidak memasukkan apa pun; lookup persis `ref K`
   (kunci `String` dicari dengan `Str` pinjaman tidak diputuskan, bukan
-  overload diam-diam). `contains(key: ref K) -> Bool` receiver `ref`.
+  overload diam-diam; argumen kunci `ref mut` ditolak bernama karena
+  kunci read-only). `get_mut(key: ref K) -> Maybe[ref mut V]` receiver
+  `ref mut` (keputusan Setya 26 Des 2026) cermin persis `get`: absent
+  `None` must-use tanpa insert/panic, borrow value eksklusif terikat
+  owner (insert/remove/move/reassign dan get/get_mut lain selama hidup
+  ditolak `CAT0202`), urutan insertion dan kunci/hash tersimpan tidak
+  berubah, tulis lewat binding `Some(cell)` mengganti value di tempat
+  (lama di-drop tepat sekali) dan terlihat get/scan sesudah borrow
+  berakhir; assignment langsung `get_mut(...) = value` keputusan
+  tertunda terpisah, ditolak bernama bertutor pick/binding. `Set`
+  tetap tanpa `get_mut` (elemen adalah kunci; mutasi merusak hash
+  tersimpan), ditolak bernama bertutor remove+insert.
+  `contains(key: ref K) -> Bool` receiver `ref`.
   `remove(key: ref K) -> Maybe[V]` receiver `ref mut`, must-use (value
   berpindah keluar, kunci tersimpan di-drop tepat sekali).
   `len()`/`is_empty()` receiver `ref`. `scan entry over map` meminjam
   map, `entry: ref (K, V)` — kunci hanya terbaca lewat pinjaman,
-  tidak pernah bisa diubah di dalam map. `get_mut` tidak diputuskan
-  dan staged bernama; ganti value lewat `insert` ulang.
+  tidak pernah bisa diubah di dalam map.
 - **`Queue[T]`** (tanpa syarat hash; elemen bebas termasuk drop,
   borrowed/`Float128` ditolak bernama; `Queue[Unit]` sah, native
   slot dummy seperti `Vec[Unit]`): konstruksi
@@ -639,12 +650,15 @@ menyalin semantik bekunya; bila ada beda redaksi, PRD yang menang.
   tanpa mengeluarkan (`ref T`, plain maupun owned).
 - **Borrow, drop, permukaan tertutup.** Pinjaman `get`/`scan` yang hidup
   memblokir method pengubah (`insert`/`remove`/`push`/`try_push`/`pop`)
-  lewat aturan borrow eksklusif biasa. Drop kontainer men-drop sisa
+  lewat aturan borrow eksklusif biasa; pinjaman `get_mut` yang hidup
+  memblokir semua akses lain ke owner (insert/remove/move/reassign,
+  get/get_mut lain) `CAT0202`. Drop kontainer men-drop sisa
   elemen/entri tepat sekali urutan terbalik scan; nilai yang berpindah
   keluar tidak di-drop di dalam; nilai yang ditolak masuk di-drop tepat
   sekali oleh operasinya. Di luar permukaan ini — `capacity`/
   `reserve`/`clear`/`truncate` dan sejenisnya, indeks `map[k]`,
-  operator `in`, `get_mut`, `Show` kontainer ini — tidak diputuskan
+  operator `in`, assignment langsung lewat hasil call
+  (`get_mut(...) = value`), `Show` kontainer ini — tidak diputuskan
   dan ditolak bernama bertutor permukaan di atas.
 
 Status: atom `G2-PRD-2-SET`, `G2-PRD-2-MAP`, `G2-PRD-2-QUEUE`,
@@ -652,8 +666,11 @@ Status: atom `G2-PRD-2-SET`, `G2-PRD-2-MAP`, `G2-PRD-2-QUEUE`,
 **[diterima compiler]** — literal, method, `scan`, dan storage
 buffer urutan-insertion ketiganya native exact debug+release
 (`revise_set_map_queue_native.cat`) + fault-injection OOM pada
-gate integrasi 24 Des 2026; literal Queue, `get_mut`, indeks,
-dan `Show` kontainer ini tetap ditolak bernama.
+gate integrasi 24 Des 2026; `Map.get_mut` ditambah keputusan
+Setya 26 Des 2026 dalam cakupan label yang sama
+(`revise_map_get_mut_native.cat` + workspace exact
+debug+release, changelog `2026-12-26-map-get-mut`); literal
+Queue, indeks, dan `Show` kontainer ini tetap ditolak bernama.
 
 ## 16. Zero-size di semua kontainer dan generik (25 Des 2026)
 

@@ -1,0 +1,14 @@
+// A generic key needs Hash/Equal bounds before any lookup,
+// get_mut included; the gate names the missing bounds.
+fn bump[K, V](table: ref mut Map[K, V], key: ref K) {
+    pick table.get_mut(key) {
+        Some(value) { println(1) }
+        None { println(0) }
+    }
+}
+
+fn main() {
+    var table = map{1: 10}
+    val key: Int32 = 1
+    bump(ref mut table, ref key)
+}

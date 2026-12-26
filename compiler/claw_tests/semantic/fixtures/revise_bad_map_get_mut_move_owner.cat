@@ -1,0 +1,13 @@
+// Moving the owner while a Map.get_mut borrow is live
+// would leave the borrow pointing at moved storage.
+fn main() {
+    var table = map{1: 10, 2: 20}
+    val key: Int32 = 1
+    val found = table.get_mut(ref key)
+    val moved = table
+    println(moved.len())
+    pick found {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+}

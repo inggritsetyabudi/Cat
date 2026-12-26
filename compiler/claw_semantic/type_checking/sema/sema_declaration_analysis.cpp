@@ -140,7 +140,7 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
         // parameter is not, so returning a view of it stays
         // CAT0114 in this body.
         std::optional<ViewSourceExpr> paramSources;
-        if (typeCarriesBorrow(type) || typeContainsScopeName(type) ||
+        if (typeMayCarryBorrow(type) || typeContainsScopeName(type) ||
             type.name == "Fn") {
             ViewSourceExpr source;
             source.params.insert(i);
@@ -187,7 +187,7 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                         tailExprStmt);
                 if (temporaryBorrow) {
                     if (currentSignature &&
-                        typeCarriesBorrow(
+                        typeMayCarryBorrow(
                             currentSignature->returnType)) {
                         recordViewReturnSources(
                             tailExprStmt->expr.get(), tailExprStmt);
@@ -216,7 +216,7 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                                 "` leave that scope because it contains a view tied to `scope " + scopeName + "`.", "CAT0114");
                     }
                 } else if (valueType.name != "Never" && currentSignature &&
-                           typeCarriesBorrow(currentSignature->returnType)) {
+                           typeMayCarryBorrow(currentSignature->returnType)) {
                     const bool returnTypeMatches = valueType.isUnknown() ||
                         (currentSignature->returnType.isView()
                              ? canBorrowAsView(valueType, currentSignature->returnType)
@@ -251,7 +251,7 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
         currentSignature->returnType.name == "Unit";
 
     if (currentSignature &&
-        typeCarriesBorrow(currentSignature->returnType)) {
+        typeMayCarryBorrow(currentSignature->returnType)) {
         auto signatureIt = analysisResult.functionSignatures.find(fn);
         if (signatureIt != analysisResult.functionSignatures.end()) {
             // Store the return equation for the module
@@ -277,7 +277,8 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
                 receiverTypeName.empty() ? fn->name : receiverTypeName + "." + fn->name] =
                 signatureIt->second;
         }
-        if (!currentViewReturnSeen) {
+        if (!currentViewReturnSeen &&
+            typeCarriesBorrow(currentSignature->returnType)) {
             reportError(fn, "Borrowed-returning functions must return a view derived from one of their borrowed parameters.", "CAT0114");
         }
     } else if (currentSignature && !unitReturn && !hasImplicitTailReturn && (!fn->body || !blockDefinitelyTerminates(fn->body.get()))) {

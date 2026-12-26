@@ -1,0 +1,8 @@
+// Direct assignment through a call result is a separate
+// undecided surface: `get_mut(...) = value` stays rejected
+// by name, tutoring the pick/binding form that works.
+fn main() {
+    var table = map{1: 10}
+    val key: Int32 = 1
+    table.get_mut(ref key) = 99
+}
