@@ -1,0 +1,44 @@
+// A generic identity over `Str`: the `ref` in `Str` is
+// intrinsic to the type, not a borrow wrapper, so plain `T`
+// and `ref T` both bind `T = Str` exactly. Inference,
+// explicit type arguments, an annotated binding, two `Str`
+// arguments, and a nested generic call all agree; the
+// neighbouring carriers (`Span`, `Maybe[Str]`, `ref Int32`)
+// keep their exact types too.
+fn identity[T](value: T) -> T {
+    return value
+}
+
+fn identity_ref[T](value: ref T) -> ref T {
+    return value
+}
+
+fn choose_first[T](left: T, right: T) -> T with T: Show {
+    println(right.show())
+    return left
+}
+
+fn forward[T](value: T) -> T {
+    return identity(value)
+}
+
+fn main() -> Int32 {
+    println(identity("inferred"))
+    println(identity[Str]("explicit"))
+    val annotated: Str = identity("annotated")
+    println(annotated)
+    println(choose_first("first", "second"))
+    println(forward("nested"))
+    println(identity_ref("ref-param"))
+    val owned = "hello".to_string()
+    println(identity(owned.as_str()))
+    pick identity(owned.as_str().get(0..2)) {
+        Some(part) { println(part) }
+        None { println("none") }
+    }
+    val values = vec[10, 20, 30]
+    println(identity(values.span(0, 2))[1])
+    var number = 7
+    println(identity(ref number))
+    return 0
+}

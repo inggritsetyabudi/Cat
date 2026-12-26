@@ -552,14 +552,17 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
             std::find(collector.mutations.begin(), collector.mutations.end(), name) !=
             collector.mutations.end();
         closure->captures.push_back(std::move(capture));
-        if (closure->isMove && symbol->type.isView()) {
-            reportError(
-                closure,
-                "`move` closure cannot take ownership of '" + name +
-                    "' because it is a borrowed `" + symbol->type.describeDiagnostic() +
-                    "` view. Hint: capture the owning value, or store an "
-                    "owned copy (for example `view.to_string()`) first.", "CAT0114");
-        }
+        // A `move` capture of a borrowed view (`Str`, `ref T`,
+        // `Span`, a carrier wrapping one) copies the view bits
+        // into the heap environment; it does not own the viewed
+        // storage. That is admitted exactly like the `Span`
+        // and `Maybe[Str]` spellings (integrasi30 parity: the
+        // top-level `Str`/`ref` form was the odd one out): the
+        // ownership capture guard keeps the owner alive and
+        // unmutated while the closure may still run, and
+        // returning or parameter-storing the closure is
+        // CAT0202 at `check`, so the environment never
+        // dangles.
         if (!closure->isMove &&
             std::find(collector.mutations.begin(), collector.mutations.end(), name) !=
                 collector.mutations.end()) {
@@ -600,7 +603,8 @@ ResolvedType SemanticAnalyzer::analyzeClosureExpr(
             closure->params[i].span,
             std::nullopt,
             nullptr,
-            &closure->params[i].backendBindingKey);
+            &closure->params[i].backendBindingKey,
+            BindingOrigin::Parameter);
     }
 
     // `return` inside a closure leaves the closure (PRD section 22

@@ -1,0 +1,13 @@
+// A pattern binding over a borrowed payload is a read-only
+// `ref` view with no `var`/`ref mut` spelling; the diagnostic
+// must tutor replacing the whole payload through a bound
+// `get_mut` carrier, not declaring the binding differently.
+fn main() -> Int32 {
+    var pool: Pool[Maybe[String], 2] = Pool[Maybe[String], 2].new()
+    val id = pool.alloc(Some("aa".to_string()))
+    pick pool.get_mut(id) {
+        Some(text) { text = "bb".to_string() }
+        None { println("none") }
+    }
+    return 0
+}

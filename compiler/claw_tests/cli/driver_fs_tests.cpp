@@ -250,6 +250,132 @@ int main() {
                "mkdirAt reports EEXIST for a race-created folder");
     }
 
+    // 8. publishStagingAt: validated old file is replaced;
+    //    a destination swapped for a symlink (or a fake file)
+    //    after preflight is refused with link, sentinel, and
+    //    staging byte-identical; an absent destination is
+    //    published NOREPLACE and a planted file there is
+    //    judged, not clobbered.
+    {
+        const fs::path proj = root / "proj8";
+        fs::create_directories(proj);
+        writeFile(proj / "app", "prior-artifact\n");
+        writeFile(proj / "sentinel.txt", "sentinel\n");
+        Fd projFd = pinDir(proj);
+        const auto onlyPriorArtifact = [](int dirFd, const char* name,
+                                          int& err) -> int {
+            Fd file = openFileAtNoFollow(dirFd, name, err);
+            if (!file) {
+                if (err == ELOOP || err == ENOENT) {
+                    err = 0;
+                    return 0;
+                }
+                return -1;
+            }
+            char buffer[64] = {};
+            const ssize_t got = ::read(file.get(), buffer, sizeof(buffer) - 1);
+            if (got < 0) {
+                err = errno;
+                return -1;
+            }
+            err = 0;
+            return std::string(buffer, static_cast<size_t>(got)) ==
+                           "prior-artifact\n"
+                       ? 1
+                       : 0;
+        };
+        int err = 0;
+        bool refused = false;
+        std::string stagingName;
+        Fd staging = createStagingAt(projFd.get(), "app", stagingName, err);
+        expect(static_cast<bool>(staging), "createStagingAt creates");
+        expect(writeAll(staging.get(), "new-artifact\n", err),
+               "write staging content");
+        staging.reset();
+        expect(publishStagingAt(projFd.get(), stagingName.c_str(), "app",
+                                onlyPriorArtifact, err, refused) &&
+                   !refused,
+               "publish over a validated prior artifact");
+        expect(readFile(proj / "app") == "new-artifact\n",
+               "published content exact");
+        expect(!fs::exists(proj / stagingName),
+               "staging name consumed by publish");
+
+        // Swap destination for a symlink to the sentinel after
+        // a fresh staging file exists (the .cat.o race).
+        writeFile(proj / "app.cat.o", "prior-artifact\n");
+        std::string staging2Name;
+        Fd staging2 =
+            createStagingAt(projFd.get(), "app.cat.o", staging2Name, err);
+        expect(writeAll(staging2.get(), "new-object\n", err),
+               "write second staging");
+        staging2.reset();
+        fs::remove(proj / "app.cat.o");
+        fs::create_symlink(proj / "sentinel.txt", proj / "app.cat.o");
+        expect(!publishStagingAt(projFd.get(), staging2Name.c_str(),
+                                 "app.cat.o", onlyPriorArtifact, err,
+                                 refused) &&
+                   refused,
+               "publish refuses a swapped-in symlink destination");
+        expect(fs::is_symlink(proj / "app.cat.o") &&
+                   readFile(proj / "sentinel.txt") == "sentinel\n",
+               "swapped symlink and sentinel byte-identical");
+        expect(readFile(proj / staging2Name) == "new-object\n",
+               "staging intact after refusal");
+        fs::remove(proj / staging2Name);
+        fs::remove(proj / "app.cat.o");
+
+        // Fake regular file swapped in: refused, intact.
+        writeFile(proj / "fake.cat.o", "user data\n");
+        std::string staging3Name;
+        Fd staging3 =
+            createStagingAt(projFd.get(), "fake.cat.o", staging3Name, err);
+        expect(writeAll(staging3.get(), "new-object\n", err),
+               "write third staging");
+        staging3.reset();
+        expect(!publishStagingAt(projFd.get(), staging3Name.c_str(),
+                                 "fake.cat.o", onlyPriorArtifact, err,
+                                 refused) &&
+                   refused &&
+                   readFile(proj / "fake.cat.o") == "user data\n",
+               "publish refuses a fake prior artifact, sentinel intact");
+        fs::remove(proj / staging3Name);
+
+        // Absent destination publishes; staging names are unique.
+        std::string staging4Name;
+        std::string staging5Name;
+        Fd staging4 =
+            createStagingAt(projFd.get(), "fresh", staging4Name, err);
+        Fd staging5 =
+            createStagingAt(projFd.get(), "fresh", staging5Name, err);
+        expect(staging4 && staging5 && staging4Name != staging5Name,
+               "staging names unique and exclusive");
+        expect(writeAll(staging4.get(), "fresh\n", err), "write fresh");
+        staging4.reset();
+        staging5.reset();
+        fs::remove(proj / staging5Name);
+        expect(publishStagingAt(projFd.get(), staging4Name.c_str(),
+                                "fresh-out", onlyPriorArtifact, err,
+                                refused),
+               "publish to an absent destination");
+        expect(readFile(proj / "fresh-out") == "fresh\n",
+               "fresh publish content exact");
+
+        // unlinkIfSameInodeAt: a swapped-in file is left alone.
+        std::string staging6Name;
+        Fd staging6 =
+            createStagingAt(projFd.get(), "rollback", staging6Name, err);
+        expect(writeAll(staging6.get(), "ours\n", err), "write rollback");
+        fs::remove(proj / staging6Name);
+        writeFile(proj / staging6Name, "swapped-in\n");
+        expect(unlinkIfSameInodeAt(projFd.get(), staging6Name.c_str(),
+                                   staging6.get(), err) &&
+                   readFile(proj / staging6Name) == "swapped-in\n",
+               "rollback unlink leaves a swapped-in file alone");
+        staging6.reset();
+        fs::remove(proj / staging6Name);
+    }
+
     std::error_code ec;
     fs::remove_all(root, ec);
     if (failures != 0) {

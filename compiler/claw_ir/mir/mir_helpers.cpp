@@ -110,12 +110,14 @@ MirPlaceKind mirPlaceKind(const ResolvedType* type) {
          std::any_of(
              type->params.begin(), type->params.end(),
              [](const ResolvedType& param) {
-                 return mirPlaceKind(&param) ==
-                         MirPlaceKind::Ref ||
-                     mirPlaceKind(&param) ==
-                         MirPlaceKind::RefMut ||
-                     mirPlaceKind(&param) ==
-                         MirPlaceKind::Carrier;
+                 // Classify each parameter once: evaluating the
+                 // recursive call per comparison made a nested
+                 // generic type (`Wrap[Wrap[...]]`) cost 3^depth
+                 // classifications in `claw check`.
+                 const MirPlaceKind kind = mirPlaceKind(&param);
+                 return kind == MirPlaceKind::Ref ||
+                     kind == MirPlaceKind::RefMut ||
+                     kind == MirPlaceKind::Carrier;
              }))) {
         return MirPlaceKind::Carrier;
     }
@@ -766,6 +768,35 @@ bool pickConsumesScrutinee(
         [](const PickBranch& branch) {
             return branch.tuplePattern != nullptr;
         });
+}
+
+bool pickBranchConsumesScrutinee(
+    const SemanticAnalyzer& sema,
+    const ResolvedType& pickedType,
+    const PickBranch& branch) {
+    const PickPattern* pattern = branch.pattern.get();
+    if (!pattern || pattern->kind != PickPatternKind::Variant) {
+        return true;
+    }
+    const ChoiceInfo* choiceInfo =
+        sema.lookupChoiceForType(pickedType);
+    if (!choiceInfo) {
+        return true;
+    }
+    const auto variantIt = choiceInfo->variants.find(pattern->name);
+    if (variantIt == choiceInfo->variants.end()) {
+        return true;
+    }
+    const auto choiceBindings =
+        buildTypeBindings(choiceInfo->typeParams, pickedType.params);
+    for (const ResolvedType& payload :
+         variantIt->second.payloadTypes) {
+        if (sema.pickTypeContainsOwned(
+                substituteType(payload, choiceBindings))) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool pickPatternHasNested(const PickPattern* pattern, bool topLevel) {

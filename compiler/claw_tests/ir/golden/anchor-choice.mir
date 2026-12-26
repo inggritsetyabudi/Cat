@@ -22,6 +22,7 @@ mir.choice StableText [abi=claw link=internal symbol=revise_anchor_choice::Stabl
   facts send=true sync=true
 mir.fn print_value(value: revise_anchor_choice::StableText [direct]) -> Unit [void] [abi=claw link=internal symbol=revise_anchor_choice::print_value ffi=false]
   block entry:
+    drop_flag value = false
     pick value : revise_anchor_choice::StableText
     case some(stable) -> pick_some_1
     case none -> pick_none_2
@@ -35,6 +36,7 @@ mir.fn print_value(value: revise_anchor_choice::StableText [direct]) -> Unit [vo
     call println("none") : Unit
     goto pick_join_0
   block pick_join_0:
+    drop? value : revise_anchor_choice::StableText
 mir.fn main() -> Unit [void] [abi=claw link=internal symbol=revise_anchor_choice::main ffi=false]
   block entry:
     %t0 = call "choice".to_string() : String [builtin=Str.to_string]

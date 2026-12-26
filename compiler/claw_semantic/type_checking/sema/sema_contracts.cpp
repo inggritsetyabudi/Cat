@@ -476,12 +476,15 @@ bool SemanticAnalyzer::typeImplementsContract(
 std::string SemanticAnalyzer::noShowDefaultHint(
     const ResolvedType& type, const std::string& contract) const {
     std::vector<std::string> visiting;
-    return noShowDefaultHint(type, contract, visiting);
+    std::unordered_set<std::string> explored;
+    int taints = 0;
+    return noShowDefaultHint(type, contract, visiting, explored, taints);
 }
 
 std::string SemanticAnalyzer::noShowDefaultHint(
     const ResolvedType& type, const std::string& contract,
-    std::vector<std::string>& visiting) const {
+    std::vector<std::string>& visiting,
+    std::unordered_set<std::string>& explored, int& taints) const {
     if (const std::string builtin =
             builtinNoShowDefaultHint(type, contract);
         !builtin.empty()) {
@@ -504,13 +507,24 @@ std::string SemanticAnalyzer::noShowDefaultHint(
     // stack alone never closes it; bound the search depth like
     // satisfiesContract does.
     if (visiting.size() >= 64) {
+        ++taints;
         return "";
     }
     const std::string key = type.describeQualified();
-    if (std::find(visiting.begin(), visiting.end(), key) !=
-        visiting.end()) {
+    // A distinct type already searched with no blocker found
+    // (and no cycle/budget taint) stays blocker-free: a
+    // two-field generic nested reaches the same subterm
+    // through both fields, and re-searching it per field
+    // cost 2^depth.
+    if (explored.contains(key)) {
         return "";
     }
+    if (std::find(visiting.begin(), visiting.end(), key) !=
+        visiting.end()) {
+        ++taints;
+        return "";
+    }
+    const int taintsBefore = taints;
     visiting.push_back(key);
     std::string hint;
     if (const ShapeInfo* shape = lookupShapeForType(type)) {
@@ -523,7 +537,7 @@ std::string SemanticAnalyzer::noShowDefaultHint(
             }
             hint = noShowDefaultHint(
                 substituteType(fieldIt->second, bindings), contract,
-                visiting);
+                visiting, explored, taints);
             if (!hint.empty()) {
                 break;
             }
@@ -540,7 +554,7 @@ std::string SemanticAnalyzer::noShowDefaultHint(
                  variantIt->second.payloadTypes) {
                 hint = noShowDefaultHint(
                     substituteType(payload, bindings), contract,
-                    visiting);
+                    visiting, explored, taints);
                 if (!hint.empty()) {
                     break;
                 }
@@ -551,6 +565,9 @@ std::string SemanticAnalyzer::noShowDefaultHint(
         }
     }
     visiting.pop_back();
+    if (hint.empty() && taints == taintsBefore) {
+        explored.insert(key);
+    }
     return hint;
 }
 
@@ -561,6 +578,46 @@ bool SemanticAnalyzer::satisfiesContract(
     const std::vector<BoundInfo>& activeBounds,
     const std::string& contractIdentity,
     int depth) const {
+    std::unordered_map<std::string, bool> memo;
+    return satisfiesContractMemo(type, contract, contractArgs,
+                                 activeBounds, contractIdentity, depth,
+                                 memo);
+}
+
+bool SemanticAnalyzer::satisfiesContractMemo(
+    const ResolvedType& type,
+    const std::string& contract,
+    const std::vector<ResolvedType>& contractArgs,
+    const std::vector<BoundInfo>& activeBounds,
+    const std::string& contractIdentity,
+    int depth,
+    std::unordered_map<std::string, bool>& memo) const {
+    // Exact-depth memo: the depth cap below makes the answer
+    // depth-dependent, so only a revisit at the same depth
+    // (the two fields of a nested `Pair[T]`) reuses it.
+    std::string key = contract + "|" + contractIdentity + "|" +
+        std::to_string(depth) + "|" + type.describeQualified();
+    for (const ResolvedType& arg : contractArgs) {
+        key += "|" + arg.describeQualified();
+    }
+    if (const auto found = memo.find(key); found != memo.end()) {
+        return found->second;
+    }
+    const bool result = satisfiesContractInner(
+        type, contract, contractArgs, activeBounds, contractIdentity,
+        depth, memo);
+    memo[key] = result;
+    return result;
+}
+
+bool SemanticAnalyzer::satisfiesContractInner(
+    const ResolvedType& type,
+    const std::string& contract,
+    const std::vector<ResolvedType>& contractArgs,
+    const std::vector<BoundInfo>& activeBounds,
+    const std::string& contractIdentity,
+    int depth,
+    std::unordered_map<std::string, bool>& memo) const {
     if (type.isUnknown() || type.isOpaqueExternal()) {
         return true; // an earlier diagnostic already covers this type
     }
@@ -601,8 +658,8 @@ bool SemanticAnalyzer::satisfiesContract(
         referent.viewKind.clear();
         referent.viewScope.clear();
         referent.category = TypeCategory::Owned;
-        return satisfiesContract(referent, contract, contractArgs,
-                                 activeBounds, contractIdentity, depth + 1);
+        return satisfiesContractMemo(referent, contract, contractArgs,
+                                 activeBounds, contractIdentity, depth + 1, memo);
     }
 
     if ((contract == "Hash" || contract == "Equal") &&
@@ -621,8 +678,8 @@ bool SemanticAnalyzer::satisfiesContract(
                 return false;
             }
             for (const auto& param : type.params) {
-                if (!satisfiesContract(param, contract, {}, activeBounds,
-                                       contractIdentity, depth + 1)) {
+                if (!satisfiesContractMemo(param, contract, {}, activeBounds,
+                                       contractIdentity, depth + 1, memo)) {
                     return false;
                 }
             }
@@ -654,8 +711,8 @@ bool SemanticAnalyzer::satisfiesContract(
         }
         if (type.name == "Array") {
             return type.params.size() == 2 &&
-                satisfiesContract(type.params.front(), contract, {},
-                                  activeBounds, contractIdentity, depth + 1);
+                satisfiesContractMemo(type.params.front(), contract, {},
+                                  activeBounds, contractIdentity, depth + 1, memo);
         }
         if (type.name == "Maybe") {
             // `Maybe[T].default()` is `None` for every T; showing a
@@ -667,8 +724,8 @@ bool SemanticAnalyzer::satisfiesContract(
         }
         if (type.name == "Tuple") {
             for (const auto& param : type.params) {
-                if (!satisfiesContract(param, contract, {}, activeBounds,
-                                       contractIdentity, depth + 1)) {
+                if (!satisfiesContractMemo(param, contract, {}, activeBounds,
+                                       contractIdentity, depth + 1, memo)) {
                     return false;
                 }
             }
@@ -714,9 +771,9 @@ bool SemanticAnalyzer::satisfiesContract(
                 bindings[typeParams[i]] = type.params[i];
             }
             for (const auto& member : members) {
-                if (!satisfiesContract(substituteType(member, bindings),
+                if (!satisfiesContractMemo(substituteType(member, bindings),
                                        contract, {}, activeBounds,
-                                       contractIdentity, depth + 1)) {
+                                       contractIdentity, depth + 1, memo)) {
                     return false;
                 }
             }
@@ -797,9 +854,9 @@ bool SemanticAnalyzer::satisfiesContract(
             for (const auto& arg : bound.contractArgs) {
                 boundArgs.push_back(substituteType(arg, bindings));
             }
-            boundsOk = boundsOk && satisfiesContract(
+            boundsOk = boundsOk && satisfiesContractMemo(
                 actualIt->second, bound.contract, boundArgs, activeBounds,
-                bound.contractIdentity, depth + 1);
+                bound.contractIdentity, depth + 1, memo);
         }
         if (boundsOk) {
             return true;
@@ -812,6 +869,38 @@ bool SemanticAnalyzer::satisfiesSendSync(
     const ResolvedType& type, const std::string& contract,
     const std::vector<BoundInfo>& activeBounds,
     std::vector<std::string>& visiting) const {
+    std::unordered_map<std::string, bool> memo;
+    int taints = 0;
+    return satisfiesSendSyncMemo(type, contract, activeBounds, visiting,
+                                 memo, taints);
+}
+
+bool SemanticAnalyzer::satisfiesSendSyncMemo(
+    const ResolvedType& type, const std::string& contract,
+    const std::vector<BoundInfo>& activeBounds,
+    std::vector<std::string>& visiting,
+    std::unordered_map<std::string, bool>& memo, int& taints) const {
+    const std::string key = contract + ":" + type.describeQualified();
+    if (const auto found = memo.find(key); found != memo.end()) {
+        return found->second;
+    }
+    const int taintsBefore = taints;
+    const bool result = satisfiesSendSyncInner(
+        type, contract, activeBounds, visiting, memo, taints);
+    // A result that depended on the cycle/budget guard is
+    // tainted and never memoized: the same type under a
+    // different expansion stack could answer differently.
+    if (taints == taintsBefore) {
+        memo[key] = result;
+    }
+    return result;
+}
+
+bool SemanticAnalyzer::satisfiesSendSyncInner(
+    const ResolvedType& type, const std::string& contract,
+    const std::vector<BoundInfo>& activeBounds,
+    std::vector<std::string>& visiting,
+    std::unordered_map<std::string, bool>& memo, int& taints) const {
     // Send/Sync are derived from contents, never declared: a type
     // may cross to another thread (Send) or be shared between
     // threads (Sync) exactly when everything inside it may. The
@@ -849,14 +938,14 @@ bool SemanticAnalyzer::satisfiesSendSync(
         referent.category = TypeCategory::Owned;
         if (type.viewKind == "ref mut") {
             return contract == "Send" &&
-                satisfiesSendSync(referent, "Send", activeBounds, visiting);
+                satisfiesSendSyncMemo(referent, "Send", activeBounds, visiting, memo, taints);
         }
-        return satisfiesSendSync(referent, "Sync", activeBounds, visiting);
+        return satisfiesSendSyncMemo(referent, "Sync", activeBounds, visiting, memo, taints);
     }
     if (type.name == "Span") {
         return type.params.size() == 1 &&
-            satisfiesSendSync(type.params.front(), "Sync", activeBounds,
-                              visiting);
+            satisfiesSendSyncMemo(type.params.front(), "Sync", activeBounds,
+                              visiting, memo, taints);
     }
     if (isScalarShowDefaultType(type.name) || type.name == "String" ||
         type.name == "Str") {
@@ -867,10 +956,12 @@ bool SemanticAnalyzer::satisfiesSendSync(
     // visiting stack alone never closes it; bound the expansion
     // depth like the layout computer does.
     if (visiting.size() >= 256) {
+        ++taints;
         return true;
     }
     const std::string key = contract + ":" + type.describeQualified();
     if (std::find(visiting.begin(), visiting.end(), key) != visiting.end()) {
+        ++taints;
         return true; // recursive type: the outer check decides
     }
     visiting.push_back(key);
@@ -882,17 +973,17 @@ bool SemanticAnalyzer::satisfiesSendSync(
         // Arena/Pool follow their payload (PRD section 22 point 3):
         // shared access only reads, mutation needs `ref mut`.
         ok = !type.params.empty() &&
-            satisfiesSendSync(type.params.front(), contract, activeBounds,
-                              visiting);
+            satisfiesSendSyncMemo(type.params.front(), contract, activeBounds,
+                              visiting, memo, taints);
     } else if (type.name == "Array") {
         ok = type.params.size() == 2 &&
-            satisfiesSendSync(type.params.front(), contract, activeBounds,
-                              visiting);
+            satisfiesSendSyncMemo(type.params.front(), contract, activeBounds,
+                              visiting, memo, taints);
     } else if (type.name == "Map" || type.name == "Result" ||
                type.name == "Tuple") {
         for (const auto& param : type.params) {
-            ok = ok && satisfiesSendSync(param, contract, activeBounds,
-                                         visiting);
+            ok = ok && satisfiesSendSyncMemo(param, contract, activeBounds,
+                                         visiting, memo, taints);
         }
     } else if (const ShapeInfo* shape = lookupShapeForType(type)) {
         for (const auto& fieldName : shape->fieldOrder) {
@@ -903,8 +994,8 @@ bool SemanticAnalyzer::satisfiesSendSync(
             const ResolvedType fieldType = substituteType(
                 fieldIt->second,
                 buildTypeBindings(shape->typeParams, type.params));
-            ok = ok && satisfiesSendSync(fieldType, contract, activeBounds,
-                                         visiting);
+            ok = ok && satisfiesSendSyncMemo(fieldType, contract, activeBounds,
+                                         visiting, memo, taints);
         }
     } else if (const ChoiceInfo* choice = lookupChoiceForType(type)) {
         for (const auto& variantName : choice->variantOrder) {
@@ -916,8 +1007,8 @@ bool SemanticAnalyzer::satisfiesSendSync(
                 const ResolvedType payloadType = substituteType(
                     payload,
                     buildTypeBindings(choice->typeParams, type.params));
-                ok = ok && satisfiesSendSync(payloadType, contract,
-                                             activeBounds, visiting);
+                ok = ok && satisfiesSendSyncMemo(payloadType, contract,
+                                             activeBounds, visiting, memo, taints);
             }
         }
     } else {

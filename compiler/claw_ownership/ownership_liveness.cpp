@@ -57,7 +57,8 @@
 // still holds the old view does keep it live after the loop.
 // A use in a rebind's own right-hand side is recorded before
 // the kill, so `view = view` after a push still conflicts,
-// and writing through a `ref mut` scalar carrier (`cell = 5`)
+// and writing through a `ref mut` carrier (`cell = 5`,
+// `cell = Some(...)`)
 // is a use, never a kill, exactly as in
 // ownership_statements.cpp. Defining a carrier binding is a
 // kill of that binding, so a loop-local carrier reborn each
@@ -265,19 +266,30 @@ struct LastUseWalker {
     // binding (`Holder`, `Maybe[fn]`) is a carrier whose
     // rebind/define kills its previous capture guard.
     bool containsFnDeep(const ResolvedType& type) const {
-        std::unordered_set<std::string> visiting;
+        // Shallowest explored depth per distinct type, checked
+        // before the parameter walk (mirrors
+        // OwnershipChecker::typeContainsFnDeep): the same
+        // subterm arrives through both the type argument and
+        // the substituted field of a nested generic, and
+        // checking after the parameters cost 2^depth.
+        std::unordered_map<std::string, int> visiting;
         const std::function<bool(const ResolvedType&, int)> contains =
             [&](const ResolvedType& candidate, int depth) -> bool {
             if (candidate.name == "Fn") {
                 return true;
             }
+            const std::string key = candidate.describeQualified();
+            const auto seen = visiting.find(key);
+            if (seen != visiting.end() && seen->second <= depth) {
+                return false;
+            }
+            visiting[key] = depth;
             for (const ResolvedType& param : candidate.params) {
                 if (contains(param, depth)) {
                     return true;
                 }
             }
-            if (depth >= 128 || !semantic ||
-                !visiting.insert(candidate.describeQualified()).second) {
+            if (depth >= 128 || !semantic) {
                 return false;
             }
             ResolvedType base = candidate;
@@ -318,9 +330,17 @@ struct LastUseWalker {
 
     // A plain `=` rebind of a borrow carrier kills its previous
     // borrow. Compound assignment and writing through a
-    // `ref mut` scalar carrier read the carrier instead; both
-    // stay uses. This mirrors the writeThroughCarrier
-    // predicate in ownership_statements.cpp.
+    // `ref mut` carrier read the carrier instead; both stay
+    // uses, for a plain pointee (`cell = 5`) and for an owned
+    // one alike (`cell = Some(...)` replaces the owner's slot
+    // and drops the old payload there, so the carrier must
+    // keep its owner borrowed until the write). This mirrors
+    // the writeThroughCarrier predicate in
+    // ownership_statements.cpp through the shared sema
+    // predicate; classifying only the scalar form as a
+    // write-through released the borrow before an intervening
+    // `pool.reset()`, which dropped the payload the later
+    // write then dropped again.
     bool isCarrierRebind(const AssignStmt* assign) const {
         if (assign->op != "=" || !semantic) {
             return false;
@@ -337,12 +357,16 @@ struct LastUseWalker {
         }
         const ResolvedType* valueType =
             assign->value ? semantic->lookupExprType(assign->value.get()) : nullptr;
-        const bool writeThroughRefMutScalar =
-            targetType->viewKind == "ref mut" &&
-            (!valueType || !valueType->isView()) &&
-            (isNumericTypeName(targetType->name) ||
-             targetType->name == "Bool" || targetType->name == "Char");
-        return !writeThroughRefMutScalar;
+        const auto* rhsBorrow =
+            assign->value
+                ? dynamic_cast<const BorrowExpr*>(assign->value.get())
+                : nullptr;
+        const bool writeThroughRefMut =
+            valueType &&
+            semantic->isRefMutWriteThrough(
+                *targetType, *valueType,
+                rhsBorrow && rhsBorrow->isMutable);
+        return !writeThroughRefMut;
     }
 
     // Defining a carrier binding kills that binding's previous
@@ -1014,6 +1038,30 @@ void OwnershipChecker::releaseDeadLexicalBorrows(const Stmt* stmt) {
     }
 
     for (const DeadCarrier& carrier : dead) {
+        // The released tokens are capture clones whose guard
+        // has provably ended on every path from here (last
+        // use, or no use before a kill): record their source
+        // tokens as ended, exactly as a rebind kill does, so
+        // the source carrier (`sa` captured by a closure
+        // stored in a loop, its clone released at the loop
+        // tail) may release at its own last use instead of
+        // staying lexical forever.
+        {
+            std::vector<BorrowToken> ending;
+            for (const auto& [ownerName, ownerState] : varStates) {
+                (void)ownerName;
+                for (const BorrowToken& active :
+                     ownerState.activeBorrows) {
+                    if (std::find(carrier.borrowIds.begin(),
+                                  carrier.borrowIds.end(),
+                                  active.borrowId) !=
+                        carrier.borrowIds.end()) {
+                        ending.push_back(active);
+                    }
+                }
+            }
+            noteCaptureTokensEnded(ending);
+        }
         const auto it = varStates.find(carrier.name);
         if (it != varStates.end() && it->second.lexicalBorrow.has_value() &&
             carrier.lexicalToken.has_value() &&

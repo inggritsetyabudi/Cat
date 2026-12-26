@@ -1,0 +1,9 @@
+// Same direct-assignment rejection for a Map payload; the
+// diagnostic also tutors `insert(key, value)` replacing a
+// Map value in place through the bound carrier.
+fn main() -> Int32 {
+    var pool: Pool[Map[String, Int32], 2] = Pool[Map[String, Int32], 2].new()
+    val id = pool.alloc(map{"a".to_string(): 1})
+    pool.get_mut(id) = map{"b".to_string(): 2}
+    return 0
+}

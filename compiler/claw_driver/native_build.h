@@ -42,12 +42,16 @@ std::map<std::string, std::string> moduleSourcePaths(
 std::filesystem::path defaultNativeOutputPath(const claw::workspace::LoadedProject& project, NativeBuildProfile profile = NativeBuildProfile::Debug);
 
 // explicitOutput is true when the user named the output path
-// themselves: replacing that exact file is their instruction, so
-// only source/manifest collisions and non-regular destinations are
-// refused. A default output path and the implicit <output>.cat.o
-// object are paths the user never named, so an existing file there
-// that is not a recognizable prior build artifact is refused
-// instead of silently overwritten.
+// themselves (Setya, 26 Dec 2026): replacing that exact regular
+// file is their instruction, and a symlink there is followed to
+// its regular-file target with the link preserved; only
+// source/input/manifest collisions (any spelling, hardlinks
+// included) and non-regular destinations are refused. A default
+// output path, the implicit <output>.cat.o object, and implicit
+// build-info/auxiliary paths are paths the user never named, so
+// an existing file there that is not a proven prior Claw
+// artifact (marker section, or legacy symtab evidence -- never a
+// bare ELF header) is refused instead of silently overwritten.
 std::filesystem::path buildNativeExecutable(
     const claw::workspace::LoadedProject& project,
     std::string_view entryModule,
@@ -57,5 +61,17 @@ std::filesystem::path buildNativeExecutable(
     NativeBuildProfile profile,
     const std::function<void(NativeBuildStage)>& onStage,
     const std::function<void()>& beforeLinkOutput);
+
+// Structured-build auxiliary output beside the executable
+// (deps/, examples/, build-info/, symbols/) and under
+// target/build/: implicit paths, guarded like the .cat.o --
+// a symlink, non-folder, or user file there is refused, never
+// followed or truncated. Called after a successful build;
+// buildNativeExecutable already guarded them before writing
+// any artifact, and this re-judges at write time.
+void writeStructuredAuxiliary(
+    const claw::workspace::LoadedProject& project,
+    const std::filesystem::path& builtPath, NativeBuildProfile profile,
+    const std::string& projectName);
 
 } // namespace claw::driver

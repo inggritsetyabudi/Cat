@@ -121,6 +121,17 @@ bool OwnershipChecker::carrierNeedsCandidateTokens(
     if (candidates->size() > 1) {
         return true;
     }
+    // A single candidate confined to a field path by a
+    // callee return equation (`self.values.span()` through
+    // a contract dispatch): the representative token would
+    // name the whole owner root and block disjoint-field
+    // mutation, so guard the confined candidate instead.
+    if (candidates->size() == 1 &&
+        !candidates->front().accessPath.empty() &&
+        (dynamic_cast<CallExpr*>(source) ||
+         dynamic_cast<BinaryExpr*>(source))) {
+        return true;
+    }
     // A single static Pool claim temporary (`use(claim())`
     // beside a live claim, two claim arguments in one call)
     // has no representative input token to hold: the claim
@@ -280,18 +291,29 @@ void addStaticClaimCandidates(
 // contract bound, an unproven export) or absent (closure,
 // foreign): the caller then keeps every candidate input
 // borrowed. A method's may-set counts `self` as source 0.
-std::optional<std::vector<Expr*>> callSourceInputExprs(
+struct CallSourceInput {
+    Expr* expr = nullptr;
+    // Field/index paths of the callee parameter the result
+    // is confined to, when the return equation proved them
+    // (`self.values.span()`); nullopt borrows the whole
+    // input root.
+    std::optional<std::set<std::vector<std::string>>> paths;
+};
+
+std::optional<std::vector<CallSourceInput>> callSourceInputExprs(
     CallExpr* call, const FunctionSignature* signature,
     const std::optional<MethodSignature>& methodSignature) {
     auto* member = dynamic_cast<MemberExpr*>(call->callee.get());
     if (methodSignature.has_value() && methodSignature->isBuiltin) {
         if (methodSignature->viewReturnFromReceiver && member) {
-            return std::vector<Expr*>{member->object.get()};
+            return std::vector<CallSourceInput>{
+                {member->object.get(), std::nullopt}};
         }
         if (methodSignature->viewReturnSourceArg.has_value() &&
             *methodSignature->viewReturnSourceArg < call->args.size()) {
-            return std::vector<Expr*>{
-                call->args[*methodSignature->viewReturnSourceArg].get()};
+            return std::vector<CallSourceInput>{{call->args[
+                *methodSignature->viewReturnSourceArg].get(),
+                std::nullopt}};
         }
         return std::nullopt;
     }
@@ -306,24 +328,31 @@ std::optional<std::vector<Expr*>> callSourceInputExprs(
             *sig->scopeReturnSourceParam !=
                 std::numeric_limits<size_t>::max() &&
             *sig->scopeReturnSourceParam < call->args.size()) {
-            return std::vector<Expr*>{
-                call->args[*sig->scopeReturnSourceParam].get()};
+            return std::vector<CallSourceInput>{{call->args[
+                *sig->scopeReturnSourceParam].get(), std::nullopt}};
         }
         return std::nullopt;
     }
-    std::vector<Expr*> inputs;
+    std::vector<CallSourceInput> inputs;
     const bool methodReceiver =
         methodSignature.has_value() && sig->receiverType.has_value();
     for (const size_t source : sig->viewReturnSources()) {
+        CallSourceInput input;
+        if (const auto paths =
+                sig->viewReturnSourcePaths.find(source);
+            paths != sig->viewReturnSourcePaths.end()) {
+            input.paths = paths->second;
+        }
         if (methodReceiver && source == 0 && member) {
-            inputs.push_back(member->object.get());
+            input.expr = member->object.get();
         } else {
             const size_t argIndex = methodReceiver ? source - 1 : source;
             if (argIndex >= call->args.size()) {
                 return std::nullopt;
             }
-            inputs.push_back(call->args[argIndex].get());
+            input.expr = call->args[argIndex].get();
         }
+        inputs.push_back(std::move(input));
     }
     return inputs;
 }
@@ -1034,16 +1063,34 @@ OwnershipChecker::borrowCandidateSet(Expr* expr) const {
                 if (!inputSet.has_value()) {
                     return std::nullopt;
                 }
+                const auto sourcePaths =
+                    signature->viewReturnSourcePaths.find(source);
+                const auto addConfined =
+                    [&](const BorrowToken& token) {
+                        if (sourcePaths ==
+                            signature->viewReturnSourcePaths.end()) {
+                            addBorrowCandidate(candidates, token);
+                            return;
+                        }
+                        for (const auto& path : sourcePaths->second) {
+                            BorrowToken confined = token;
+                            confined.accessPath.insert(
+                                confined.accessPath.end(),
+                                path.begin(), path.end());
+                            addBorrowCandidate(candidates,
+                                               confined);
+                        }
+                    };
                 if (inputSet->empty()) {
                     // A storage-owner operand whose fn payload
                     // proved the empty capture set: the result
                     // view borrows that place itself.
                     if (const auto place = ownerPlaceToken(operand)) {
-                        addBorrowCandidate(candidates, *place);
+                        addConfined(*place);
                     }
                 }
                 for (const BorrowToken& token : *inputSet) {
-                    addBorrowCandidate(candidates, token);
+                    addConfined(token);
                 }
             }
             addStaticClaimCandidates(candidates, signature);
@@ -1118,12 +1165,34 @@ OwnershipChecker::borrowCandidateSet(Expr* expr) const {
             // with the legacy single token as fallback.
             std::vector<BorrowToken> candidates;
             bool known = true;
-            for (Expr* input : *sourceInputs) {
+            for (const CallSourceInput& sourceInput : *sourceInputs) {
+                Expr* input = sourceInput.expr;
                 const auto inputSet = borrowCandidateSet(input);
                 if (!inputSet.has_value()) {
                     known = false;
                     break;
                 }
+                // Confine each candidate token to the paths
+                // the callee equation proved for this source:
+                // `grab(ref s, ...)` where the resolved
+                // implementation returns `self.values.span()`
+                // guards `s.values`, so `s.name` may mutate.
+                const auto addConfined =
+                    [&](const BorrowToken& token) {
+                        if (!sourceInput.paths.has_value()) {
+                            addBorrowCandidate(candidates, token);
+                            return;
+                        }
+                        for (const auto& path :
+                             *sourceInput.paths) {
+                            BorrowToken confined = token;
+                            confined.accessPath.insert(
+                                confined.accessPath.end(),
+                                path.begin(), path.end());
+                            addBorrowCandidate(candidates,
+                                               confined);
+                        }
+                    };
                 if (inputSet->empty()) {
                     // A storage-owner source whose fn payload
                     // proved the empty capture set (the
@@ -1133,11 +1202,11 @@ OwnershipChecker::borrowCandidateSet(Expr* expr) const {
                     // place itself, so the proven set names it
                     // instead of proving no owner.
                     if (const auto place = ownerPlaceToken(input)) {
-                        addBorrowCandidate(candidates, *place);
+                        addConfined(*place);
                     }
                 }
                 for (const BorrowToken& token : *inputSet) {
-                    addBorrowCandidate(candidates, token);
+                    addConfined(token);
                 }
             }
             addStaticClaimCandidates(
@@ -1624,7 +1693,20 @@ std::optional<BorrowToken> OwnershipChecker::resolveBorrowPath(Expr* expr) const
         if (const auto sourceInputs =
                 callSourceInputExprs(call, signature, methodSignature)) {
             if (sourceInputs->size() == 1) {
-                return resolveBorrowPath(sourceInputs->front());
+                auto token =
+                    resolveBorrowPath(sourceInputs->front().expr);
+                if (token.has_value() &&
+                    sourceInputs->front().paths.has_value()) {
+                    if (sourceInputs->front().paths->size() != 1) {
+                        return std::nullopt;
+                    }
+                    const auto& path =
+                        *sourceInputs->front().paths->begin();
+                    token->accessPath.insert(
+                        token->accessPath.end(), path.begin(),
+                        path.end());
+                }
+                return token;
             }
             if (sourceInputs->empty()) {
                 // A proven static return with one exclusive
@@ -2139,6 +2221,35 @@ void OwnershipChecker::duplicateClosureCaptureTokens(
             ownerState.activeBorrows.push_back(std::move(clone));
         }
     }
+    // Orphaned guards (a move-capture carrier parameter with
+    // no source token to clone) travel with a copy exactly
+    // like active tokens: copying the closure into a binding
+    // that then returns or stores it must not launder the
+    // escape the original binding would have reported.
+    {
+        std::vector<std::pair<BorrowToken, size_t>> clones;
+        for (const auto& [orphan, ownerDepth] :
+             orphanedCaptureTokens) {
+            if (sourceKeys.count(orphan.carrierBindingKey) &&
+                !lexicalTokenIds.count(orphan.borrowId) &&
+                !isViewAuthorizingToken(orphan)) {
+                BorrowToken clone = orphan;
+                clone.borrowId = nextBorrowId++;
+                clone.carrierBindingKey = carrierKey;
+                if (std::find(clone.reborrowAncestorIds.begin(),
+                              clone.reborrowAncestorIds.end(),
+                              orphan.borrowId) ==
+                    clone.reborrowAncestorIds.end()) {
+                    clone.reborrowAncestorIds.push_back(
+                        orphan.borrowId);
+                }
+                clones.emplace_back(std::move(clone), ownerDepth);
+            }
+        }
+        for (auto& clone : clones) {
+            orphanedCaptureTokens.push_back(std::move(clone));
+        }
+    }
 }
 
 void OwnershipChecker::adoptClosureValue(const Expr* source,
@@ -2195,6 +2306,13 @@ void OwnershipChecker::adoptClosureValue(const Expr* source,
             }
         }
     }
+    for (const auto& [orphan, ownerDepth] :
+         orphanedCaptureTokens) {
+        (void)ownerDepth;
+        if (orphan.carrierBindingKey == carrierKey) {
+            before.insert(orphan.borrowId);
+        }
+    }
     duplicateClosureCaptureTokens(source, carrierKey);
     const bool selfSource = [&] {
         // `f = stash(f)`: the value may be the carrier's own
@@ -2248,6 +2366,14 @@ void OwnershipChecker::adoptClosureValue(const Expr* source,
                 }
             }
         }
+        for (const auto& [orphan, ownerDepth] :
+             orphanedCaptureTokens) {
+            (void)ownerDepth;
+            if (orphan.carrierBindingKey == carrierKey &&
+                before.count(orphan.borrowId)) {
+                ending.push_back(orphan);
+            }
+        }
         noteCaptureTokensEnded(ending);
         for (auto& [ownerName, ownerState] : varStates) {
             (void)ownerName;
@@ -2261,6 +2387,16 @@ void OwnershipChecker::adoptClosureValue(const Expr* source,
                     }),
                 borrows.end());
         }
+        orphanedCaptureTokens.erase(
+            std::remove_if(
+                orphanedCaptureTokens.begin(),
+                orphanedCaptureTokens.end(),
+                [&](const std::pair<BorrowToken, size_t>& orphan) {
+                    return orphan.first.carrierBindingKey ==
+                               carrierKey &&
+                           before.count(orphan.first.borrowId);
+                }),
+            orphanedCaptureTokens.end());
     }
     tagPendingClosureCaptures(carrierKey, frameDepth);
 }
@@ -2279,9 +2415,11 @@ void OwnershipChecker::releaseTransientBorrowCaptures(
     std::unordered_set<size_t> borrowIds;
     for (size_t frame = frameDepth;
          frame < pendingClosureCaptureFrames.size(); ++frame) {
-        if (pendingClosureCaptureFrames[frame].isMove) {
-            continue;
-        }
+        // A move-capture carrier closure consumed by this
+        // call drops its environment here exactly like a
+        // borrow closure: the caller (finishTransient) has
+        // already proven the callee cannot keep it and the
+        // result carries no borrow/Fn, so its guard ends.
         for (const size_t borrowId :
              pendingClosureCaptureFrames[frame].borrowIds) {
             borrowIds.insert(borrowId);
@@ -2302,6 +2440,14 @@ void OwnershipChecker::releaseTransientBorrowCaptures(
                 active.carrierBindingKey.empty()) {
                 ending.push_back(active);
             }
+        }
+    }
+    for (const auto& [orphan, ownerDepth] :
+         orphanedCaptureTokens) {
+        (void)ownerDepth;
+        if (borrowIds.count(orphan.borrowId) &&
+            orphan.carrierBindingKey.empty()) {
+            ending.push_back(orphan);
         }
     }
     noteCaptureTokensEnded(ending);
@@ -2373,7 +2519,16 @@ void OwnershipChecker::releaseClosureCaptureTokens(
 }
 
 bool OwnershipChecker::typeContainsFnDeep(const ResolvedType& type) const {
-    std::unordered_set<std::string> visiting;
+    // Shallowest depth each distinct type was explored at. The
+    // visited check must run before the parameter walk: a nested
+    // generic (`Wrap[Wrap[...]]`, `Pair[Pair[...]]`) reaches the
+    // same subterm through both its type argument and the
+    // substituted field, so checking after the parameters
+    // re-walked the whole subtree per level (2^depth). A revisit
+    // at a greater or equal depth has no more expansion budget
+    // than the first exploration, so it contributes nothing; a
+    // shallower revisit re-explores with its larger budget.
+    std::unordered_map<std::string, int> visiting;
     // Growing generic recursion (`choice C[T] { node(Vec[C[Vec[T]]]) }`)
     // unfolds to a new instantiation at every level, so the visited
     // set alone never closes it. Bound nominal expansion depth like
@@ -2385,13 +2540,18 @@ bool OwnershipChecker::typeContainsFnDeep(const ResolvedType& type) const {
         if (candidate.name == "Fn") {
             return true;
         }
+        const std::string key = candidate.describeQualified();
+        const auto seen = visiting.find(key);
+        if (seen != visiting.end() && seen->second <= depth) {
+            return false;
+        }
+        visiting[key] = depth;
         for (const ResolvedType& param : candidate.params) {
             if (contains(param, depth)) {
                 return true;
             }
         }
-        if (depth >= 128 || !semantic ||
-            !visiting.insert(candidate.describeQualified()).second) {
+        if (depth >= 128 || !semantic) {
             return false;
         }
         if (const ShapeInfo* shape = semantic->lookupShapeForType(candidate)) {
@@ -2424,15 +2584,18 @@ bool OwnershipChecker::typeContainsFnDeep(const ResolvedType& type) const {
 
 void OwnershipChecker::checkClosureCarrierScope(
     const AstNode* node, const std::string& carrierKey,
-    size_t targetDepth, const std::string& targetName) {
+    size_t targetDepth, const std::string& targetName,
+    bool targetEscapesFrame) {
     if (carrierKey.empty()) {
         return;
     }
     std::unordered_set<std::string> reportedOwners;
     const auto reportIfEscapes = [&](const BorrowToken& active,
                                      size_t ownerDepth) {
+        const bool frameEscape = targetEscapesFrame &&
+            active.rootBindingIdentity.rfind("static:", 0) != 0;
         if (active.carrierBindingKey != carrierKey ||
-            ownerDepth <= targetDepth ||
+            (!frameEscape && ownerDepth <= targetDepth) ||
             !reportedOwners.insert(active.rootName).second) {
             return;
         }
@@ -2805,8 +2968,8 @@ OwnershipChecker::acquireCarrierCandidateTokens(
                 // every argument would over-bind and
                 // collecting one representative would miss
                 // the other sources.
-                for (Expr* input : *sourceInputs) {
-                    collect(input);
+                for (const CallSourceInput& input : *sourceInputs) {
+                    collect(input.expr);
                 }
                 return;
             }

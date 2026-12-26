@@ -808,6 +808,22 @@ def run_help_surface_tests(root: Path) -> None:
             fail(f"claw {command} help spellings disagree", via_flag)
         if f"claw {command}" not in via_flag.stdout:
             fail(f"claw {command} --help must name its usage", via_flag)
+    # Symlink/output contracts are stated in help exactly as
+    # implemented (Setya, 26 Dec 2026).
+    for command, needles in (
+            ("build", ("may", "replace the regular file it names",
+                       "followed to its target file, link preserved",
+                       "never a", "source/input file",
+                       "forged ELF header is not proof")),
+            ("init", ("symlink folder is followed",
+                      "real target folder")),
+            ("fmt", ("symlink", "target formatted, link preserved",
+                     "symlink folder is followed to its real",
+                     "symlinks found inside the tree"))):
+        help_text = run(command, "--help").stdout
+        for needle in needles:
+            if needle not in help_text:
+                fail(f"claw {command} --help must state {needle!r}")
     # Usage errors: named, stderr, exit 1, did-you-mean when close.
     typo = run("chek", root / "hello.cat")
     if typo.returncode != 1 or typo.stdout \
@@ -857,7 +873,11 @@ def run_pty(args: list[str], env_extra: dict[str, str],
     tty_module.setraw(slave)
     env = dict(os.environ, TERM="xterm")
     env.pop("NO_COLOR", None)
-    env.update(env_extra)
+    for key, value in env_extra.items():
+        if value is None:
+            env.pop(key, None)
+        else:
+            env[key] = value
     process = subprocess.Popen(
         [str(CLAW), *args], stdin=subprocess.DEVNULL, stdout=slave,
         stderr=slave, cwd=cwd, env=env, close_fds=True)
@@ -917,6 +937,16 @@ def run_pty_color_tests(root: Path, frontend_only: bool) -> None:
     rc, plain_error = run_pty(["chek", "x.cat"], {"NO_COLOR": "1"}, root)
     if rc != 1 or b"\x1b" in plain_error:
         raise AssertionError(f"NO_COLOR usage error must be plain: {plain_error!r}")
+    # TERM unset, empty, or dumb is plain even on a TTY
+    # (integrasi30: unset/empty used to color).
+    for label, extra in (("TERM unset", {"TERM": None}),
+                         ("TERM empty", {"TERM": ""}),
+                         ("TERM dumb", {"TERM": "dumb"})):
+        rc, plain_term = run_pty(["--help"], extra, root)
+        if rc != 0 or b"\x1b" in plain_term or plain_term != pipe_help:
+            raise AssertionError(
+                f"{label} pty --help must be exact plain text: "
+                f"{plain_term!r}")
     if frontend_only:
         return
     hello = root / "pty-hello.cat"
@@ -986,13 +1016,9 @@ def run_artifact_guard_tests(root: Path) -> None:
         fail("symlinked .cat.o must be refused", refused)
     if not link_obj.is_symlink() or victim.read_bytes() != b"victim\n":
         fail("symlink guard modified the link or its target", refused)
-    link_out = collide / "link-out"
-    link_out.symlink_to(victim)
-    refused = run("build", hello, link_out)
-    if refused.returncode != 1 or "is a symlink" not in refused.stderr:
-        fail("symlinked output must be refused", refused)
-    if not link_out.is_symlink() or victim.read_bytes() != b"victim\n":
-        fail("output symlink guard modified the link or its target", refused)
+    # An explicit output symlink is followed to its target
+    # (Setya, 26 Dec 2026): covered in detail below; the
+    # implicit .cat.o symlink above stays refused.
     # Default (implicit) output over a user file is refused.
     project = collide / "standalone"
     (project / "build").mkdir(parents=True)
@@ -1006,6 +1032,119 @@ def run_artifact_guard_tests(root: Path) -> None:
         fail("default output over a user file must be refused", refused)
     if default_out.read_bytes() != b"user file, not an executable\n":
         fail("default-output guard modified the user file", refused)
+    # Forged ELF headers are not prior-artifact proof
+    # (integrasi30 audit): a 64-byte ET_REL/ET_EXEC/ET_DYN
+    # header plus sentinel text at an implicit path is refused
+    # with the sentinel byte-identical, rc nonzero.
+    def forged_elf(elf_type: int) -> bytes:
+        header = bytearray(64)
+        header[0:4] = b"\x7fELF"
+        header[4] = 2  # ELFCLASS64
+        header[5] = 1  # ELFDATA2LSB
+        header[6] = 1  # EV_CURRENT
+        header[16:18] = elf_type.to_bytes(2, "little")
+        header[18:20] = (62).to_bytes(2, "little")  # EM_X86_64
+        return bytes(header) + b"SENTINEL-USER-DATA\n"
+    fake_obj = collide / "fake-rel.cat.o"
+    fake_obj.write_bytes(forged_elf(1))  # ET_REL
+    refused = run("build", hello, collide / "fake-rel")
+    if refused.returncode != 1 \
+            or "not a prior Claw build artifact" not in refused.stderr:
+        fail("forged ET_REL .cat.o must be refused with a tutor", refused)
+    if fake_obj.read_bytes() != forged_elf(1) \
+            or (collide / "fake-rel").exists():
+        fail("forged ET_REL refusal modified the sentinel", refused)
+    for label, elf_type in (("ET_EXEC", 2), ("ET_DYN", 3)):
+        fake_project = collide / f"fake-{label.lower()}"
+        (fake_project / "build").mkdir(parents=True)
+        (fake_project / "app.cat").write_text(
+            'fn main() -> Int32 { println("app") return 0 }\n',
+            encoding="utf-8")
+        fake_default = fake_project / "build" / f"app{EXE_SUFFIX}"
+        fake_default.write_bytes(forged_elf(elf_type))
+        refused = run("build", fake_project / "app.cat", cwd=fake_project)
+        if refused.returncode != 1 \
+                or "not a prior Claw build artifact" not in refused.stderr:
+            fail(f"forged {label} default output must be refused", refused)
+        if fake_default.read_bytes() != forged_elf(elf_type):
+            fail(f"forged {label} refusal modified the sentinel", refused)
+    # Explicit output symlink (Setya, 26 Dec 2026): followed to
+    # its regular-file target, target replaced, link preserved;
+    # the .cat.o lands beside the named output. A symlink (or
+    # hardlink) to a source is still refused, source intact.
+    if os.name != "nt":
+        explicit_target = collide / "explicit-target"
+        explicit_target.write_bytes(b"old user file\n")
+        explicit_link = collide / "explicit-link"
+        explicit_link.symlink_to(explicit_target)
+        built = run("build", hello, explicit_link)
+        assert_build(built, explicit_link, "debug + unoptimized")
+        if not explicit_link.is_symlink() \
+                or os.readlink(explicit_link) != str(explicit_target):
+            fail("explicit output symlink must be preserved", built)
+        if explicit_target.read_bytes()[:4] != b"\x7fELF":
+            fail("explicit output symlink target must be replaced", built)
+        if not Path(str(explicit_link) + ".cat.o").is_file():
+            fail(".cat.o must land beside the named output", built)
+        dangling_target = collide / "dangling-target"
+        dangling_link = collide / "dangling-link"
+        dangling_link.symlink_to(dangling_target)
+        built = run("build", hello, dangling_link)
+        assert_build(built, dangling_link, "debug + unoptimized")
+        if not dangling_link.is_symlink() \
+                or dangling_target.read_bytes()[:4] != b"\x7fELF":
+            fail("dangling explicit symlink must create its target", built)
+        source_link = collide / "source-link"
+        source_link.symlink_to(hello)
+        refused = run("build", hello, source_link)
+        if refused.returncode != 1 \
+                or "same file as the input source" not in refused.stderr:
+            fail("output symlink to source must be refused", refused)
+        if "println(\"guard\")" not in hello.read_text(encoding="utf-8"):
+            fail("source-symlink refusal modified the source", refused)
+        hard_link = collide / "hard-link"
+        os.link(hello, hard_link)
+        refused = run("build", hello, hard_link)
+        if refused.returncode != 1 \
+                or "same file as the input source" not in refused.stderr:
+            fail("output hardlink to source must be refused", refused)
+        if "println(\"guard\")" not in hello.read_text(encoding="utf-8"):
+            fail("hardlink refusal modified the source", refused)
+        # Implicit build-info user file: refused before writing.
+        info_project = collide / "info-project"
+        info_project.mkdir()
+        (info_project / "claw.toml").write_text(
+            '[project]\nname = "info-project"\nversion = "0.1.0"\n'
+            'edition = "2025"\nentry = "main.cat"\n\n[dependencies]\n',
+            encoding="utf-8")
+        (info_project / "main.cat").write_text(
+            'fn main() -> Int32 { println("info") return 0 }\n',
+            encoding="utf-8")
+        info_dir = info_project / "target" / "debug" / "build-info"
+        info_dir.mkdir(parents=True)
+        (info_dir / "build.json").write_bytes(b"user build info\n")
+        refused = run("build", info_project, cwd=collide)
+        if refused.returncode != 1 \
+                or "implicit build-info path" not in refused.stderr:
+            fail("user build-info file must be refused", refused)
+        if (info_dir / "build.json").read_bytes() != b"user build info\n":
+            fail("build-info refusal modified the sentinel", refused)
+        # Implicit output parent symlink is never followed.
+        parent_project = collide / "parent-project"
+        parent_project.mkdir()
+        (parent_project / "app.cat").write_text(
+            'fn main() -> Int32 { println("parent") return 0 }\n',
+            encoding="utf-8")
+        outside = collide / "parent-outside"
+        outside.mkdir()
+        (parent_project / "build").symlink_to(outside, target_is_directory=True)
+        refused = run("build", parent_project / "app.cat",
+                      cwd=parent_project)
+        if refused.returncode != 1 \
+                or "not a real folder" not in refused.stderr:
+            fail("symlinked implicit build/ must be refused", refused)
+        if list(outside.iterdir()):
+            fail("build wrote through the symlinked build/ folder", refused)
     # Rebuild over prior artifacts (ELF executable + .cat.o) works,
     # and still writes no .ll.
     out = collide / "rebuild"
@@ -1016,6 +1155,17 @@ def run_artifact_guard_tests(root: Path) -> None:
         fail("rebuild wrote a sibling .ll")
     if not Path(str(out) + ".cat.o").is_file():
         fail("rebuild omitted the .cat.o object")
+    # Prior-artifact proof marker rides in both artifacts,
+    # debug and release alike.
+    leaked = [path.name for path in collide.iterdir()
+              if path.name.endswith(".claw-staging")]
+    if leaked:
+        fail(f"staging files leaked from artifact-guard builds: {leaked}")
+    for artifact in (out, Path(str(out) + ".cat.o")):
+        data = artifact.read_bytes()
+        if b".claw.artifact" not in data \
+                or b"claw-artifact-v1\n" not in data:
+            fail(f"artifact marker missing from {artifact}")
 
 
 def run_cli_surface_tests(root: Path) -> None:
@@ -1091,6 +1241,71 @@ def run_cli_surface_tests(root: Path) -> None:
         if executed.returncode != 0 or executed.stdout.replace("\r\n", "\n") != "unknown-backend-hello\n":
             fail("default build behavior changed", executed)
         run_artifact_guard_tests(root)
+    # Missing input is a coded input error on every verb,
+    # never covered by a backend rejection.
+    for argv in (("llvm", "--release", root / "missing.cat"),
+                 ("llvm", root / "missing.cat"),
+                 ("check", root / "missing.cat")):
+        missing = run(*argv)
+        if missing.returncode != 1 or missing.stdout \
+                or "error[CAT0003]: input path not found:" \
+                not in missing.stderr \
+                or "missing.cat" not in missing.stderr:
+            fail(f"claw {' '.join(map(str, argv))} must report the "
+                 "missing input with CAT0003", missing)
+    # Explicit symlink roots for init/fmt are followed to the
+    # real target; symlinks inside a fmt tree are skipped.
+    if os.name != "nt":
+        real_project = root / "init-real"
+        real_project.mkdir()
+        link_project = root / "init-link"
+        link_project.symlink_to(real_project, target_is_directory=True)
+        inited = run("init", link_project)
+        if inited.returncode != 0 \
+                or not (real_project / "claw.toml").is_file() \
+                or not (real_project / "main.cat").is_file() \
+                or 'name = "init-link"' not in \
+                (real_project / "claw.toml").read_text(encoding="utf-8"):
+            fail("init through an explicit symlink root must create "
+                 "the project in the real target", inited)
+        fmt_real = root / "fmt-real"
+        fmt_real.mkdir()
+        (fmt_real / "a.cat").write_text(
+            "fn main( ) -> Int32 {\nreturn 0\n}\n", encoding="utf-8")
+        fmt_outside = root / "fmt-outside"
+        fmt_outside.mkdir()
+        (fmt_outside / "b.cat").write_text(
+            "fn main( ) -> Int32 {\nreturn 9\n}\n", encoding="utf-8")
+        (fmt_real / "dir-link").symlink_to(fmt_outside,
+                                           target_is_directory=True)
+        (fmt_real / "file-link.cat").symlink_to(fmt_outside / "b.cat")
+        fmt_link = root / "fmt-link"
+        fmt_link.symlink_to(fmt_real, target_is_directory=True)
+        formatted = run("fmt", fmt_link)
+        if formatted.returncode != 0 \
+                or formatted.stdout != "Formatted 1 file\n":
+            fail("fmt through an explicit symlink root must format "
+                 "the real target tree only", formatted)
+        if (fmt_real / "a.cat").read_text(encoding="utf-8") \
+                .startswith("fn main( )"):
+            fail("fmt symlink root did not format the real file",
+                 formatted)
+        if not (fmt_outside / "b.cat").read_text(encoding="utf-8") \
+                .startswith("fn main( )"):
+            fail("fmt traversal followed a symlink inside the tree",
+                 formatted)
+        explicit_target = root / "fmt-explicit-target.cat"
+        explicit_target.write_text(
+            "fn main( ) -> Int32 {\nreturn 3\n}\n", encoding="utf-8")
+        explicit_link = root / "fmt-explicit-link.cat"
+        explicit_link.symlink_to(explicit_target)
+        formatted = run("fmt", explicit_link)
+        if formatted.returncode != 0 \
+                or not explicit_link.is_symlink() \
+                or explicit_target.read_text(encoding="utf-8") \
+                .startswith("fn main( )"):
+            fail("fmt explicit symlink file must format its target "
+                 "and preserve the link", formatted)
     # An unknown command is the generic unknown-command error plus
     # usage; `claw llvm` below is the one IR-printing name.
     alias = run("emit-llvm", hello)

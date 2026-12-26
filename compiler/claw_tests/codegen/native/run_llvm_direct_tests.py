@@ -749,6 +749,17 @@ ADMITTED = {
     "arena-pool-scalar-carrier": (
         FIXTURES / "revise_arena_pool_scalar_carrier.cat",
         "7\n7\n21\n21\n101\n101\n1021\n1021\n"),
+    # Carrier payloads (integrasi30): Pool/Arena payloads that
+    # are Maybe[String], an owned-payload choice, or a Map
+    # alloc in place, replace whole through a bound get_mut
+    # carrier, mutate a Map through insert, and pick
+    # try_get/try_get_mut directly (Ok payload is a borrow
+    # carrier); full/stale/foreign discriminated exactly.
+    "pool-carrier-payload": (
+        FIXTURES / "revise_pool_carrier_payload_native.cat",
+        "2\naa\nnone\nnone\nfull\n0\nstale\nforeign\n"
+        "9\nbb\n0\n1\n1\nnone\n2\n2\n1\n0\n"
+        "bb\nempty\n1\n1\npool-carrier-payload-ok\n"),
     # View + ref[s] slice: scoped borrows and view shapes as one unit.
     # Expected stdout is pinned exactly.
     "view-shape": (FIXTURES / "revise_view_shape_scope.cat", "hello\n"),
@@ -873,6 +884,12 @@ ADMITTED = {
     # Static Pool + take (Setya decision, 2026-12-21): fixed
     # address inline storage, one atomic exclusive claim, then
     # ordinary pool use; second static independent.
+    # Generic identity over borrowed carriers (`Str` binds
+    # `T = Str` exactly; Span/Maybe[Str]/ref keep theirs),
+    # exact in debug and release.
+    "generic-str-identity-native": (
+        FIXTURES / "revise_generic_str_identity_native.cat",
+        "inferred\nexplicit\nannotated\nsecond\nfirst\nhe\n20\n7\n"),
     "pool-static-take": (
         FIXTURES / "revise_pool_static_take.cat",
         "0\n2\n101\n200\nforeign\n0\nstale\n111\n42\nfull\n"
@@ -1103,6 +1120,40 @@ ADMITTED = {
     "closure-if-merge-transfer-native": (
         FIXTURES / "revise_closure_if_merge_transfer_native.cat",
         "4\n15\n2\n4\n3\n3\nleft\ndone\n"),
+    # Move-capture carrier closure (`Str`/`ref` view bits in
+    # the environment, guard on the owner): if-merge into a
+    # Vec, a call-only argument, loop-store last-use for
+    # `Str` and `Span[fn]`, owners mutated after the last
+    # call. Exact debug and release; frame escapes reject in
+    # the frontend suite.
+    "closure-carrier-move-native": (
+        FIXTURES / "revise_closure_carrier_move_native.cat",
+        "4\n4\n4\n6\n15\n42\n100\n42\n42\n2\n"),
+    # Nested mutated capture: an inner move closure created
+    # inside an outer move closure copies the outer slot at
+    # creation; its mutations persist across inner calls,
+    # the outer slot keeps its own value for the next outer
+    # call. Exact debug and release.
+    "closure-nested-mutated-native": (
+        FIXTURES / "revise_closure_nested_mutated_native.cat",
+        "11\n12\n2\n3\n1\n3\n4\n2\n"),
+    # Field-disjoint borrow provenance: a carrier proven to
+    # borrow `self.values` (direct, forwarded, either-branch,
+    # bound-contract dispatch) leaves `name`/`other` and the
+    # non-source argument mutable while it lives. Exact
+    # debug and release; aliasing the borrowed field rejects
+    # in the frontend suite.
+    "borrow-field-disjoint-native": (
+        FIXTURES / "revise_borrow_field_disjoint_native.cat",
+        "2\n14\n2\n2\n2\n17\n2\n13\n2\n"),
+    # Pick reinitialization: the consuming `Some` case
+    # extracts and writes the holder back, the payload-less
+    # `None` case never moved it, so the holder reads again
+    # after the pick (statement, expression, WrapWrap).
+    # Exact debug and release.
+    "pick-reinit-native": (
+        FIXTURES / "revise_pick_reinit_native.cat",
+        "41\n1\n42\n42\n1\n"),
     # Closure collection/payload storage: an owned (non-capturing
     # or `move`) closure as a Vec/Array element, Span read,
     # Arena/Pool/Anchor/Maybe/Result/choice payload, nested and

@@ -3,6 +3,7 @@
 #include "claw_frontend/diagnostics/diagnostics.h"
 
 #include <cstddef>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -202,9 +203,21 @@ struct BoundInfo {
 // falls back to it whenever the dispatch cannot be
 // resolved to a proven implementation equation, so a
 // narrowed set is only ever claimed from a body proof.
+// Field/index paths a borrow source is confined to,
+// relative to the parameter root: an entry for parameter
+// `i` means every borrow from `i` lies within one of
+// those paths (`self.values.span()` is `{0: {{"values"}}}`),
+// so mutating a disjoint field of the owner while the
+// carrier lives is legal. No entry means the whole root
+// may be borrowed (the conservative spelling every
+// unproven source keeps).
+using ViewSourcePaths =
+    std::map<size_t, std::set<std::vector<std::string>>>;
+
 struct ViewSourceExpr {
     bool unknown = false;
     std::set<size_t> params;
+    ViewSourcePaths paramPaths;
     // Static Pool roots (`module::name`) this value may
     // exclusively claim through `take()`, directly or
     // through a forwarding call whose equation carries the
@@ -276,6 +289,7 @@ struct ViewReturnEquationInfo {
 // forwarding and resolved contract dispatch).
 struct ViewSourceEvaluation {
     std::set<size_t> sources;
+    ViewSourcePaths paramPaths;
     std::set<std::string> staticClaims;
     bool operator==(const ViewSourceEvaluation&) const = default;
 };
@@ -355,6 +369,12 @@ struct FunctionSignature {
     // a contract-bound dispatch stamps the resolved
     // implementation's claims on the per-call copy.
     std::set<std::string> viewReturnStaticClaims;
+    // Field/index paths each may-set source is confined to
+    // (see ViewSourcePaths), from the same evaluation that
+    // proved the may-set. Set wherever the may-set is
+    // proven or specialized; a source with no entry borrows
+    // its whole root.
+    ViewSourcePaths viewReturnSourcePaths;
     // Equations of sibling declarations this signature's
     // equation references by identity, for the ones an
     // importer cannot resolve by name (private siblings of

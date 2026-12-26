@@ -1,0 +1,13 @@
+// Pool: writing through the owned-payload carrier from
+// `get_mut` (`cell = None` replaces the Maybe[String] payload
+// in the slot) does not end its borrow, so `reset` while the
+// carrier is still used afterwards must stay rejected --
+// reset drops the payload the later write would drop again.
+fn main() -> Int32 {
+    var pool: Pool[Maybe[String], 2] = Pool[Maybe[String], 2].new()
+    val id = pool.alloc(Some("aa".to_string()))
+    val cell = pool.get_mut(id)
+    pool.reset()
+    cell = None
+    return 0
+}

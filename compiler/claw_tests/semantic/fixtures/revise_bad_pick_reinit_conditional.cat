@@ -1,0 +1,18 @@
+shape Wrap[T] { inner: T }
+fn main() -> Int32 {
+    var holder: Maybe[Wrap[Pool[Int32, 4]]] = Some(Wrap { inner: Pool[Int32, 4].new() })
+    pick holder {
+        Some(w) {
+            if w.inner.len() == 99 {
+                holder = Some(w)
+            }
+            println(1)
+        }
+        None { println(0) }
+    }
+    pick holder {
+        Some(w) { println(w.inner.len()) }
+        None { println(9) }
+    }
+    return 0
+}

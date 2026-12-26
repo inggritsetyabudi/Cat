@@ -165,7 +165,8 @@ struct EventBuilder {
         const std::string& createsKey, const std::string& createsName,
         bool scopedCarrier = false, bool rootPlace = false,
         bool envOwned = false, bool provenNoEnv = false,
-        bool fnCarrier = false) {
+        bool fnCarrier = false,
+        const std::string& pathSuffix = std::string{}) {
         MirOperandEvent event;
         event.kind = mut ? MirEventKind::BorrowMut : MirEventKind::Borrow;
         event.key = source.bindingKey;
@@ -189,6 +190,15 @@ struct EventBuilder {
             event.name = source.borrowRootName;
             event.placeKind = source.borrowRootKind;
             event.path = source.borrowPath;
+        }
+        if (!pathSuffix.empty()) {
+            // The callee equation confines this source to a
+            // field path of its root (`self.values`):
+            // provenance names that path, so a disjoint
+            // field mutation does not conflict.
+            event.path = event.path.empty()
+                ? pathSuffix
+                : event.path + "." + pathSuffix;
         }
         events.push_back(std::move(event));
     }
@@ -668,16 +678,29 @@ std::vector<MirOperandEvent> mirInstEvents(
             // mutating a non-source stays legal.
             const bool mut =
                 call->type.find("ref mut") != std::string::npos;
+            const auto emitProvenance =
+                [&](const MirValue& source,
+                    const std::vector<std::string>& paths) {
+                    if (paths.empty()) {
+                        out.provenance(source, mut, std::string{},
+                                       *call->result);
+                        return;
+                    }
+                    for (const std::string& path : paths) {
+                        out.provenance(
+                            source, mut, std::string{},
+                            *call->result, false, false, false,
+                            false, false, path);
+                    }
+                };
             if (call->borrowFromReceiver &&
                 call->builtinReceiver.has_value()) {
-                out.provenance(
-                    *call->builtinReceiver, mut, std::string{},
-                    *call->result);
+                emitProvenance(*call->builtinReceiver,
+                               call->borrowReceiverPaths);
             } else if (call->borrowFromReceiver &&
                        !call->args.empty()) {
-                out.provenance(
-                    call->args.front(), mut, std::string{},
-                    *call->result);
+                emitProvenance(call->args.front(),
+                               call->borrowReceiverPaths);
             }
             std::vector<size_t> sourceArgs = call->borrowSourceArgs;
             if (sourceArgs.empty() &&
@@ -686,9 +709,13 @@ std::vector<MirOperandEvent> mirInstEvents(
             }
             for (const size_t sourceIndex : sourceArgs) {
                 if (sourceIndex < call->args.size()) {
-                    out.provenance(
-                        call->args[sourceIndex], mut, std::string{},
-                        *call->result);
+                    const auto paths =
+                        call->borrowSourcePaths.find(sourceIndex);
+                    emitProvenance(
+                        call->args[sourceIndex],
+                        paths == call->borrowSourcePaths.end()
+                            ? std::vector<std::string>{}
+                            : paths->second);
                 }
             }
         }

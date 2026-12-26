@@ -114,7 +114,18 @@ bool resolveInputPath(
 }
 
 void printOpenFailure(const std::string& rawPath, const std::vector<std::filesystem::path>& triedPaths) {
-    std::cerr << "Failed to resolve input path.\n";
+    // Coded and honest (CAT0003, module loading): a missing
+    // input is an input error on every verb -- including
+    // `claw llvm --release missing.cat` and the frontend-only
+    // variant, where it must not be covered up by a backend
+    // rejection (integrasi30).
+    const std::string header = "error[CAT0003]: input path not found: '" +
+                               rawPath + "'";
+    std::cerr << (diagnosticColorEnabled()
+                      ? "\033[1;31merror[CAT0003]:\033[0m" +
+                            header.substr(std::string("error[CAT0003]:").size())
+                      : header)
+              << "\n";
     std::cerr << "  requested path: " << rawPath << "\n";
 
     std::error_code ec;

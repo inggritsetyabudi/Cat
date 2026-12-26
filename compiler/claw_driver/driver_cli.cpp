@@ -30,8 +30,9 @@ namespace {
 //   description       silver
 // Color is decided per destination stream (stdout for help, stderr
 // for usage errors): a TTY without NO_COLOR and with a color TERM
-// gets escapes; a pipe, a redirect, NO_COLOR, or TERM=dumb gets the
-// exact same text with no escape bytes at all.
+// gets escapes; a pipe, a redirect, NO_COLOR, or TERM unset, empty,
+// or "dumb" gets the exact same text with no escape bytes at all.
+// Windows is always plain; no Windows color is claimed.
 constexpr std::string_view kHeading = "1;36";
 constexpr std::string_view kCommand = "1;32";
 constexpr std::string_view kOption = "33";
@@ -68,9 +69,12 @@ const std::vector<HelpCommand>& helpCommands() {
           "A build writes the executable and its <output>.cat.o object only;",
           "no .ll file is written. For LLVM IR on demand, run",
           "`claw llvm [--release] <input> > output.ll`.",
-          "An explicit [output] path is used exactly as given. Artifact",
-          "paths that would overwrite a source file, or an existing file",
-          "that is not a prior build artifact, are refused.",
+          "An explicit [output] path is used exactly as given and may",
+          "replace the regular file it names (a symlink there is",
+          "followed to its target file, link preserved), but never a",
+          "source/input file. Implicit paths (the .cat.o, a default",
+          "output, build-info) replace only a proven prior Claw",
+          "artifact; a forged ELF header is not proof.",
           "Input is a project folder (claw.toml), its claw.toml or root",
           "main.cat, or a standalone .cat file; a module file inside a",
           "project is not an entry, build the project root instead.",
@@ -105,14 +109,19 @@ const std::vector<HelpCommand>& helpCommands() {
          {{"-h, --help", "Print this help"}},
          {"Refuses a folder that already has a claw.toml; an existing",
           "regular main.cat is preserved. The folder name becomes the",
-          "project name, TOML-escaped exactly."}},
+          "project name, TOML-escaped exactly. An explicitly named",
+          "symlink folder is followed: the project is created in its",
+          "real target folder, named after the path you gave."}},
         {"fmt", "fmt [path] [--check]",
          "Format .cat source files; --check only reports changes",
          {{"--check", "Report files that would change; write nothing"},
           {"-h, --help", "Print this help"}},
-         {"An explicitly named file is formatted as given; a folder",
-          "is traversed recursively for .cat files,",
-          "skipping target/, build/, hidden entries, and symlinks."}},
+         {"An explicitly named file is formatted as given (a symlink",
+          "file is followed, its target formatted, link preserved);",
+          "an explicitly named symlink folder is followed to its real",
+          "target. Traversal inside a folder is recursive for .cat",
+          "files, skipping target/, build/, hidden entries, and",
+          "symlinks found inside the tree."}},
         {"clean", "clean [--cache | --all] [path]",
          "Remove build artifacts",
          {{"--cache", "Remove only target/build/cache/"},

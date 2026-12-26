@@ -243,6 +243,22 @@ int main(int argc, char** argv) {
         return rc;
     }
 #ifndef CLAW_ENABLE_LLVM_OBJECT
+    // A missing input is reported as itself (CAT0003) before
+    // the frontend-only backend rejection: `claw llvm --release
+    // missing.cat` is an input error, not a backend error.
+    if (!positional.empty()) {
+        std::filesystem::path opened;
+        std::vector<std::filesystem::path> tried;
+        if (!resolveInputPath(positional[0], &opened, &tried)) {
+            buildProgress.beforeMessage();
+            printOpenFailure(positional[0], tried);
+            if (command == "build") {
+                printBuildFailure(
+                    std::filesystem::path(positional[0]).stem().string());
+            }
+            return 1;
+        }
+    }
     if (command == "build") {
         // Frontend-only variant: reject build/run early, after
         // command-line parsing and before progress or semantic
@@ -781,26 +797,12 @@ int main(int argc, char** argv) {
                     },
                     [&buildProgress]() { buildProgress.beforeMessage(); });
                 const auto elapsed = std::chrono::duration<double>(std::chrono::steady_clock::now() - buildStarted).count();
-                if (project.structuredPackage) {
-                    namespace fs = std::filesystem;
-                    const fs::path infoDir = builtPath.parent_path() / "build-info";
-                    std::error_code ec;
-                    fs::create_directories(builtPath.parent_path() / "deps", ec);
-                    fs::create_directories(builtPath.parent_path() / "examples", ec);
-                    fs::create_directories(infoDir, ec);
-                    for (const char* sub : {"target/build/cache/source","target/build/cache/dependency","target/build/cache/metadata","target/build/intermediate/ast","target/build/intermediate/hir","target/build/intermediate/mir","target/build/intermediate/lir","target/build/objects","target/build/diagnostics","target/build/fingerprints","target/build/incremental"})
-                        fs::create_directories(project.packageRoot / sub, ec);
-                    if (buildProfile == claw::driver::NativeBuildProfile::Debug)
-                        fs::create_directories(builtPath.parent_path() / "symbols", ec);
-                    { std::ofstream o(infoDir / "build.json"); o << "{\"name\":\"" << projectName << "\",\"profile\":\"" << (buildProfile == claw::driver::NativeBuildProfile::Release ? "release" : "debug") << "\",\"entry\":\"" << (project.config.has_value() && !project.config->entry.empty() ? project.config->entry : "main.cat") << "\"}\n"; }
-                    { std::ofstream o(infoDir / "compiler-version");
-#ifndef CLAW_VERSION
-#define CLAW_VERSION "unknown"
-#endif
-                      o << CLAW_VERSION << "\n"; }
-                    { std::ofstream o(infoDir / "dependency-info");
-                      if (project.config.has_value()) for (const auto& [n, v] : project.config->dependencies) o << n << " " << v << "\n"; }
-                }
+                // Implicit auxiliary paths (build-info and
+                // friends) are guarded like the .cat.o: never
+                // followed through a symlink, never truncating
+                // a user file. See writeStructuredAuxiliary.
+                claw::driver::writeStructuredAuxiliary(
+                    project, builtPath, buildProfile, projectName);
                 // Debug warnings surface here, after a successful
                 // build and before Completed: a failed build reports
                 // its error first (see the catch blocks below).

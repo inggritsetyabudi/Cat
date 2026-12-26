@@ -10,7 +10,24 @@
 
 namespace claw::frontend {
 
+// Where a binding was introduced, for diagnostics that tutor
+// the mutable form: a `val` local can be redeclared `var` and
+// a local `ref` view can be taken `ref mut`, but a pattern,
+// scan, or `try` binding has no `var`/`ref mut` spelling at
+// all, and a parameter's mutability lives in the signature.
+// Tutoring those bindings to "declare it with `var`" or
+// "declare it `ref mut` at the source" points at a form the
+// user cannot write.
+enum class BindingOrigin {
+    Local,
+    Parameter,
+    Pattern,
+    Scan,
+    Try,
+};
+
 struct Symbol {
+    BindingOrigin origin = BindingOrigin::Local;
     std::string name;
     std::string backendBindingKey;
     SymbolKind kind = SymbolKind::Variable;

@@ -2,6 +2,7 @@
 
 #include "claw_semantic/type_checking/types.h"
 
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -90,6 +91,10 @@ struct MirValue {
     std::string borrowRootName;
     MirPlaceKind borrowRootKind = MirPlaceKind::Unknown;
     std::string borrowPath;
+    // Closure creation argument only: the capture is mutated
+    // inside the closure, so its `ref mut T` spelling names
+    // the environment slot, not a borrowed carrier value.
+    bool mutatedCapture = false;
 };
 
 struct MirParam {
@@ -131,6 +136,13 @@ struct MirPickCase {
     // materializes the payload slot address, never a copy, and
     // no drop is scheduled for the binding.
     std::vector<bool> bindingBorrowed;
+    // This case extracts an owned payload (or is a catch-all
+    // that may match one), so the scrutinee place moves on
+    // this edge. A payload-less/plain-payload case (`None`
+    // of `Maybe[Wrap[Pool]]`) leaves the scrutinee live, so
+    // a write-back on the consuming case plus this case
+    // rejoins as initialized in the move dataflow.
+    bool consumesScrutinee = true;
 };
 
 struct MirBindingInst {
@@ -385,6 +397,17 @@ struct MirCallInst {
     std::optional<size_t> borrowSourceArg;
     std::vector<size_t> borrowSourceArgs;
     bool borrowFromReceiver = false;
+    // Field/index paths (dot-joined, `*` for an index step)
+    // each borrow source is confined to by the callee
+    // return equation (`self.values.span()` through a
+    // contract dispatch): provenance records the source
+    // root at that path, so mutating a disjoint field while
+    // the result lives is legal in the MIR gate exactly as
+    // in the frontend. Keyed by args index;
+    // `borrowReceiverPaths` is the receiver source. A
+    // source with no entry borrows its whole root.
+    std::map<size_t, std::vector<std::string>> borrowSourcePaths;
+    std::vector<std::string> borrowReceiverPaths;
     // A closure call whose result carries borrowed storage: the
     // fn type does not say whether the borrow came from a capture
     // (the receiver's environment) or from a borrow-typed

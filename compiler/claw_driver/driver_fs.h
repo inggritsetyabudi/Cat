@@ -1,8 +1,9 @@
 #pragma once
 
-// File-descriptor-relative filesystem primitives for the two
-// commands that delete or create files by name: `claw clean`
-// and `claw init`.
+// File-descriptor-relative filesystem primitives for the
+// commands that delete, create, or publish files by name:
+// `claw clean`, `claw init`, `claw fmt`, and the artifact
+// publish step of `claw build`.
 //
 // The path-based forms (preflight with symlink_status, then
 // remove_all / ofstream by path) have a time-of-check /
@@ -41,12 +42,18 @@
 
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <dirent.h>
 #include <fcntl.h>
 #include <filesystem>
+#include <functional>
+#include <random>
 #include <string>
 #include <string_view>
 #include <sys/stat.h>
+#if defined(__linux__)
+#include <sys/syscall.h>
+#endif
 #include <unistd.h>
 #include <utility>
 #include <vector>
@@ -315,6 +322,271 @@ inline bool removeTreeAt(int parentFd, const char* name, size_t& removed,
     }
     removed += 1;
     return true;
+}
+
+// Open one existing file relative to a pinned parent, refusing
+// to follow a symlink at the entry itself.
+inline Fd openFileAtNoFollow(int parentFd, const char* name, int& err) {
+    const int fd = ::openat(parentFd, name,
+                            O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+    if (fd < 0) {
+        err = errno;
+        return Fd{};
+    }
+    err = 0;
+    return Fd(fd);
+}
+
+// Create a uniquely named staging file (O_CREAT|O_EXCL, mode
+// 0600) relative to a pinned parent. The random name plus
+// O_EXCL means staging can never name -- and therefore never
+// truncate or write through -- a pre-existing user file or a
+// planted symlink. On success `nameOut` holds the staging
+// entry name inside the pinned directory and the returned fd
+// owns the new empty file.
+inline Fd createStagingAt(int parentFd, const std::string& prefix,
+                          std::string& nameOut, int& err) {
+    std::random_device random;
+    const std::uint64_t seed =
+        (static_cast<std::uint64_t>(random()) << 32) | random();
+    const long pid = static_cast<long>(::getpid());
+    for (int attempt = 0; attempt < 256; ++attempt) {
+        const std::string name = prefix + "-" + std::to_string(pid) +
+            "-" + std::to_string(seed) + "-" +
+            std::to_string(attempt) + ".claw-staging";
+        Fd fd = createFileExclusiveAt(parentFd, name.c_str(), err);
+        if (fd) {
+            // createFileExclusiveAt uses mode 0666&~umask; staging
+            // content is not public until published, so tighten.
+            if (::fchmod(fd.get(), 0600) != 0) {
+                err = errno;
+                int ignored = 0;
+                unlinkAt(parentFd, name.c_str(), false, ignored);
+                return Fd{};
+            }
+            nameOut = name;
+            err = 0;
+            return fd;
+        }
+        if (err != EEXIST) {
+            return Fd{};
+        }
+    }
+    err = EEXIST;
+    return Fd{};
+}
+
+// Unlink `name` inside a pinned parent only when it still
+// names the same inode as the open `fd`. Rollback paths use
+// this so a file swapped in after creation is never deleted
+// in place of the file this process created. Returns true
+// when the entry is gone (unlinked by us, already absent, or
+// a different inode we deliberately left alone).
+inline bool unlinkIfSameInodeAt(int parentFd, const char* name, int fd,
+                                int& err) {
+    struct stat mine {};
+    if (::fstat(fd, &mine) != 0) {
+        err = errno;
+        return false;
+    }
+    struct stat entry {};
+    if (!statAtNoFollow(parentFd, name, entry, err)) {
+        if (err == ENOENT) {
+            err = 0;
+            return true;
+        }
+        return false;
+    }
+    if (entry.st_dev != mine.st_dev || entry.st_ino != mine.st_ino) {
+        err = 0;
+        return true;
+    }
+    if (!unlinkAt(parentFd, name, false, err)) {
+        if (err == ENOENT) {
+            err = 0;
+            return true;
+        }
+        return false;
+    }
+    err = 0;
+    return true;
+}
+
+#if defined(__linux__)
+// renameat2(2) wrapper: RENAME_NOREPLACE / RENAME_EXCHANGE are
+// what make the publish step below atomic against a swapped
+// destination. Returns false with errno in `err` on failure
+// (including ENOSYS on a kernel/filesystem without support,
+// where the caller falls back to validate-then-renameat).
+inline bool renameAt2(int parentFd, const char* from, const char* to,
+                      unsigned flags, int& err) {
+#if defined(SYS_renameat2)
+    const long rc = ::syscall(SYS_renameat2, parentFd, from, parentFd,
+                              to, flags);
+    if (rc != 0) {
+        err = errno;
+        return false;
+    }
+    err = 0;
+    return true;
+#else
+    (void)parentFd;
+    (void)from;
+    (void)to;
+    (void)flags;
+    err = ENOSYS;
+    return false;
+#endif
+}
+#endif
+
+// Validate the file currently at `name` inside the pinned
+// parent before it may be replaced: 1 = replaceable,
+// 0 = refused (the caller reports its own tutor), -1 = I/O
+// error with `err` set. The callback must open with
+// O_NOFOLLOW (openFileAtNoFollow) so a symlink is judged as a
+// symlink, never through its target.
+using ValidateReplaceable =
+    std::function<int(int parentFd, const char* name, int& err)>;
+
+// Publish a staging file over its destination inside one
+// pinned directory, without ever writing through a symlink
+// swapped in after preflight and without clobbering a
+// destination that stopped being replaceable:
+//
+//   * destination absent: renameat2(RENAME_NOREPLACE), so a
+//     file planted at the name after preflight is not
+//     overwritten -- the publish retries through the
+//     validate-and-exchange path below instead;
+//   * destination present: validate it, then atomically
+//     exchange staging and destination
+//     (renameat2(RENAME_EXCHANGE)) and validate the old file
+//     again at the staging name. If the swapped-in old file
+//     is not replaceable (a symlink to a sentinel, a fake
+//     artifact, a source inode), the exchange is swapped
+//     back and the publish is refused with both names byte-
+//     identical to before. Only a validated old file is
+//     unlinked.
+//
+// Rename itself never writes through a symlink (it replaces
+// the link), so a sentinel target is safe at every instant;
+// the exchange dance additionally preserves the link itself
+// and any non-replaceable file swapped in mid-publish.
+// On refusal `refused` is true and the staging file is left
+// for the caller to remove. On success the staging name is
+// consumed. Non-Linux POSIX (and kernels/filesystems without
+// renameat2) fall back to validate-then-renameat inside the
+// pinned directory: still fd-pinned and symlink-safe for the
+// target, with a narrow validate/rename window documented
+// here rather than claimed closed.
+inline bool publishStagingAt(int parentFd, const char* staging,
+                             const char* destination,
+                             const ValidateReplaceable& validateOld,
+                             int& err, bool& refused) {
+    refused = false;
+    struct stat st {};
+    const bool present = statAtNoFollow(parentFd, destination, st, err);
+    if (!present && err != ENOENT) {
+        return false;
+    }
+#if defined(__linux__)
+    constexpr unsigned kRenameNoReplace = 1u; // RENAME_NOREPLACE
+    constexpr unsigned kRenameExchange = 2u;  // RENAME_EXCHANGE
+    if (!present) {
+        if (renameAt2(parentFd, staging, destination,
+                      kRenameNoReplace, err)) {
+            return true;
+        }
+        if (err != EEXIST && err != ENOTEMPTY) {
+            if (err != ENOSYS && err != EINVAL) {
+                return false;
+            }
+            // No renameat2: fall through to the portable path,
+            // re-checking presence there.
+            if (!statAtNoFollow(parentFd, destination, st, err)) {
+                if (err != ENOENT) {
+                    return false;
+                }
+                if (::renameat(parentFd, staging, parentFd,
+                               destination) != 0) {
+                    err = errno;
+                    return false;
+                }
+                err = 0;
+                return true;
+            }
+        }
+        // A destination appeared after preflight: judge it
+        // through the same validate-and-exchange path.
+    }
+    const int verdict = validateOld(parentFd, destination, err);
+    if (verdict == 0) {
+        refused = true;
+        err = 0;
+        return false;
+    }
+    if (verdict < 0) {
+        return false;
+    }
+    if (!renameAt2(parentFd, staging, destination, kRenameExchange,
+                   err)) {
+        if (err != ENOSYS && err != EINVAL) {
+            return false;
+        }
+        // Portable fallback: validate-then-renameat (above).
+        if (::renameat(parentFd, staging, parentFd, destination) != 0) {
+            err = errno;
+            return false;
+        }
+        err = 0;
+        return true;
+    }
+    const int oldVerdict = validateOld(parentFd, staging, err);
+    if (oldVerdict != 1) {
+        const int validateErr = err;
+        int swapErr = 0;
+        if (!renameAt2(parentFd, staging, destination,
+                       kRenameExchange, swapErr)) {
+            err = swapErr;
+            return false;
+        }
+        if (oldVerdict == 0) {
+            refused = true;
+            err = 0;
+        } else {
+            err = validateErr;
+        }
+        return false;
+    }
+    int ignored = 0;
+    unlinkAt(parentFd, staging, false, ignored);
+    err = 0;
+    return true;
+#else
+    if (!present) {
+        if (::renameat(parentFd, staging, parentFd, destination) != 0) {
+            err = errno;
+            return false;
+        }
+        err = 0;
+        return true;
+    }
+    const int verdict = validateOld(parentFd, destination, err);
+    if (verdict == 0) {
+        refused = true;
+        err = 0;
+        return false;
+    }
+    if (verdict < 0) {
+        return false;
+    }
+    if (::renameat(parentFd, staging, parentFd, destination) != 0) {
+        err = errno;
+        return false;
+    }
+    err = 0;
+    return true;
+#endif
 }
 
 } // namespace claw::driver::fs_detail

@@ -4,6 +4,14 @@
 
 #include <cstdlib>
 #include <cstring>
+#if defined(_WIN32)
+#include <fcntl.h>
+#include <io.h>
+#include <sys/stat.h>
+#elif !defined(CLAW_DRIVER_FS_POSIX)
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -118,14 +126,55 @@ std::string escapeTomlBasicString(std::string_view text) {
 }
 
 #if !defined(CLAW_DRIVER_FS_POSIX)
-bool writeNewFile(const fs::path& path, const std::string& content) {
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out) {
+// Create-new only, never truncate: a file or symlink planted
+// at the name after preflight fails the create instead of
+// being written through (the POSIX path gets this from
+// O_CREAT|O_EXCL|O_NOFOLLOW inside the pinned folder).
+// `created` reports whether this call created the file, so
+// rollback removes only our own file, never a sentinel that
+// was already there.
+bool writeNewFile(const fs::path& path, const std::string& content,
+                  bool& created) {
+    created = false;
+#if defined(_WIN32)
+    const int descriptor = _wopen(path.wstring().c_str(),
+                                  _O_WRONLY | _O_CREAT | _O_EXCL |
+                                      _O_BINARY,
+                                  _S_IREAD | _S_IWRITE);
+#else
+    const int descriptor =
+        ::open(path.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+#endif
+    if (descriptor < 0) {
         return false;
     }
-    out << content;
-    out.close();
-    return static_cast<bool>(out);
+    created = true;
+    size_t done = 0;
+    while (done < content.size()) {
+#if defined(_WIN32)
+        const int written = _write(
+            descriptor, content.data() + done,
+            static_cast<unsigned>(content.size() - done));
+#else
+        const ssize_t written =
+            ::write(descriptor, content.data() + done,
+                    content.size() - done);
+#endif
+        if (written <= 0) {
+#if defined(_WIN32)
+            _close(descriptor);
+#else
+            ::close(descriptor);
+#endif
+            return false;
+        }
+        done += static_cast<size_t>(written);
+    }
+#if defined(_WIN32)
+    return _close(descriptor) == 0;
+#else
+    return ::close(descriptor) == 0;
+#endif
 }
 #endif
 
@@ -253,7 +302,7 @@ int executeInitPosix(const fs::path& dir, const fs::path& absoluteDir,
         keepEntry = true;
     }
 
-    bool wroteEntry = false;
+    Fd writtenEntryFd;
     if (!keepEntry) {
         Fd entryFd = createFileExclusiveAt(dirFd.get(), "main.cat", err);
         if (!entryFd ||
@@ -264,7 +313,8 @@ int executeInitPosix(const fs::path& dir, const fs::path& absoluteDir,
             const int writeErr = err;
             if (entryFd) {
                 int ignored = 0;
-                unlinkAt(dirFd.get(), "main.cat", false, ignored);
+                unlinkIfSameInodeAt(dirFd.get(), "main.cat",
+                                    entryFd.get(), ignored);
             }
             rollbackDirs();
             std::cerr << "claw init: cannot write file: " << entry.string()
@@ -273,7 +323,7 @@ int executeInitPosix(const fs::path& dir, const fs::path& absoluteDir,
                          "over an existing file.\n";
             return 1;
         }
-        wroteEntry = true;
+        writtenEntryFd = std::move(entryFd);
     }
     const std::string manifestText =
         "[project]\nname = \"" + escapeTomlBasicString(name) +
@@ -284,10 +334,12 @@ int executeInitPosix(const fs::path& dir, const fs::path& absoluteDir,
         const int writeErr = err;
         int ignored = 0;
         if (manifestFd) {
-            unlinkAt(dirFd.get(), "claw.toml", false, ignored);
+            unlinkIfSameInodeAt(dirFd.get(), "claw.toml",
+                                manifestFd.get(), ignored);
         }
-        if (wroteEntry) {
-            unlinkAt(dirFd.get(), "main.cat", false, ignored);
+        if (writtenEntryFd) {
+            unlinkIfSameInodeAt(dirFd.get(), "main.cat",
+                                writtenEntryFd.get(), ignored);
         }
         rollbackDirs();
         std::cerr << "claw init: cannot write file: " << manifest.string()
@@ -307,6 +359,12 @@ int executeInitPosix(const fs::path& dir, const fs::path& absoluteDir,
 } // namespace
 
 // `claw init [folder]`: create claw.toml + root main.cat (the one
+// An explicitly named symlink folder is followed to its real
+// target (Setya, 26 Dec 2026): canonicalization pins the real
+// folder, the project is created there, and the name comes
+// from the path the user gave. Symlinks swapped in after
+// preflight, or planted inside the folder, are never written
+// through.
 // fn main of a project lives in root main.cat, declared by
 // entry = "main.cat"). Everything that can refuse is checked
 // before anything is created or written, so a refused init
@@ -411,11 +469,15 @@ int runInitCommand(int argc, char** argv) {
 
     bool wroteEntry = false;
     if (!keepEntry) {
+        bool createdEntry = false;
         wroteEntry = writeNewFile(
-            entry, "fn main() -> Int32 {\n    println(\"Hello, Cat!\")\n    return 0\n}\n");
+            entry, "fn main() -> Int32 {\n    println(\"Hello, Cat!\")\n    return 0\n}\n",
+            createdEntry);
         if (!wroteEntry) {
-            std::error_code removeEc;
-            fs::remove(entry, removeEc);
+            if (createdEntry) {
+                std::error_code removeEc;
+                fs::remove(entry, removeEc);
+            }
             rollbackDirs();
             std::cerr << "claw init: cannot write file: " << entry.string() << "\n";
             return 1;
@@ -425,9 +487,12 @@ int runInitCommand(int argc, char** argv) {
         "[project]\nname = \"" + escapeTomlBasicString(name) +
         "\"\nversion = \"0.1.0\"\nedition = \"2025\"\n"
         "entry = \"main.cat\"\n\n[dependencies]\n";
-    if (!writeNewFile(manifest, manifestText)) {
-        std::error_code removeEc;
-        fs::remove(manifest, removeEc);
+    bool createdManifest = false;
+    if (!writeNewFile(manifest, manifestText, createdManifest)) {
+        if (createdManifest) {
+            std::error_code removeEc;
+            fs::remove(manifest, removeEc);
+        }
         if (wroteEntry) {
             fs::remove(entry, removeEc);
         }

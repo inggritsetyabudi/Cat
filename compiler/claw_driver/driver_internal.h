@@ -23,8 +23,10 @@ namespace driver_detail {
 bool standardErrorIsTerminal();
 bool standardOutputIsTerminal();
 // Color decision for one destination stream: that stream is a TTY,
-// NO_COLOR is unset, and TERM is not dumb. Help printed to stdout
-// and usage errors printed to stderr each follow their own stream.
+// NO_COLOR is unset, and TERM names a color terminal (unset, empty,
+// and "dumb" are plain; Windows is always plain). Help printed to
+// stdout and usage errors printed to stderr each follow their own
+// stream.
 bool streamColorEnabled(bool toStderr);
 bool diagnosticColorEnabled();
 
@@ -34,7 +36,7 @@ public:
         : enabled_(enabled),
           // The animated line rewrites itself with CR + ESC[K, so it
           // runs only on a color-capable terminal. A pipe, NO_COLOR,
-          // or TERM=dumb gets no escape bytes at all; the plain
+          // or TERM unset/empty/dumb gets no escape bytes; the plain
           // Completed/Running summary lines still print.
           terminal_(enabled && diagnosticColorEnabled()),
           color_(enabled && diagnosticColorEnabled()) {}

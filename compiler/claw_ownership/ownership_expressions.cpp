@@ -193,6 +193,10 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
             consumePatternSource(pickExpr->value.get());
         }
         const ChoiceInfo* choiceInfo = pickedType.isUnknown() ? nullptr : semantic->lookupChoiceForType(pickedType);
+        // Pre-pick scrutinee state for branches whose variant
+        // carries no owned payload; see the pick statement.
+        std::optional<std::pair<std::string, TrackedVar>>
+            prePickScrutinee;
         if (choiceInfo) {
             std::unordered_set<std::string> visiting;
             const bool hasOwnedPayload = pickTypeContainsOwned(pickedType, visiting);
@@ -206,6 +210,17 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                         pickExpr->value.get(),
                         "Cannot pick an owned choice payload from a temporary or projected value. Hint: move the choice into a local variable first.");
                 } else {
+                    if (auto* ident = dynamic_cast<IdentExpr*>(
+                            pickExpr->value.get())) {
+                        const auto it = varStates.find(ident->name);
+                        if (it != varStates.end() &&
+                            !it->second.isClosureCapture &&
+                            isDefinitelyInitialized(
+                                it->second.storageState)) {
+                            prePickScrutinee =
+                                std::make_pair(ident->name, it->second);
+                        }
+                    }
                     consumePatternSource(pickExpr->value.get());
                 }
             }
@@ -357,6 +372,11 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
         std::vector<Expr*> reachableTails;
         for (const auto& branch : pickExpr->branches) {
             varStates = baseline;
+            if (prePickScrutinee.has_value() &&
+                !pickBranchConsumesScrutinee(branch, pickedType)) {
+                varStates[prePickScrutinee->first] =
+                    prePickScrutinee->second;
+            }
             pathReachable = baselineReachable;
             enterScope(branch.body.get(), ScopeKind::Normal);
 
@@ -578,6 +598,9 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                 // bound forever (rebind release false-reject)
                 // and a returned closure holding a Span of a
                 // local passed `check`.
+                bool synthesizeCarrierGuard = false;
+                std::string synthesizeRootIdentity;
+                size_t synthesizeRootDepth = 0;
                 if (it->second.lexicalBorrow.has_value() ||
                     isBorrowCarrierType(it->second.type) ||
                     typeContainsFnDeep(it->second.type)) {
@@ -625,6 +648,30 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                                 .push_back(clone.borrowId);
                         }
                     }
+                    // A carrier parameter (`s: Span[T]`,
+                    // `s: Str`, `m: Maybe[Str]`) carries no
+                    // lexical token of its own: nothing was
+                    // cloned above, so a returned or
+                    // parameter-stored closure viewing the
+                    // caller's owner passed `check` and
+                    // called through freed storage. Root a
+                    // guard token at the capture binding
+                    // itself (after the capture use below, so
+                    // the move does not conflict with its own
+                    // guard), exactly like a borrow capture,
+                    // so the return/store escape checks see
+                    // it. Local use stays legal: the adopting
+                    // binding tags the token and it releases
+                    // at its last use.
+                    synthesizeCarrierGuard =
+                        sourceTokens.empty() &&
+                        typeCarriesBorrow(it->second.type);
+                    synthesizeRootIdentity =
+                        it->second.bindingIdentity;
+                    if (const auto position = findBindingPosition(
+                            synthesizeRootIdentity)) {
+                        synthesizeRootDepth = position->first;
+                    }
                     for (auto& [ownerName, ownerState] : varStates) {
                         (void)ownerName;
                         auto& borrows = ownerState.activeBorrows;
@@ -645,6 +692,31 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                 inSyntheticCaptureCheck = true;
                 checkExpr(&captureUse, true);
                 inSyntheticCaptureCheck = false;
+                if (synthesizeCarrierGuard) {
+                    // The guard lives with the orphaned capture
+                    // tokens, not on the capture binding: the
+                    // move above already consumed an owned
+                    // carrier (`Span`, `Maybe[Str]`), so
+                    // acquiring on it would fail and the escape
+                    // would pass, and rooting it there would
+                    // also block rebinding the carrier slot
+                    // while the closure lives even though the
+                    // environment copied the view bits. The
+                    // return/store scope checks read orphans
+                    // exactly like active tokens, and adopting
+                    // bindings tag the orphan with their key.
+                    BorrowToken token;
+                    token.rootName = name;
+                    token.viewKind = "ref";
+                    token.rootBindingIdentity =
+                        synthesizeRootIdentity;
+                    token.borrowId = nextBorrowId++;
+                    token.originSpan = closure->span;
+                    pendingClosureCaptureFrames.back()
+                        .borrowIds.push_back(token.borrowId);
+                    orphanedCaptureTokens.emplace_back(
+                        std::move(token), synthesizeRootDepth);
+                }
             } else {
                 BorrowToken token;
                 token.rootName = name;

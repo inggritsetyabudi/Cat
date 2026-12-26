@@ -182,27 +182,46 @@ namespace {
 
 bool pickTypeContainsOwnedImpl(
     const SemanticAnalyzer& sema, const ResolvedType& type,
-    std::unordered_set<std::string>& visiting, int depth) {
+    std::unordered_map<std::string, int>& visiting, int depth) {
     const ChoiceInfo* choiceInfo = sema.lookupChoiceForType(type);
     const bool container = type.name == "Tuple" || choiceInfo != nullptr;
-    if (type.name == "Id" || type.name == "Span" ||
-        (type.isView() && !container)) {
+    if (type.name == "Id" || type.name == "Span" || type.isView()) {
         // Plain handles and borrowed views: Id stores no
         // payload, and Span / ref T / Str own nothing even when
         // the referent is owned, so Maybe[Id[T]], Maybe[Span[T]]
         // and the Map.get result Maybe[ref Vec[T]] own nothing
         // and may be picked straight from a try_alloc/try_span
-        // call. Recursing into such a view's parameters would
-        // mistake the owner's data for the carrier's. A view
-        // of a choice/tuple is different: the pattern
-        // destructures inside the referent, so
-        // ref Result[String, E] still contains the owned
-        // payload it binds as a borrow.
+        // call. A view of a choice/tuple owns nothing either:
+        // the pattern destructures inside the referent and
+        // binds its payload as a borrow (the borrowed flag in
+        // validatePickPattern / registerPickPatternBindings,
+        // not this predicate, carries that), and a carrier
+        // holding such a view -- try_get_mut's
+        // Result[ref mut Maybe[String], ArenaError] over a
+        // Pool[Maybe[String], N] payload, Map.get's
+        // Maybe[ref Payload] over a choice value -- binds the
+        // view itself, moving and dropping nothing. Recursing
+        // into a view's parameters would mistake the owner's
+        // data for the carrier's and reject those picks as
+        // owned temporaries.
         return false;
     }
     if (!container && type.isOwned()) {
         return true;
     }
+    // Shallowest explored depth per distinct type, checked
+    // before the parameter walk: a nested choice
+    // (`C[C[...]]`) reaches the same subterm through both its
+    // type argument and the substituted payload, and checking
+    // after the parameters cost 2^depth. A revisit with no
+    // more expansion budget than the first exploration
+    // contributes nothing; a shallower revisit re-explores.
+    const std::string key = type.describeQualified();
+    const auto seen = visiting.find(key);
+    if (seen != visiting.end() && seen->second <= depth) {
+        return false;
+    }
+    visiting[key] = depth;
     for (const auto& param : type.params) {
         if (pickTypeContainsOwnedImpl(sema, param, visiting, depth)) {
             return true;
@@ -210,8 +229,7 @@ bool pickTypeContainsOwnedImpl(
     }
     // Growing generic recursion (`choice C[T] { node(Vec[C[Vec[T]]]) }`)
     // yields a new instantiation key per level; bound expansion depth.
-    if (!choiceInfo || depth >= 128 ||
-        !visiting.insert(type.describeQualified()).second) {
+    if (!choiceInfo || depth >= 128) {
         return false;
     }
     const auto choiceBindings =
@@ -232,7 +250,7 @@ bool pickTypeContainsOwnedImpl(
 } // namespace
 
 bool SemanticAnalyzer::pickTypeContainsOwned(const ResolvedType& type) const {
-    std::unordered_set<std::string> visiting;
+    std::unordered_map<std::string, int> visiting;
     return pickTypeContainsOwnedImpl(*this, type, visiting, 0);
 }
 
@@ -808,7 +826,8 @@ std::vector<ResolvedType> SemanticAnalyzer::analyzePickBranches(
                     ? resolveViewSources(scrutinee)
                     : std::nullopt,
                 nullptr,
-                &node->backendBindingKey);
+                &node->backendBindingKey,
+                BindingOrigin::Pattern);
             branch.bindingKeys.back() = node->backendBindingKey;
         }
         ++conditionalDepth;

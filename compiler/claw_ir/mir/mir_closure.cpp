@@ -20,7 +20,15 @@ bool isScalarSpelling(const std::string& type) {
 }
 
 bool isPlainSpelling(const std::string& type) {
+    // A view capture (`Str`, `ref T`) copies the view bits
+    // into the environment; the capture binding itself is
+    // not consumed, exactly as the frontend treats it, so
+    // the move dataflow must not mark it moved.
     return isScalarSpelling(type) || type == "Unit" || type == "Str" ||
+        type.rfind("ref ", 0) == 0 ||
+        type.rfind("ref mut ", 0) == 0 ||
+        type.rfind("ref[", 0) == 0 ||
+        type.rfind("ref mut[", 0) == 0 ||
         type.rfind("Id[", 0) == 0 || type.rfind("Range[", 0) == 0;
 }
 
@@ -50,6 +58,7 @@ MirValue lowerClosureExpr(
             capture.name,
             mutated ? "ref mut " + capture.type : capture.type,
             false, false, capture.bindingKey};
+        arg.mutatedCapture = mutated;
         arg.placeKind = isPlainSpelling(capture.type)
             ? MirPlaceKind::Plain
             : MirPlaceKind::Owned;

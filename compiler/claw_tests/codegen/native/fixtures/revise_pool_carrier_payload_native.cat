@@ -1,0 +1,178 @@
+// Arena/Pool carrier payloads that are themselves choices or
+// collections (integrasi30, Koda audit validated locally):
+// Pool[Maybe[String], N], Pool[choice-with-owned-payload, N],
+// and Pool[Map[String, Int32], N] alloc in place, read through
+// get, mutate in place through a bound get_mut carrier
+// (`cell = value` replaces the whole payload in the owner's
+// slot, dropping the old one exactly once; a Map payload also
+// mutates through `cell.insert(...)`, which replaces a value
+// and returns the old one), and pick try_get/try_get_mut
+// directly -- the Ok payload is a borrow carrier, so picking
+// the call result moves and drops nothing even when the
+// payload type is a choice. try_alloc on a full pool is None
+// with the moved payload dropped exactly once, reset makes
+// old ids stale, a foreign id is discriminated, and the Arena
+// forms behave identically. Exact stdout, debug and release.
+choice Payload {
+    text(String),
+    number(Int32),
+    empty
+}
+
+fn main() -> Int32 {
+    // Maybe payload: alloc, read, replace through the bound
+    // carrier, replace again through the try_get_mut Ok
+    // carrier picked straight from the call.
+    var maybes: Pool[Maybe[String], 2] = Pool[Maybe[String], 2].new()
+    val maybe_id = maybes.alloc(Some("aa".to_string()))
+    val none_id = maybes.alloc(None)
+    println(maybes.len())
+    pick maybes.get(maybe_id) {
+        Some(text) { println(text.as_str()) }
+        None { println("none") }
+    }
+    pick maybes.get(none_id) {
+        Some(text) { println(text.as_str()) }
+        None { println("none") }
+    }
+    if true {
+        val cell = maybes.get_mut(maybe_id)
+        cell = Some("bb".to_string())
+    }
+    pick maybes.try_get_mut(maybe_id) {
+        Ok(cell) { cell = None }
+        Fail(_) { println("fail") }
+    }
+    pick maybes.try_get(maybe_id) {
+        Ok(Some(text)) { println(text.as_str()) }
+        Ok(None) { println("none") }
+        Fail(_) { println("fail") }
+    }
+    // Full pool: try_alloc is None, never a crash.
+    pick maybes.try_alloc(Some("cc".to_string())) {
+        Some(_) { println(maybes.len()) }
+        None { println("full") }
+    }
+    maybes.reset()
+    println(maybes.len())
+    pick maybes.try_get_mut(maybe_id) {
+        Ok(cell) { cell = None }
+        Fail(error) {
+            pick error {
+                StaleId { println("stale") }
+                ForeignId { println("foreign") }
+                OutOfBounds { println("oob") }
+            }
+        }
+    }
+    var other_maybes: Pool[Maybe[String], 1] = Pool[Maybe[String], 1].new()
+    val foreign_id = other_maybes.alloc(None)
+    pick maybes.try_get(foreign_id) {
+        Ok(_) { println("ok") }
+        Fail(error) {
+            pick error {
+                StaleId { println("stale") }
+                ForeignId { println("foreign") }
+                OutOfBounds { println("oob") }
+            }
+        }
+    }
+
+    // Choice payload with an owned variant.
+    var payloads: Pool[Payload, 2] = Pool[Payload, 2].new()
+    val payload_id = payloads.alloc(text("aa".to_string()))
+    if true {
+        val cell = payloads.get_mut(payload_id)
+        cell = number(9)
+    }
+    pick payloads.get(payload_id) {
+        text(text) { println(text.as_str()) }
+        number(value) { println(value) }
+        empty { println("empty") }
+    }
+    pick payloads.try_get_mut(payload_id) {
+        Ok(cell) { cell = text("bb".to_string()) }
+        Fail(_) { println("fail") }
+    }
+    pick payloads.try_get(payload_id) {
+        Ok(text(text)) { println(text.as_str()) }
+        Ok(number(value)) { println(value) }
+        Ok(empty) { println("empty") }
+        Fail(_) { println("fail") }
+    }
+    payloads.reset()
+    println(payloads.len())
+
+    // Map payload: insert through the carrier replaces a value
+    // in place and returns the old one; the whole payload also
+    // replaces through the bound carrier.
+    var tables: Pool[Map[String, Int32], 2] = Pool[Map[String, Int32], 2].new()
+    val table_id = tables.alloc(map{"a".to_string(): 1})
+    println(tables.get(table_id).len())
+    if true {
+        val cell = tables.get_mut(table_id)
+        val replaced = cell.insert("a".to_string(), 2)
+        pick replaced {
+            Some(old) { println(old) }
+            None { println("none") }
+        }
+        val inserted = cell.insert("b".to_string(), 3)
+        pick inserted {
+            Some(old) { println(old) }
+            None { println("none") }
+        }
+    }
+    println(tables.get(table_id).len())
+    val key_a = "a".to_string()
+    pick tables.get(table_id).get(ref key_a) {
+        Some(value) { println(value) }
+        None { println(0) }
+    }
+    pick tables.try_get_mut(table_id) {
+        Ok(cell) { cell = map{"c".to_string(): 4} }
+        Fail(_) { println("fail") }
+    }
+    println(tables.get(table_id).len())
+    tables.reset()
+    println(tables.len())
+
+    // Arena forms are identical.
+    var arena: Arena[Maybe[String]] = Arena[Maybe[String]].new()
+    val arena_id = arena.alloc(Some("aa".to_string()))
+    pick arena.try_get_mut(arena_id) {
+        Ok(cell) { cell = Some("bb".to_string()) }
+        Fail(_) { println("fail") }
+    }
+    pick arena.try_get(arena_id) {
+        Ok(Some(text)) { println(text.as_str()) }
+        Ok(None) { println("none") }
+        Fail(_) { println("fail") }
+    }
+    var arena_payloads: Arena[Payload] = Arena[Payload].new()
+    val arena_payload_id = arena_payloads.alloc(text("x".to_string()))
+    if true {
+        val cell = arena_payloads.get_mut(arena_payload_id)
+        cell = empty
+    }
+    pick arena_payloads.get(arena_payload_id) {
+        text(text) { println(text.as_str()) }
+        number(value) { println(value) }
+        empty { println("empty") }
+    }
+    var arena_tables: Arena[Map[String, Int32]] = Arena[Map[String, Int32]].new()
+    val arena_table_id = arena_tables.alloc(map{"a".to_string(): 1})
+    if true {
+        val cell = arena_tables.get_mut(arena_table_id)
+        val replaced = cell.insert("a".to_string(), 5)
+        pick replaced {
+            Some(old) { println(old) }
+            None { println("none") }
+        }
+    }
+    println(arena_tables.get(arena_table_id).len())
+    arena.reset()
+    arena_payloads.reset()
+    arena_tables.reset()
+    println("pool-carrier-payload-ok")
+    return 0
+}

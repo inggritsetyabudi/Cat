@@ -1,0 +1,14 @@
+fn main() -> Int32 {
+    var a = "left".to_string()
+    val sa = a.as_str()
+    var f: fn() -> USize = || 0 as USize
+    var i: Int32 = 0
+    loop i < 2 {
+        f = || sa.len()
+        println(f())
+        i += 1
+    }
+    a = "changed".to_string()
+    println(f())
+    return 0
+}

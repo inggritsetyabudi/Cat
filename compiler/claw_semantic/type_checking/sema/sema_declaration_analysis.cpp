@@ -144,6 +144,10 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
             type.name == "Fn") {
             ViewSourceExpr source;
             source.params.insert(i);
+            // The parameter itself is the root path; a field
+            // projection appends to it, and call composition
+            // concatenates argument and callee paths.
+            source.paramPaths[i].insert(std::vector<std::string>{});
             paramSources = std::move(source);
         }
         defineVariable(
@@ -152,7 +156,10 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
             false,
             "Duplicate parameter name: " + fn->params[i].name,
             fn->params[i].span,
-            std::move(paramSources));
+            std::move(paramSources),
+            nullptr,
+            nullptr,
+            BindingOrigin::Parameter);
     }
 
     bool hasImplicitTailReturn = false;

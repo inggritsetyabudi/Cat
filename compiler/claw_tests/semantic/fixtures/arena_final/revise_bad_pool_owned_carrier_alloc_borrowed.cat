@@ -1,0 +1,12 @@
+// Pool: `alloc` while an owned-payload `get_mut` carrier is
+// still used afterwards is rejected like any owner mutation
+// under a live view.
+fn main() -> Int32 {
+    var pool: Pool[Maybe[String], 2] = Pool[Maybe[String], 2].new()
+    val id = pool.alloc(Some("aa".to_string()))
+    val cell = pool.get_mut(id)
+    val other = pool.alloc(None)
+    cell = None
+    println(pool.len())
+    return 0
+}

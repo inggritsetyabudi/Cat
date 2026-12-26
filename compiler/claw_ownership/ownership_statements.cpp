@@ -588,7 +588,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                                 checkClosureCarrierScope(
                                     assign, state.backendBindingKey,
                                     targetPosition->first,
-                                    ident->name);
+                                    ident->name, state.isParameter);
                             }
                         }
                     }
@@ -633,7 +633,8 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                                 findBindingPosition(state.bindingIdentity)) {
                             checkClosureCarrierScope(
                                 assign, state.backendBindingKey,
-                                targetPosition->first, ident->name);
+                                targetPosition->first, ident->name,
+                                state.isParameter);
                         }
                     }
                     if (assign->value &&
@@ -750,7 +751,8 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                             rootIt->second.bindingIdentity)) {
                         checkClosureCarrierScope(
                             assign, rootIt->second.backendBindingKey,
-                            rootPosition->first, rootIdent->name);
+                            rootPosition->first, rootIdent->name,
+                            rootIt->second.isParameter);
                     }
                 }
             }
@@ -1199,6 +1201,13 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
             consumePatternSource(pick->value.get());
         }
         const ChoiceInfo* choiceInfo = pickedType.isUnknown() ? nullptr : semantic->lookupChoiceForType(pickedType);
+        // Pre-pick scrutinee state, restored at the start of
+        // every branch whose variant carries no owned payload:
+        // that branch never moved the holder, so only the
+        // consuming branches decide whether it is moved or
+        // written back at the join.
+        std::optional<std::pair<std::string, TrackedVar>>
+            prePickScrutinee;
         if (choiceInfo) {
             std::unordered_set<std::string> visiting;
             const bool hasOwnedPayload = pickTypeContainsOwned(pickedType, visiting);
@@ -1215,6 +1224,17 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                         pick->value.get(),
                         "Cannot pick an owned choice payload from a temporary or projected value. Hint: move the choice into a local variable first.");
                 } else {
+                    if (auto* ident =
+                            dynamic_cast<IdentExpr*>(pick->value.get())) {
+                        const auto it = varStates.find(ident->name);
+                        if (it != varStates.end() &&
+                            !it->second.isClosureCapture &&
+                            isDefinitelyInitialized(
+                                it->second.storageState)) {
+                            prePickScrutinee =
+                                std::make_pair(ident->name, it->second);
+                        }
+                    }
                     consumePatternSource(pick->value.get());
                 }
             }
@@ -1372,6 +1392,11 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
         std::optional<std::unordered_map<std::string, TrackedVar>> mergedState;
         for (const auto& branch : pick->branches) {
             varStates = baseline;
+            if (prePickScrutinee.has_value() &&
+                !pickBranchConsumesScrutinee(branch, pickedType)) {
+                varStates[prePickScrutinee->first] =
+                    prePickScrutinee->second;
+            }
             pathReachable = baselineReachable;
             enterScope(branch.body.get(), ScopeKind::Normal);
 

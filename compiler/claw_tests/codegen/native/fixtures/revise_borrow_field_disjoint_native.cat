@@ -1,0 +1,64 @@
+shape Selfish {
+    values: Vec[Int32]
+    other: Vec[Int32]
+    name: String
+}
+
+contract Viewer {
+    fn maybe_view(self: ref, other: ref Vec[Int32]) -> Maybe[Span[Int32]]
+}
+
+implements Selfish {
+    fn view(self: ref) -> Span[Int32] {
+        return self.values.span()
+    }
+    fn view_either(self: ref, flag: Bool) -> Span[Int32] {
+        if flag { return self.values.span() }
+        return self.other.span()
+    }
+}
+
+implements Selfish with Viewer {
+    fn maybe_view(self: ref, _: ref Vec[Int32]) -> Maybe[Span[Int32]] {
+        return Some(self.values.span())
+    }
+}
+
+fn grab[T](h: ref T, other: ref Vec[Int32]) -> Maybe[Span[Int32]] with T: Viewer {
+    return h.maybe_view(other)
+}
+
+fn forward(s: ref Selfish) -> Span[Int32] {
+    return s.view()
+}
+
+fn main() -> Int32 {
+    var s = Selfish {
+        values: vec[2],
+        other: vec[3],
+        name: "selfish".to_string()
+    }
+    var b = vec[9]
+    val v = s.view()
+    s.name = "renamed-longer".to_string()
+    println(v[0])
+    println(s.name.len())
+    val w = forward(ref s)
+    s.other.push(4)
+    println(w[0])
+    println(s.other.len())
+    val e = s.view_either(true)
+    s.name = "again-longer-name".to_string()
+    println(e[0])
+    println(s.name.len())
+    val m = grab(ref s, ref b)
+    s.name = "bound-renamed".to_string()
+    b.push(10)
+    pick m {
+        Some(span) { println(span[0]) }
+        None { println(0) }
+    }
+    println(s.name.len())
+    println(b.len())
+    return 0
+}

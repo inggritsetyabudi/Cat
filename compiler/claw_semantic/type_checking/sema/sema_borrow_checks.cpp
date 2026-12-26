@@ -286,6 +286,7 @@ SemanticAnalyzer::evaluateViewSourceEquation(
         }
         ViewSourceEvaluation evaluation;
         evaluation.sources = current.params;
+        evaluation.paramPaths = current.paramPaths;
         evaluation.staticClaims = current.staticClaims;
         for (const auto& term : current.calls) {
             // Selected callee parameter indices, resolved
@@ -293,6 +294,11 @@ SemanticAnalyzer::evaluateViewSourceEquation(
             // fallback whenever resolution cannot prove a
             // narrower subset.
             std::optional<std::set<size_t>> selected;
+            // Path confinement per selected callee parameter,
+            // from the resolved callee's own evaluation; a
+            // fallback/summary selection leaves it empty
+            // (whole root).
+            ViewSourcePaths selectedPaths;
             // Static Pool claims the resolved callee's own
             // return carries: they travel with the result
             // whether or not any parameter is selected.
@@ -422,6 +428,7 @@ SemanticAnalyzer::evaluateViewSourceEquation(
                             : std::nullopt;
                         if (stateValue.has_value()) {
                             termClaims = stateValue->staticClaims;
+                            selectedPaths = stateValue->paramPaths;
                         }
                         poison = !selected.has_value();
                         return;
@@ -444,6 +451,7 @@ SemanticAnalyzer::evaluateViewSourceEquation(
                         : std::nullopt;
                     if (value.has_value()) {
                         termClaims = value->staticClaims;
+                        selectedPaths = value->paramPaths;
                     }
                     poison = !selected.has_value();
                 };
@@ -648,8 +656,65 @@ SemanticAnalyzer::evaluateViewSourceEquation(
                 if (!input.has_value()) {
                     return std::nullopt;
                 }
-                evaluation.sources.insert(input->sources.begin(),
-                                          input->sources.end());
+                // Compose path confinement: the callee
+                // borrows path `p` of its parameter, the
+                // argument borrows path `q` of an enclosing
+                // parameter, so the result borrows `q + p`.
+                // A callee with no proven path (a builtin
+                // receiver source, a conservative summary)
+                // borrows somewhere inside the argument
+                // value itself, so the result stays confined
+                // to `q` (`self.values.span()` borrows
+                // `values` of `self`). An argument with no
+                // confinement may point anywhere in the
+                // enclosing parameter, so it widens that
+                // parameter back to its whole root.
+                const auto calleePaths =
+                    selectedPaths.find(index);
+                const std::set<std::vector<std::string>>
+                    wholeInput{{}};
+                const std::set<std::vector<std::string>>&
+                    suffixes =
+                        calleePaths != selectedPaths.end()
+                            ? calleePaths->second
+                            : wholeInput;
+                for (const size_t param : input->sources) {
+                    const auto inputPaths =
+                        input->paramPaths.find(param);
+                    std::optional<
+                        std::set<std::vector<std::string>>>
+                        composed;
+                    if (inputPaths != input->paramPaths.end()) {
+                        composed =
+                            std::set<std::vector<std::string>>{};
+                        for (const auto& prefix :
+                             inputPaths->second) {
+                            for (const auto& suffix : suffixes) {
+                                std::vector<std::string> path =
+                                    prefix;
+                                path.insert(path.end(),
+                                            suffix.begin(),
+                                            suffix.end());
+                                composed->insert(std::move(path));
+                            }
+                        }
+                    }
+                    if (!evaluation.sources.contains(param)) {
+                        evaluation.sources.insert(param);
+                        if (composed.has_value()) {
+                            evaluation.paramPaths[param] =
+                                *composed;
+                        }
+                    } else if (!composed.has_value()) {
+                        evaluation.paramPaths.erase(param);
+                    } else if (const auto existing =
+                                   evaluation.paramPaths.find(param);
+                               existing !=
+                               evaluation.paramPaths.end()) {
+                        existing->second.insert(composed->begin(),
+                                                composed->end());
+                    }
+                }
                 evaluation.staticClaims.insert(
                     input->staticClaims.begin(),
                     input->staticClaims.end());
@@ -720,12 +785,73 @@ std::optional<ViewSourceExpr> SemanticAnalyzer::resolveViewSources(
         return std::nullopt;
     }
 
+    // A field/index projection of a place rooted at a
+    // parameter confines the borrow to that path:
+    // `self.values.span()` borrows `values` of `self`, not
+    // the whole receiver, so a disjoint field may mutate
+    // while the carrier lives. A projection of a carrier or
+    // view-shape value is not a place field (its stored
+    // borrow may point anywhere in the owner), so it keeps
+    // the whole-root spelling.
+    const auto projectSources =
+        [&](const Expr* object,
+            const std::string& step) -> std::optional<ViewSourceExpr> {
+        auto sources = resolveViewSources(object);
+        if (!sources.has_value() || sources->unknown ||
+            sources->params.empty()) {
+            return sources;
+        }
+        const Expr* root = object;
+        while (root) {
+            if (const auto* innerMember =
+                    dynamic_cast<const MemberExpr*>(root)) {
+                root = innerMember->object.get();
+            } else if (const auto* innerIndex =
+                           dynamic_cast<const IndexExpr*>(root)) {
+                root = innerIndex->object.get();
+            } else if (const auto* innerBorrow =
+                           dynamic_cast<const BorrowExpr*>(root)) {
+                root = innerBorrow->target.get();
+            } else {
+                break;
+            }
+        }
+        const auto* ident = dynamic_cast<const IdentExpr*>(root);
+        const auto symbol = ident ? lookupSymbol(ident->name)
+                                  : std::shared_ptr<Symbol>{};
+        if (!symbol || symbol->kind != SymbolKind::Variable ||
+            !symbol->type.scopeName.empty() ||
+            !symbol->type.viewScope.empty() ||
+            symbol->type.name == "Str" ||
+            symbol->type.name == "Span" ||
+            symbol->type.name == "Maybe" ||
+            symbol->type.name == "Result" ||
+            symbol->type.name == "Fn") {
+            return sources;
+        }
+        for (const size_t param : sources->params) {
+            const auto existing = sources->paramPaths.find(param);
+            std::set<std::vector<std::string>> projected;
+            if (existing == sources->paramPaths.end()) {
+                projected.insert({step});
+            } else {
+                for (std::vector<std::string> path :
+                     existing->second) {
+                    path.push_back(step);
+                    projected.insert(std::move(path));
+                }
+            }
+            sources->paramPaths[param] = std::move(projected);
+        }
+        return sources;
+    };
+
     if (auto* member = dynamic_cast<const MemberExpr*>(expr)) {
-        return resolveViewSources(member->object.get());
+        return projectSources(member->object.get(), member->member);
     }
 
     if (auto* index = dynamic_cast<const IndexExpr*>(expr)) {
-        return resolveViewSources(index->object.get());
+        return projectSources(index->object.get(), "[]");
     }
 
     if (auto* borrow = dynamic_cast<const BorrowExpr*>(expr)) {
@@ -1292,6 +1418,8 @@ void SemanticAnalyzer::refineViewReturnSummaries() {
                     evaluated->sources, true);
                 signature.viewReturnStaticClaims =
                     evaluated->staticClaims;
+                signature.viewReturnSourcePaths =
+                    evaluated->paramPaths;
             }
         };
         for (auto& [fn, signature] :
@@ -1395,8 +1523,16 @@ void SemanticAnalyzer::specializeCallReturnSources() {
                 const auto it = bound.find(pat.name);
                 if (it == bound.end()) {
                     ResolvedType value = act;
-                    value.viewKind.clear();
-                    value.viewScope.clear();
+                    // `Str`'s `ref` is intrinsic, not a borrow
+                    // wrapper: bind `T = Str` exactly, as
+                    // generic call inference does, or the
+                    // specialized signature carries an owned
+                    // `Str` no real argument matches.
+                    if (!(value.name == "Str" &&
+                          value.viewKind == "ref")) {
+                        value.viewKind.clear();
+                        value.viewScope.clear();
+                    }
                     bound[pat.name] = value;
                     return true;
                 }
@@ -1413,8 +1549,10 @@ void SemanticAnalyzer::specializeCallReturnSources() {
             return matched;
         };
         ResolvedType actual = actualReceiver;
-        actual.viewKind.clear();
-        actual.viewScope.clear();
+        if (!(actual.name == "Str" && actual.viewKind == "ref")) {
+            actual.viewKind.clear();
+            actual.viewScope.clear();
+        }
         if (!match(*pattern, actual)) {
             return std::nullopt;
         }
@@ -1449,6 +1587,8 @@ void SemanticAnalyzer::specializeCallReturnSources() {
                 evaluated->sources, true);
             specialized.viewReturnStaticClaims =
                 evaluated->staticClaims;
+            specialized.viewReturnSourcePaths =
+                evaluated->paramPaths;
             analysisResult.callFunctionSignatures[callee] =
                 std::move(specialized);
         }
@@ -1467,6 +1607,8 @@ void SemanticAnalyzer::specializeCallReturnSources() {
                 evaluated->sources, true);
             signature.viewReturnStaticClaims =
                 evaluated->staticClaims;
+            signature.viewReturnSourcePaths =
+                evaluated->paramPaths;
         }
     }
     // Implementation methods (`Box[Holder].view`, and a
@@ -1493,6 +1635,8 @@ void SemanticAnalyzer::specializeCallReturnSources() {
                 evaluated->sources, true);
             method.function.viewReturnStaticClaims =
                 evaluated->staticClaims;
+            method.function.viewReturnSourcePaths =
+                evaluated->paramPaths;
         }
     }
     // Implementation operators (`box + other`).
@@ -1523,6 +1667,8 @@ void SemanticAnalyzer::specializeCallReturnSources() {
                 evaluated->sources, true);
             signature.viewReturnStaticClaims =
                 evaluated->staticClaims;
+            signature.viewReturnSourcePaths =
+                evaluated->paramPaths;
         }
     }
 }
@@ -1583,7 +1729,8 @@ namespace {
 // of recursing forever.
 bool isPlainCopyTypeInner(
     const SemanticAnalyzer& sema, const ResolvedType& type,
-    std::unordered_set<std::string>& visiting) {
+    std::unordered_set<std::string>& visiting,
+    std::unordered_map<std::string, bool>& memo, int& taints) {
     // Category is deliberately not consulted: carrier
     // adaptation stamps category View on a whole
     // `ref mut T` type, so a pointee peeled of its view
@@ -1608,23 +1755,35 @@ bool isPlainCopyTypeInner(
     }
     if (type.name == "Array") {
         return type.params.size() == 2 &&
-            isPlainCopyTypeInner(sema, type.params.front(), visiting);
+            isPlainCopyTypeInner(sema, type.params.front(), visiting, memo, taints);
     }
     if (type.name == "Tuple" || type.name == "Maybe" ||
         type.name == "Result" || type.name == "Range") {
         return std::all_of(
             type.params.begin(), type.params.end(),
             [&](const ResolvedType& param) {
-                return isPlainCopyTypeInner(sema, param, visiting);
+                return isPlainCopyTypeInner(sema, param, visiting, memo, taints);
             });
     }
     const std::string key = type.describeQualified();
+    // Memoized per top-level query: a two-field generic
+    // (`Pair[T] { a: T, b: T }` nested) reaches the same
+    // subterm through both fields, and re-walking it per
+    // field cost 2^depth. A result that depended on the
+    // cycle/budget guard below is tainted and never memoized,
+    // because the same type under a shallower stack could
+    // answer differently.
+    if (const auto found = memo.find(key); found != memo.end()) {
+        return found->second;
+    }
+    const int taintsBefore = taints;
     // An expanding generic instantiation (`S[Vec[T]]` inside
     // `S[T]`) mints a new key per level; layout validation
     // names that cycle, and this walk stays bounded instead
     // of recursing on it first.
     if (visiting.size() >= 128 ||
         !visiting.insert(key).second) {
+        ++taints;
         return false;
     }
     bool plain = false;
@@ -1639,7 +1798,7 @@ bool isPlainCopyTypeInner(
                 return it != shape->fields.end() &&
                     isPlainCopyTypeInner(
                         sema, substituteType(it->second, bindings),
-                        visiting);
+                        visiting, memo, taints);
             });
     } else if (const ChoiceInfo* choice =
                    sema.lookupChoiceForType(type)) {
@@ -1655,7 +1814,7 @@ bool isPlainCopyTypeInner(
             for (const ResolvedType& payload : it->second.payloadTypes) {
                 if (!isPlainCopyTypeInner(
                         sema, substituteType(payload, bindings),
-                        visiting)) {
+                        visiting, memo, taints)) {
                     plain = false;
                     break;
                 }
@@ -1666,6 +1825,9 @@ bool isPlainCopyTypeInner(
         }
     }
     visiting.erase(key);
+    if (taints == taintsBefore) {
+        memo[key] = plain;
+    }
     return plain;
 }
 
@@ -1673,7 +1835,9 @@ bool isPlainCopyTypeInner(
 
 bool SemanticAnalyzer::isPlainCopyType(const ResolvedType& type) const {
     std::unordered_set<std::string> visiting;
-    return isPlainCopyTypeInner(*this, type, visiting);
+    std::unordered_map<std::string, bool> memo;
+    int taints = 0;
+    return isPlainCopyTypeInner(*this, type, visiting, memo, taints);
 }
 
 bool SemanticAnalyzer::canCopyOutPlain(
@@ -1936,8 +2100,10 @@ void SemanticAnalyzer::defineVariable(
     const SourceSpan& duplicateSpan,
     std::optional<ViewSourceExpr> viewSources,
     BindingStmt* bindingDecl,
-    std::string* backendBindingKeyOut) {
+    std::string* backendBindingKeyOut,
+    BindingOrigin origin) {
     auto sym = std::make_shared<Symbol>();
+    sym->origin = origin;
     sym->name = name;
     sym->kind = SymbolKind::Variable;
     sym->isMutable = isMutable;

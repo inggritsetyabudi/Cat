@@ -324,7 +324,8 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
                                 rootIt->second.bindingIdentity)) {
                             checkClosureCarrierScope(
                                 call, rootIt->second.backendBindingKey,
-                                rootPosition->first, rootIdent->name);
+                                rootPosition->first, rootIdent->name,
+                                rootIt->second.isParameter);
                         }
                     }
                 }

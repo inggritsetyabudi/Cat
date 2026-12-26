@@ -83,7 +83,7 @@ Hello, Cat!
 42
 ```
 
-Without an output argument, a standalone file writes `build/<name>` beside the file (a `claw.toml` project writes `target/debug/<name>` under the project root), with the target OS executable suffix: `.exe` on Windows, no extension on Linux/macOS. An explicit output path is used exactly as given, with no suffix appended. A successful `check` is a frontend result, not a guarantee that every accepted construct has native lowering.
+Without an output argument, a standalone file writes `build/<name>` beside the file (a `claw.toml` project writes `target/debug/<name>` under the project root), with the target OS executable suffix: `.exe` on Windows, no extension on Linux/macOS. An explicit output path is used exactly as given, with no suffix appended, and may replace the regular file it names (a symlink there is followed to its target, link preserved) but never a source/input file; implicit artifact paths replace only a proven prior Claw artifact. A successful `check` is a frontend result, not a guarantee that every accepted construct has native lowering.
 
 ## Language at a glance
 
@@ -125,7 +125,7 @@ See [workspace and module rules](spec/SPEC.md#modules-and-workspaces) and the [C
 | Command | Purpose |
 | --- | --- |
 | `claw build [--release] <input> [output]` | Lower and link a native executable (plus its `.cat.o`; no sibling `.ll`, no backend flag) |
-| `claw --help` / `claw help [command]` | Colored help on a TTY, exact plain text through a pipe or `NO_COLOR` |
+| `claw --help` / `claw help [command]` | Colored help on a color TTY, exact plain text through a pipe, `NO_COLOR`, or `TERM` unset/empty/`dumb`; Windows always plain |
 | `claw check <input>` | Check parsing, types, ownership, and borrows |
 | `claw validate <input>` | The same checks, requiring a valid entry point; prints the workspace graph summary |
 | `claw llvm [--release] <input>` | Print LLVM IR on stdout (`--release`: exact whole-program release module); writes nothing, does not link |

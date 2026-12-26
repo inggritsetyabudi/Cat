@@ -1,0 +1,28 @@
+fn main() -> Int32 {
+    var count: Int32 = 0
+    var outer = move || -> {
+        count += 1
+        val inner = move || -> {
+            count += 10
+            return count
+        }
+        return inner()
+    }
+    println(outer())
+    println(outer())
+
+    var total: Int32 = 0
+    var twice = move || -> {
+        total += 1
+        var inner = move || -> {
+            total += 1
+            return total
+        }
+        println(inner())
+        println(inner())
+        return total
+    }
+    println(twice())
+    println(twice())
+    return 0
+}

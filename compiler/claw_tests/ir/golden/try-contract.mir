@@ -66,6 +66,8 @@ mir.fn main() -> Unit [void] [abi=claw link=internal symbol=revise_try_contract:
     call println(%t1) : Unit
     %t2 = call propagate(true) : Result[Int32, String]
     val propagated_success: Result[Int32, String] = %t2
+    drop_flag propagated_success = true
+    drop_flag propagated_success = false
     pick propagated_success : Result[Int32, String]
     case Ok(value) -> pick_Ok_1
     case Fail(_) -> pick_Fail_2
@@ -79,6 +81,8 @@ mir.fn main() -> Unit [void] [abi=claw link=internal symbol=revise_try_contract:
   block pick_join_0:
     %t3 = call propagate(false) : Result[Int32, String]
     val propagated_failure: Result[Int32, String] = %t3
+    drop_flag propagated_failure = true
+    drop_flag propagated_failure = false
     pick propagated_failure : Result[Int32, String]
     case Ok(_) -> pick_Ok_4
     case Fail(error) -> pick_Fail_5
@@ -93,6 +97,8 @@ mir.fn main() -> Unit [void] [abi=claw link=internal symbol=revise_try_contract:
   block pick_join_3:
     %t5 = call unwrap_one() : Result[Int32, String]
     val nested_result: Result[Int32, String] = %t5
+    drop_flag nested_result = true
+    drop_flag nested_result = false
     pick nested_result : Result[Int32, String]
     case Ok(value) -> pick_Ok_7
     case Fail(error) -> pick_Fail_8
@@ -105,3 +111,6 @@ mir.fn main() -> Unit [void] [abi=claw link=internal symbol=revise_try_contract:
     drop error : String
     goto pick_join_6
   block pick_join_6:
+    drop? nested_result : Result[Int32, String]
+    drop? propagated_failure : Result[Int32, String]
+    drop? propagated_success : Result[Int32, String]
