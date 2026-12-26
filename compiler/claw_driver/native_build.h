@@ -1,5 +1,6 @@
 #pragma once
 
+#include "claw_driver/driver_artifact.h"
 #include "claw_ir/mir/mir.h"
 #include "claw_driver/workspace/workspace.h"
 
@@ -52,7 +53,16 @@ std::filesystem::path defaultNativeOutputPath(const claw::workspace::LoadedProje
 // an existing file there that is not a proven prior Claw
 // artifact (marker section, or legacy symtab evidence -- never a
 // bare ELF header) is refused instead of silently overwritten.
-std::filesystem::path buildNativeExecutable(
+struct NativeBuildResult {
+    std::filesystem::path outputPath;
+    // Build-info identities judged before any artifact was
+    // written; writeStructuredAuxiliary requires exactly
+    // those files (or their judged absence) at publish.
+    std::vector<claw::driver::artifact_detail::BuildInfoIdentity>
+        buildInfoIdentities;
+};
+
+NativeBuildResult buildNativeExecutable(
     const claw::workspace::LoadedProject& project,
     std::string_view entryModule,
     const std::vector<claw::frontend::MirUnitView>& units,
@@ -72,6 +82,8 @@ std::filesystem::path buildNativeExecutable(
 void writeStructuredAuxiliary(
     const claw::workspace::LoadedProject& project,
     const std::filesystem::path& builtPath, NativeBuildProfile profile,
-    const std::string& projectName);
+    const std::string& projectName,
+    const std::vector<claw::driver::artifact_detail::BuildInfoIdentity>&
+        buildInfoIdentities);
 
 } // namespace claw::driver

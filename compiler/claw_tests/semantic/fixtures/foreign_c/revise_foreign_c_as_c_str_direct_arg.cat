@@ -1,0 +1,12 @@
+// The Result must be discriminated first; it is not itself a
+// raw CStr argument.
+foreign c {
+    fn strlen(s: raw CStr) -> USize
+}
+
+fn main() {
+    val s = "cat".to_string()
+    raw {
+        println(strlen(s.as_c_str()))
+    }
+}

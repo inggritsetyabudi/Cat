@@ -116,6 +116,14 @@ public:
     std::optional<MethodSignature> lookupMethodSignature(const Expr* callee,
         std::optional<size_t> argCount = std::nullopt) const;
     const ResolvedType* lookupExprType(const Expr* expr) const;
+    // True when a value of this type may carry implicit fn
+    // provenance (borrow carrier, may-carry generic, or an
+    // `fn` anywhere inside, expanding nominal fields).
+    // MIR lowering stamps store effects only for such
+    // values, so storing a plain copy binds no owner.
+    bool typeMayCarryFnProvenance(
+        const ResolvedType& type) const;
+    bool typeContainsFnNominal(const ResolvedType& type) const;
     // Operator method signature recorded for a binary/unary
     // expression, specialized at its instantiation when the
     // resolved implementation's equation proves a subset.
@@ -254,6 +262,54 @@ private:
     // Local carrier-returning declarations by identity.
     std::unordered_map<std::string, ViewReturnEquation>
         viewReturnEquations;
+    // Implicit fn provenance store effects of the body
+    // being analyzed: one symbolic equation per parameter
+    // place the body may store a closure/carrier into
+    // (directly, through a field/index, or by forwarding
+    // to a callee whose own store effect composes), plus
+    // the local places a forwarding store may have
+    // filled, keyed by binding key, so a later return or
+    // parameter store of that local unions the forwarded
+    // sources in. Evaluated with the return equations in
+    // refineViewReturnSummaries.
+    struct StoreForward {
+        std::string calleeIdentity;
+        size_t targetParam = 0;
+        std::vector<ViewSourceExpr> inputs;
+        std::vector<std::string> inputLocalKeys;
+        const AstNode* node = nullptr;
+    };
+    struct StoreEffectEquation {
+        ViewSourceExpr sources;
+        std::vector<std::string> sourceLocalKeys;
+        std::vector<StoreForward> forwards;
+        const AstNode* node = nullptr;
+    };
+    std::map<size_t, StoreEffectEquation>
+        currentStoreEffectEquations;
+    std::unordered_map<std::string, ViewSourceExpr>
+        currentLocalStoreSources;
+    std::unordered_map<std::string,
+                       std::vector<std::string>>
+        currentLocalStoreSourceKeys;
+    std::unordered_map<std::string,
+                       std::vector<StoreForward>>
+        currentLocalStoreForwards;
+    std::vector<std::string> currentReturnedLocalKeys;
+    struct StoreEffectRecord {
+        std::map<size_t, StoreEffectEquation> effects;
+        std::unordered_map<std::string, ViewSourceExpr>
+            localSources;
+        std::unordered_map<std::string,
+                           std::vector<std::string>>
+            localSourceKeys;
+        std::unordered_map<std::string,
+                           std::vector<StoreForward>>
+            localForwards;
+        std::vector<std::string> returnedLocalKeys;
+    };
+    std::unordered_map<std::string, StoreEffectRecord>
+        storeEffectEquations;
     // Borrow-from-temporary checks deferred until call
     // return summaries are specialized per instantiation:
     // a temporary passed to a generic/contract dispatch
@@ -775,6 +831,23 @@ private:
     // body's equation; reports CAT0114 when they are unknown.
     void recordViewReturnSources(const Expr* value,
                                  const AstNode* node);
+    // Record that `value` (a closure/carrier) is stored
+    // into the place rooted at `target`: a parameter place
+    // records a store effect equation, a static place is
+    // CAT0202, a local place unions the sources into its
+    // binding so a later return/store carries them.
+    // Unknown provenance into a parameter/static place is
+    // CAT0202 with the owning-capture tutor.
+    void recordProvenanceStore(const Expr* target,
+                               const Expr* value,
+                               const AstNode* node);
+    // Record the store effects of one call: forwarding to
+    // a callee whose signature carries store effects
+    // composes them onto the argument places; an unknown
+    // callee (closure call, contract dispatch, foreign)
+    // conservatively may store any fn/carrier argument
+    // into any `ref mut` container argument.
+    void recordCallStoreEffects(const CallExpr* call);
     // Evaluate every local return equation to its least
     // fixpoint and rewrite the signatures (and recorded
     // method-call signatures) with the exact may-sets.

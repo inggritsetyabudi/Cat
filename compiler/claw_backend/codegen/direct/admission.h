@@ -201,12 +201,13 @@ bool direct_param_is_address(
 // Unknown when the type does not resolve natively.
 frontend::AbiPassKind direct_type_pass_kind(
     const DirectProgram& program, std::string_view type_text);
-// A returned `ref Array[T, N]` carries the owner's address, like
-// a `ref Array` parameter: Array is inline storage, so an
-// aggregate copy would detach the view from the owner (and share
-// owned elements with it). Admission and builder share this one
-// definition for the pointer return ABI.
-bool direct_ref_array_is_address(
+// A returned `ref Array[T, N]` / `ref mut Pool[T, N]` carries
+// the owner's address, like a `ref Array` parameter: both are
+// inline storage, so an aggregate copy would detach the view
+// from the owner (and share owned elements with it).
+// Admission and builder share this one definition for the
+// pointer return ABI.
+bool direct_ref_inline_is_address(
     const DirectProgram& program, std::string_view type_text);
 
 // Zero-size stored types (Setya, 2026-12-25): Unit, an empty

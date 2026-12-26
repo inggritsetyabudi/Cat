@@ -1,0 +1,6 @@
+// An imported callee claiming twice through its parameter rejects at check.
+import src.lib.{ make_grabber, run_twice }
+
+fn main() -> Int32 {
+    return run_twice(make_grabber())
+}

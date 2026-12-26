@@ -1,0 +1,22 @@
+// A second claim through a maker-returned closure after
+// the first result's last use is not a compile error:
+// the take-once contract panics by name in every mode.
+static pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+
+fn claim() -> ref Pool[Int32, 4] {
+    var handle = pool.take()
+    return ref handle
+}
+
+fn make_grabber() -> fn() -> ref Pool[Int32, 4] {
+    return || claim()
+}
+
+fn main() -> Int32 {
+    val grab = make_grabber()
+    val first = grab()
+    println(first.len())
+    val second = grab()
+    println(second.len())
+    return 0
+}

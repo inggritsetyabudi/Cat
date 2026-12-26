@@ -14,12 +14,15 @@ TypeCatalog::TypeCatalog()
           "Bool", "Char", "Int8", "Int16", "Int32", "Int64", "Int128",
           "UInt8", "UInt16", "UInt32", "UInt64", "UInt128",
           "Float32", "Float64", "Float128", "USize", "Unit", "Tuple", "Range", "Array",
-          "Id", "ArenaError"},
+          "Id", "ArenaError", "CStrError"},
       builtinOwnedTypes{
-          "String", "Span", "CStr", "OwnedCStr", "Vec", "Map", "Queue",
+          "String", "Span", "OwnedCStr", "Vec", "Map", "Queue",
           "Set", "Arena", "Pool", "Anchor", "Addr",
           "RawPtr", "RawMut", "Fn", "Maybe", "Result"},
-      builtinViewTypes{"Str"} {
+      // `CStr` is a borrowed view like `Str`: the `raw CStr`
+      // payload of `as_c_str()` points into the source text and
+      // is never owned or freed by Cat.
+      builtinViewTypes{"Str", "CStr"} {
     for (const auto& name : builtinPlainTypes) {
         registerKnownTypeArity(name, 0);
     }
@@ -412,6 +415,17 @@ ResolvedType TypeCatalog::resolveType(
         // validated use in generic shapes while rejecting raw borrowed views.
         if (candidate.isView() || candidate.name == "Span" || !candidate.viewScope.empty()) {
             return true;
+        }
+        if (candidate.name == "Fn") {
+            // A closure signature is not stored storage: the
+            // stored value is the owned fat pointer and a
+            // `ref` parameter/result is a view passed at call
+            // time (the typeContainsBorrowedStorage rule), so
+            // `Vec[fn() -> ref mut Pool[T, N]]` spelled in an
+            // annotation is the same type the inferred literal
+            // already produced. A borrow-capture closure type
+            // is a view Fn, caught above.
+            return false;
         }
         return std::any_of(candidate.params.begin(), candidate.params.end(), [&](const ResolvedType& param) {
             return self(self, param);

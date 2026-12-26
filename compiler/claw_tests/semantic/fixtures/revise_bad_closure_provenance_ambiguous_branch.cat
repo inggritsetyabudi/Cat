@@ -1,0 +1,16 @@
+// One branch borrows from a parameter, the other from a
+// local: the union is not provably parameter-only, so
+// returning the closure is CAT0202.
+fn make(text: ref String, choose: Bool) -> fn() -> USize {
+    if choose {
+        return move || text.len()
+    }
+    val local = "abcd".to_string()
+    val view = local.as_str()
+    return move || view.len()
+}
+fn main() -> Int32 {
+    val text = "xy".to_string()
+    println(make(ref text, true)())
+    return 0
+}

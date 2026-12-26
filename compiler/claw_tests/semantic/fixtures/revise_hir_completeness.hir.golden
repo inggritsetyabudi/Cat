@@ -1,4 +1,8 @@
 hir.module revise_hir_completeness
+hir.choice CStrError
+  InteriorNul
+  NotTerminated
+  hir.facts CStrError send=true sync=true
 hir.choice ArenaError
   StaleId
   ForeignId

@@ -125,7 +125,8 @@ std::string show_blocker(
         // (`StaleId` / `ForeignId` / `OutOfBounds`), the
         // construction form of a payload-less variant.
         const bool builtin_choice =
-            base == "Maybe" || base == "Result" || base == "ArenaError";
+            base == "Maybe" || base == "Result" || base == "ArenaError" ||
+            base == "CStrError";
         const LirChoice* choice = builtin_choice
             ? nullptr
             : find_direct_choice(program, base);

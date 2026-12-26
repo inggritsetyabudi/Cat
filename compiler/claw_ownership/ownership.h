@@ -3,7 +3,9 @@
 #include "claw_semantic/type_checking/types.h"
 
 #include <functional>
+#include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -66,6 +68,26 @@ struct BorrowToken {
     // carrierBindingKey.
     std::string captureSourceName;
     std::string captureSourceBindingIdentity;
+
+    // Diagnostic wording only: this guard came from a
+    // `move` capture of a carrier/view (`move || s[0]`), so
+    // an escape diagnostic must not call the closure a
+    // borrow-capture closure or tutor writing `move` -- it
+    // already is; the view bits were copied, the owner was
+    // not. Excluded from operator== like the fields above.
+    bool moveCarrierCapture = false;
+    // A reserved destination-place borrow: held only while
+    // an assignment's right-hand side evaluates, because
+    // the store address (`bags[0].value = ...`) is
+    // materialized before the value exists. It conflicts
+    // with a `ref mut` borrow or mutation of the same place
+    // in any branch of the value (a `push` that reallocates
+    // under the address, a `reset` that drops the payload
+    // the store then drops again), but not with a shared
+    // transient read that ends before the store, and not
+    // with another reservation. Excluded from operator==
+    // like borrowId.
+    bool reservedPlace = false;
 
     // Diagnostic metadata travels with the active token through branch snapshots.
     // It is deliberately excluded from semantic borrow identity.
@@ -261,6 +283,10 @@ struct CarrierAltGroup {
     size_t endSequence = 0;
 };
 
+// FnClaimSummary lives in types.h: the summary travels
+// in an exported signature across the module boundary.
+struct ClaimEnv;
+
 class OwnershipChecker {
 public:
     void check(ModuleDecl* module, const SemanticAnalyzer& semantic);
@@ -400,6 +426,107 @@ private:
     std::unordered_set<std::string> closureReturnClaimUnknownKeys;
     std::optional<std::vector<BorrowToken>>
     closureReturnStaticClaims(const Expr* source) const;
+    // Per-declaration summaries of this module, computed
+    // by a fixpoint over the bodies before checking, and
+    // the declarations themselves for instantiation
+    // rechecks (a callee whose `fn` parameter is handed a
+    // proven claiming closure is rechecked with that
+    // summary seeded, so two live claims through the
+    // parameter conflict at `check`).
+    std::unordered_map<std::string, FnClaimSummary>
+        fnClaimSummaries;
+    std::unordered_map<std::string, FnDecl*>
+        fnDeclsByIdentity;
+    // Binding summaries by backend binding key (a place
+    // summary keys on root key + "|" + path), by name for
+    // the function being checked (parameters have no
+    // binding key), and the seed a recheck hands the next
+    // checkFnDecl.
+    std::unordered_map<std::string, FnClaimSummary>
+        claimSummaryByKey;
+    std::unordered_set<std::string> claimSummaryUnknownKeys;
+    std::unordered_map<std::string, FnClaimSummary>
+        claimSummaryByName;
+    std::unordered_map<std::string, FnClaimSummary>
+        pendingParamClaimSeed;
+    std::unordered_set<std::string> claimRecheckVisited;
+    // Declarations whose body may claim a static root
+    // (directly, through a parameter closure, or through
+    // a bound dispatch): a generic instantiation or a
+    // call while the caller holds a claim live rechecks
+    // exactly those bodies, never every generic call.
+    std::unordered_set<std::string> fnMayClaim;
+    // Seeds a recheck hands the next checkFnDecl: the
+    // concrete type bindings of a generic instantiation
+    // (so a bound dispatch in the body resolves to the
+    // one admitted implementation) and the static roots
+    // the caller already holds live (so a claim inside
+    // the callee conflicts with them at `check`).
+    std::unordered_map<std::string, ResolvedType>
+        pendingTypeBindingSeed;
+    std::unordered_map<std::string, ResolvedType>
+        claimTypeBindings;
+    std::set<std::string> pendingLiveClaimRoots;
+    FnClaimSummary claimSummaryOf(const Expr* expr) const;
+    FnClaimSummary claimSummaryIn(const Expr* expr,
+                                  const ClaimEnv& env,
+                                  size_t depth) const;
+    std::optional<std::set<std::string>> viewClaimsIn(
+        const Expr* expr, const ClaimEnv& env,
+        size_t depth) const;
+    void claimEnvBlock(const BlockStmt* block, ClaimEnv& env,
+                       std::vector<FnClaimSummary>& returns,
+                       size_t depth,
+                       bool closureReturns = false) const;
+    // Summary of the claim obtaining `expr`'s value
+    // makes, spelled at depth 1: the summary a closure
+    // returning this value carries. Concrete roots, a
+    // parameter dependency when the claim flows through
+    // an input closure, and dispatch terms all travel;
+    // unknown provenance poisons.
+    FnClaimSummary claimEventSummaryIn(
+        const Expr* expr, const ClaimEnv& env,
+        size_t depth) const;
+    // The summary a call to this signature returns:
+    // the local fixpoint's, or the nested summary an
+    // imported signature carries from its export walk.
+    std::optional<FnClaimSummary> claimSummaryForSignature(
+        const FunctionSignature* sig) const;
+    std::vector<FnClaimSummary> claimCallInputs(
+        const CallExpr* call,
+        const std::optional<MethodSignature>& methodSignature,
+        const ClaimEnv& env, size_t depth) const;
+    // Resolve bound-dispatch terms in a summary to the
+    // one admitted implementation's summary at this
+    // instantiation. A term whose receiver is still
+    // generic stays symbolic; a concrete receiver with
+    // no unique proven implementation poisons the
+    // summary instead of guessing a root.
+    FnClaimSummary resolveClaimDispatches(
+        FnClaimSummary summary, int depth = 0) const;
+    // Type bindings of one call, from the signature's
+    // parameter/receiver patterns against the actual
+    // argument types (explicit type arguments first).
+    std::unordered_map<std::string, ResolvedType>
+    claimCallTypeBindings(
+        const CallExpr* call, const FunctionSignature* sig,
+        const std::optional<MethodSignature>& methodSignature)
+        const;
+    void recordClaimSummary(const std::string& key,
+                            const std::string& name,
+                            const FnClaimSummary& summary);
+    void computeFnClaimSummaries(ModuleDecl* module);
+    void maybeRecheckClaimInstantiation(
+        CallExpr* call, const FunctionSignature* signature,
+        const std::optional<MethodSignature>& methodSignature);
+    // An imported callee's claim effects (its body is in
+    // another module, so no recheck is possible): two
+    // simultaneously live claims of one root inside it,
+    // or one claim while the caller holds that root
+    // live, reject CAT0202 at the call.
+    void checkClaimEffects(
+        CallExpr* call, const FunctionSignature* signature,
+        const std::optional<MethodSignature>& methodSignature);
     // Capture tokens whose owner binding left its scope before
     // any carrier adopted the closure (a branch-local owner
     // whose container value flows out of an `if`/`pick`
@@ -425,6 +552,16 @@ private:
     // modules' same-named statics stay distinct roots.
     std::string moduleName;
     size_t loopDepth = 0;
+    // Depth inside a branch a literal condition proves
+    // dead (`if false { ... }`, `loop false { ... }`).
+    // Only a reserved destination-place conflict is
+    // suppressed there: the reservation exists for the
+    // store after the value, and a mutation on a path that
+    // never runs cannot invalidate its address, so the
+    // dead-branch form stays legal exactly as the last-use
+    // release proof already treats it. Every other borrow
+    // conflict in a dead branch still reports, as before.
+    size_t deadBranchDepth = 0;
     // The synthetic capture-use expression has no AST node MIR
     // lowering could key a flag clear on; the closure expression
     // itself carries that record instead.
@@ -483,9 +620,26 @@ private:
     // carrier's previous captures (a rebind), then tag the
     // captures a closure literal in the value created. Cloning
     // before the kill keeps `f = stash(f)` guarded.
+    // True when a capture token's root is a parameter or a
+    // static claim: implicit fn provenance from that source
+    // may cross the frame (Setya, 2026-12-26), and the
+    // caller guards the owner while the closure lives.
+    bool tokenRootIsParameterOrStatic(
+        const BorrowToken& token) const;
+    // Conflict wording: when the live borrow guards a
+    // closure (implicit fn provenance), the diagnostic is
+    // the CAT0202 borrow-conflict family with the
+    // owning-capture tutor, whatever the action was.
+    std::string ownerConflictMessage(
+        std::string_view ownerName, const BorrowToken& token,
+        std::string_view action) const;
+    std::string pathConflictMessage(
+        std::string_view target,
+        const BorrowToken& token) const;
     void adoptClosureValue(const Expr* source,
                            const std::string& carrierKey,
-                           size_t frameDepth);
+                           size_t frameDepth,
+                           const std::string& carrierName = {});
     // True when a value of this type may hold a closure anywhere
     // inside it, following shape fields and choice payloads as
     // well as type parameters (`Holder`, `Maybe[fn(..)]`,
@@ -585,14 +739,19 @@ private:
     // True when this pick branch actually moves/drops an
     // owned payload out of the scrutinee: a variant whose
     // payload contains owned storage, or a catch-all
-    // (wildcard/binding) that may match such a variant. A
-    // payload-less or plain-payload variant leaves the
+    // wildcard whose remaining variants (those no earlier
+    // branch covers) may carry owned storage. A
+    // payload-less or plain-payload variant -- and a
+    // wildcard left with only such variants, like `_`
+    // after `Some(s)` on `Maybe[String]` -- leaves the
     // scrutinee value in place, so that branch starts from
     // the pre-pick state and a write-back in every
     // consuming branch makes the holder readable again
-    // after the pick (integrasi30 pick reinitialization).
-    bool pickBranchConsumesScrutinee(const PickBranch& branch,
-                                     const ResolvedType& pickedType);
+    // after the pick (integrasi30 pick reinitialization,
+    // wildcard form integrasi32).
+    bool pickBranchConsumesScrutinee(
+        const std::vector<PickBranch>& branches, size_t branchIndex,
+        const ResolvedType& pickedType);
     void registerTuplePatternBindings(const PickPattern* pattern, const ResolvedType& type);
     // Registers every binding in a pick pattern tree with its payload
     // type, recursing through nested variant and tuple patterns.

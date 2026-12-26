@@ -1,0 +1,12 @@
+// Two live claims through an imported contract implementation reject at check.
+import src.lib.{ make_impl, GrabMaker }
+
+fn main() -> Int32 {
+    val i = make_impl()
+    val grab = i.make()
+    val a = grab()
+    val b = grab()
+    println(a.len())
+    println(b.len())
+    return 0
+}

@@ -189,9 +189,30 @@ void validate_capture_use(
                     find_direct_static(
                         context.program, outlined.moduleName,
                         call->builtinReceiver->text) != nullptr;
+                // Read-only builtin methods on a captured
+                // `ref mut` carrier (`v.len()` where `v` is
+                // `ref mut String`): the receiver spelling
+                // alone is not a mutation. Exact suffixes
+                // only, so `.get_mut`/`.try_get_mut` stay
+                // mutating below.
+                const auto tag_ends_with =
+                    [&tag](const std::string& suffix) {
+                        return tag.size() >= suffix.size() &&
+                            tag.compare(tag.size() - suffix.size(),
+                                        suffix.size(), suffix) == 0;
+                    };
+                const bool read_only_builtin =
+                    tag_ends_with(".len") ||
+                    tag_ends_with(".is_empty") ||
+                    tag_ends_with(".contains") ||
+                    tag_ends_with(".get") ||
+                    tag_ends_with(".try_get") ||
+                    tag_ends_with(".span") ||
+                    tag_ends_with(".as_str") ||
+                    tag_ends_with(".show");
                 if (call->builtinReceiver.has_value() &&
                     is_capture(*call->builtinReceiver) &&
-                    !static_pool_take &&
+                    !static_pool_take && !read_only_builtin &&
                     (starts_with(
                          normalize_direct_type(call->builtinReceiver->type),
                          "ref mut ") ||

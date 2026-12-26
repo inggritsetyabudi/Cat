@@ -10,9 +10,9 @@ The frontend currently enforces these core rules:
 - lexical `ref` / `ref mut` borrow checking for local bindings
 - validation for safe borrow returns
 - raw-address fencing in safe code paths
-- typed external contracts: `foreign c { ... }` signatures live only in code (PRD section 22 point 6); `claw.toml` holds configuration and, once pinned, linking options only — a signature-shaped entry there is a generic unknown-key config error tutoring `foreign c`
+- typed external contracts: `foreign c { ... }` signatures live only in code (PRD section 22 point 6); `claw.toml` holds configuration and `[link] libraries` only — a signature-shaped entry there is a generic unknown-key config error tutoring `foreign c`
 - canonical type layout, aggregate ABI pass classification, and linkage metadata across MIR and LIR
-- foreign ABI hardening so `foreign c` signatures only accept the proven scalar boundary types
+- foreign ABI hardening so `foreign c` signatures only accept the proven scalar boundary types plus the confined borrowed `raw CStr` parameter
 - explicit drop scheduling for reassignment, block exit, `return`, and loop-control exits
 
 Regression coverage now exists for:
@@ -57,7 +57,7 @@ bash compiler/claw_tests/run_all_tests.sh
 ## Current Notes
 
 - MIR and LIR preserve explicit raw-region tagging across nested control-flow blocks, so unsafe boundaries remain visible before backend lowering.
-- dependency-backed external calls without a `foreign c` signature are rejected by name at admission; the typed `foreign c` scalar slice inside `raw { }` is the only external-call surface that lowers.
-- `foreign c` calls carry typed signatures plus ABI and symbol metadata through MIR and LIR; the scalar slice lowers natively against the default libc, and non-libc linking stays staged by name (linking keys unpinned).
-- `foreign c` signatures are forced onto the proven scalar boundary types in the frontend, so internal string/view types and handles cannot masquerade as foreign values.
+- dependency-backed external calls without a `foreign c` signature are rejected by name at admission; the typed `foreign c` scalar and borrowed-`raw CStr`-parameter slice inside `raw { }` is the only external-call surface that lowers.
+- `foreign c` calls carry typed signatures plus ABI and symbol metadata through MIR and LIR; the scalar slice lowers natively against the default libc, a borrowed `raw CStr` parameter from `as_c_str()` -> `Result[raw CStr, CStrError]` is confined to the foreign argument in `raw { }` (owner unmutated in scope; interior NUL / unterminated view named failures; no allocation/copy), and `[link] libraries = [...]` links validated bare non-libc names including libm; `raw CStr` return/callback/variadic and search paths stay rejected by name.
+- `foreign c` signatures are forced onto the proven scalar boundary types plus the confined borrowed `raw CStr` parameter in the frontend, so internal string/view types and handles cannot masquerade as foreign values (text never converts implicitly; only the `as_c_str()` `Ok` payload crosses).
 - the frontend supports the only backend (`llvm-direct-lld`); remaining cleanup is tracked in STATUS and the syntax appendix, not claimed settled here.

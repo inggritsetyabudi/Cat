@@ -29,6 +29,23 @@ ResolvedType makeStrViewType() {
     return type;
 }
 
+// `Result[raw CStr, CStrError]`: the Ok payload is a borrowed
+// C string pointer into the receiver text (view kind `raw`, so
+// diagnostics spell it `raw CStr` while the IR spelling stays
+// `CStr`); the Fail payload is the builtin CStrError choice.
+ResolvedType makeCStrResultType() {
+    ResolvedType payload;
+    payload.name = "CStr";
+    payload.viewKind = "raw";
+    payload.category = TypeCategory::View;
+    ResolvedType result;
+    result.name = "Result";
+    result.category = TypeCategory::Owned;
+    result.params.push_back(payload);
+    result.params.push_back(makePlainType("CStrError"));
+    return result;
+}
+
 ResolvedType asViewType(const ResolvedType& base, const std::string& viewKind) {
     ResolvedType adapted = base;
     adapted.viewKind = viewKind;
@@ -111,17 +128,20 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
         addSizedRefMethods("Set");
         addSizedRefMethods("Queue");
 
-        // `as_c_str` appears only in the PRD section 15 example; its
-        // semantics are not ratified (NUL-termination guarantee vs
-        // copy, interior NUL policy, ownership/lifetime/mutability
-        // of the result). Registered staged on text receivers so
-        // sema rejects it by name with that boundary instead of a
-        // generic missing-method error; no CStr value can be
-        // produced until Setya ratifies those points.
+        // `as_c_str` (Setya, 2026-12-26): a borrowed `raw CStr`
+        // for `foreign c` / `raw` use only. The result is
+        // must-use `Result[raw CStr, CStrError]`: Ok borrows the
+        // receiver bytes with no allocation and no copy (the
+        // terminator is part of the text representation), Fail
+        // is InteriorNul or NotTerminated, never a truncation or
+        // a silent panic. The borrow is bound to the receiver
+        // (viewReturnFromReceiver), so the owner cannot mutate,
+        // move or drop while the result is live, and sema
+        // confines the payload to foreign call arguments.
         for (const std::string receiverName : {"Str", "String"}) {
             entries.push_back(BuiltinMethodSpec{
                 receiverName, "as_c_str", "ref", {},
-                makePlainType("CStr"), std::nullopt, false, true});
+                makeCStrResultType(), std::nullopt, true, false});
         }
 
         addTextSearchMethods("Str");
@@ -195,17 +215,6 @@ std::string unratifiedBuiltinMethodMessage(
             "arithmetic), floats follow IEEE 754 and never panic on overflow, "
             "and Bool/Unit/text have no arithmetic; the ordinary operators "
             "panic on integer overflow in every mode.";
-    }
-    if (methodName == "as_c_str") {
-        return call + " is not available in Cat yet: producing a "
-               "`raw CStr` from Cat text is staged, because the PRD "
-               "section 15 example does not ratify how NUL termination "
-               "is guaranteed (copy or storage guarantee), what an "
-               "interior NUL byte does, or who owns the result and "
-               "whether C may write through it. Hint: keep text as "
-               "`Str`/`String` and pass scalars (for example a length) "
-               "across the `foreign c` boundary today; there is no "
-               "implicit text-to-`raw CStr` conversion.";
     }
     if (receiverName == "Vec" &&
                (methodName == "truncate" || methodName == "clear" ||

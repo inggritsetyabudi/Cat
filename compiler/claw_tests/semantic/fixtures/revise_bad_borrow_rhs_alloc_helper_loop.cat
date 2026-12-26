@@ -1,0 +1,34 @@
+// Allocating, a helper taking the owner by ref mut, and
+// a loop body are the same owner mutation inside a
+// branch of the value a live carrier is written through.
+fn wipe(pool: ref mut Pool[Maybe[String], 3]) {
+    pool.reset()
+}
+
+fn consume(cell: ref mut Maybe[String], value: Maybe[String]) -> Int32 {
+    pick cell {
+        Some(text) { println(text.len()) }
+        None { println("none") }
+    }
+    pick value {
+        Some(text) { println(text.len()) }
+        None { println("empty") }
+    }
+    return 0
+}
+
+fn main() -> Int32 {
+    var pool: Pool[Maybe[String], 3] = Pool[Maybe[String], 3].new()
+    val id = pool.alloc(Some("aa".to_string()))
+    val flag = pool.len() == 1
+    var cell = pool.get_mut(id)
+    cell = if flag {
+        val other = pool.alloc(Some("cc".to_string()))
+        println(pool.len())
+        None
+    } else {
+        Some("bb".to_string())
+    }
+    println(pool.len())
+    return 0
+}

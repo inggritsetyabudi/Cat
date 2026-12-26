@@ -425,7 +425,7 @@ bool SemanticAnalyzer::validateArenaPayloadType(const ResolvedType& type, const 
         static const std::unordered_set<std::string> validLeaves = {
             "Bool", "Char", "Int8", "UInt8", "Int16", "UInt16", "Int32", "UInt32",
             "Int64", "UInt64", "Int128", "UInt128", "USize", "Float32", "Float64",
-            "String", "ArenaError", "Unit"};
+            "String", "ArenaError", "CStrError", "Unit"};
         if (validLeaves.contains(base) && current.params.empty()) {
             return true;
         }

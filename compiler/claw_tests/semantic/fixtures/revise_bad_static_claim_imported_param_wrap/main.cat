@@ -1,0 +1,11 @@
+// Two live claims through an imported parameter maker wrap reject at check.
+import src.lib.{ make_grabber, wrap_maker }
+
+fn main() -> Int32 {
+    val grab = wrap_maker(|| make_grabber())
+    val a = grab()
+    val b = grab()
+    println(a.len())
+    println(b.len())
+    return 0
+}

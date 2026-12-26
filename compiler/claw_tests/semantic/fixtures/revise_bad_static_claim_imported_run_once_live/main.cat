@@ -1,0 +1,12 @@
+// An imported callee claiming once through its
+// parameter while the caller holds the same root live
+// rejects at check.
+import src.lib.{ make_grabber, run_once }
+
+fn main() -> Int32 {
+    val grab = make_grabber()
+    val a = grab()
+    val r = run_once(make_grabber())
+    println(a.len())
+    return r
+}

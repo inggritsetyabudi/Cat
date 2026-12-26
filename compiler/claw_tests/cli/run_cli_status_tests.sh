@@ -629,6 +629,18 @@ if HOME="$fake_home" "$CLAW_EXE" clean "$clean_init_dir" >"$clean_out" 2>"$clean
   fail "clean accepted a folder containing the home folder"
 fi
 [[ -f "$fake_home/target/debug/keep" ]] || fail "clean on a home ancestor removed artifacts"
+# A bogus HOME cannot switch the home guard off: on POSIX
+# the passwd home for the real uid is unioned in, so
+# cleaning a folder containing it still refuses by name.
+if [[ "$IS_POSIX" -eq 1 ]]; then
+  passwd_home="$(python3 -c 'import pwd, os; print(pwd.getpwuid(os.getuid()).pw_dir)')"
+  if [[ "$passwd_home" != "/" && -d "$passwd_home" ]]; then
+    if HOME="/nonexistent-claw-home" USERPROFILE="/nonexistent-claw-home" "$CLAW_EXE" clean "$passwd_home" >"$clean_out" 2>"$clean_err"; then
+      fail "clean with bogus HOME accepted the passwd home folder"
+    fi
+    grep -Fq "home folder" "$clean_err" || fail "bogus-HOME clean rejection does not name the home folder"
+  fi
+fi
 if "$CLAW_EXE" clean / >"$clean_out" 2>"$clean_err"; then
   fail "clean accepted the filesystem root"
 fi

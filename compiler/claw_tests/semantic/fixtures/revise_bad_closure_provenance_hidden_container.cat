@@ -1,0 +1,15 @@
+// Provenance hidden inside a container still guards the
+// source: mutating it while the container lives is
+// CAT0202.
+fn make_box(text: ref String) -> Vec[fn() -> USize] {
+    var box: Vec[fn() -> USize] = vec[]
+    box.push(move || text.len())
+    return box
+}
+fn main() -> Int32 {
+    var text = "abcd".to_string()
+    val box = make_box(ref text)
+    text = "x".to_string()
+    println(box[0]())
+    return 0
+}

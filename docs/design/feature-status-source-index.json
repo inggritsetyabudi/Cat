@@ -1548,8 +1548,8 @@
       "id": "G2-PRD-15-CONFIG-LINK",
       "source": "PRD:15",
       "source_anchor": "docs/design/prd/PRD.md#15-foreign-c-annotation-dan-rewrite",
-      "requirement_description": "claw.toml hanya menyimpan konfigurasi dan opsi link (pustaka/path), bukan signature.",
-      "source_excerpt": "`claw.toml` hanya menyimpan konfigurasi dan opsi link (pustaka, path), bukan signature."
+      "requirement_description": "claw.toml hanya menyimpan konfigurasi dan opsi link ([link] libraries nama polos tervalidasi; search path ditolak bernama staged), bukan signature.",
+      "source_excerpt": "`claw.toml` hanya menyimpan konfigurasi dan opsi link, bukan signature."
     },
     {
       "id": "G2-PRD-15-CONFIG-DUPLICATE",

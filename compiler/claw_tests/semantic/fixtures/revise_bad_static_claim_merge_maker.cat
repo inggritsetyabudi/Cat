@@ -1,0 +1,28 @@
+// A branch merge of a claiming literal and a maker
+// result carries the root from either side.
+static pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+
+fn claim() -> ref Pool[Int32, 4] {
+    var handle = pool.take()
+    val id = handle.alloc(41)
+    println(handle.get(id))
+    return ref handle
+}
+
+fn make_grabber() -> fn() -> ref Pool[Int32, 4] {
+    return || claim()
+}
+
+fn main() -> Int32 {
+    val flag = true
+    val grab = if flag {
+        || claim()
+    } else {
+        make_grabber()
+    }
+    val first = grab()
+    val second = grab()
+    println(first.len())
+    println(second.len())
+    return 0
+}

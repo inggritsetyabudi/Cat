@@ -773,30 +773,53 @@ bool pickConsumesScrutinee(
 bool pickBranchConsumesScrutinee(
     const SemanticAnalyzer& sema,
     const ResolvedType& pickedType,
-    const PickBranch& branch) {
-    const PickPattern* pattern = branch.pattern.get();
-    if (!pattern || pattern->kind != PickPatternKind::Variant) {
-        return true;
-    }
+    const std::vector<PickBranch>& branches, size_t branchIndex) {
+    const PickPattern* pattern = branches[branchIndex].pattern.get();
     const ChoiceInfo* choiceInfo =
         sema.lookupChoiceForType(pickedType);
     if (!choiceInfo) {
         return true;
     }
-    const auto variantIt = choiceInfo->variants.find(pattern->name);
-    if (variantIt == choiceInfo->variants.end()) {
-        return true;
-    }
     const auto choiceBindings =
         buildTypeBindings(choiceInfo->typeParams, pickedType.params);
-    for (const ResolvedType& payload :
-         variantIt->second.payloadTypes) {
-        if (sema.pickTypeContainsOwned(
-                substituteType(payload, choiceBindings))) {
+    const auto variantConsumes = [&](const std::string& name) {
+        const auto variantIt = choiceInfo->variants.find(name);
+        if (variantIt == choiceInfo->variants.end()) {
             return true;
         }
+        for (const ResolvedType& payload :
+             variantIt->second.payloadTypes) {
+            if (sema.pickTypeContainsOwned(
+                    substituteType(payload, choiceBindings))) {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (pattern && pattern->kind == PickPatternKind::Variant) {
+        return variantConsumes(pattern->name);
     }
-    return false;
+    if (pattern && pattern->kind == PickPatternKind::Wildcard) {
+        // Mirror of the ownership rule: the wildcard
+        // consumes only when a variant no earlier branch
+        // covers carries owned storage.
+        std::unordered_set<std::string> covered;
+        for (size_t i = 0; i < branchIndex; ++i) {
+            const PickPattern* earlier = branches[i].pattern.get();
+            if (earlier &&
+                earlier->kind == PickPatternKind::Variant) {
+                covered.insert(earlier->name);
+            }
+        }
+        for (const auto& [name, variant] : choiceInfo->variants) {
+            (void)variant;
+            if (!covered.contains(name) && variantConsumes(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    return true;
 }
 
 bool pickPatternHasNested(const PickPattern* pattern, bool topLevel) {
@@ -1090,13 +1113,45 @@ bool lowerPickDecisionTree(
                     mirPlaceKind(&bindingType));
             }
             pickCase.bindingBorrowed = plan.bindingBorrowed;
+            pickCase.consumesScrutinee = std::any_of(
+                plan.payloadTypes.begin(), plan.payloadTypes.end(),
+                [&](const ResolvedType& payload) {
+                    return sema.pickTypeContainsOwned(payload);
+                });
             cases.push_back(std::move(pickCase));
             plans.push_back(std::move(plan));
+        }
+        // The wildcard case consumes the column only when a
+        // variant no named row covers carries owned storage;
+        // left with payload-less/plain variants it moves
+        // nothing, exactly like spelling them by name, so
+        // the holder stays readable after a write-back in
+        // every consuming branch.
+        bool wildcardConsumes = true;
+        if (choiceInfo) {
+            const auto choiceBindings = buildTypeBindings(
+                choiceInfo->typeParams, column.type.params);
+            wildcardConsumes = false;
+            for (const auto& [name, variant] : choiceInfo->variants) {
+                if (std::find(presentTags.begin(), presentTags.end(),
+                              name) != presentTags.end()) {
+                    continue;
+                }
+                for (const ResolvedType& payload :
+                     variant.payloadTypes) {
+                    if (sema.pickTypeContainsOwned(substituteType(
+                            payload, choiceBindings))) {
+                        wildcardConsumes = true;
+                    }
+                }
+            }
         }
         std::string wildcardLabel;
         if (hasWildcardRow) {
             wildcardLabel = context.blockName("pick_wildcard");
-            cases.push_back(MirPickCase{"_", {}, wildcardLabel, {}});
+            MirPickCase wildcardCase{"_", {}, wildcardLabel, {}};
+            wildcardCase.consumesScrutinee = wildcardConsumes;
+            cases.push_back(std::move(wildcardCase));
         }
         MirPickInst split{column.value, cases};
         split.consumesScrutinee = column.ownedByPattern &&
@@ -1187,7 +1242,7 @@ bool lowerPickDecisionTree(
                         const PickPattern* pattern = row.patterns[splitColumn];
                         return pattern && pattern->kind == PickPatternKind::Binding;
                     });
-                if (!anyBindingRow) {
+                if (!anyBindingRow && wildcardConsumes) {
                     appendDropForValue(
                         context, caseBlock, column.value.text, column.type,
                         column.value.bindingKey, false, true);

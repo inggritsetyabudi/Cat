@@ -1,0 +1,94 @@
+// The nested static-claim summary of every maker here
+// travels in its exported signature, so a second live
+// claim at the importer rejects CAT0202 at `check`
+// instead of panicking after check/build passed.
+static pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+
+fn claim() -> ref Pool[Int32, 4] {
+    var handle = pool.take()
+    val id = handle.alloc(41)
+    println(handle.get(id))
+    return ref handle
+}
+
+share fn make_grabber() -> fn() -> ref Pool[Int32, 4] {
+    return || claim()
+}
+
+share fn make_generic[T](_: T) -> fn() -> ref Pool[Int32, 4] {
+    return || claim()
+}
+
+share fn identity[T](value: T) -> T {
+    return value
+}
+
+share shape Holder {
+    share f: fn() -> ref Pool[Int32, 4]
+}
+
+share fn make_holder() -> Holder {
+    return Holder { f: make_grabber() }
+}
+
+share fn pass(g: fn() -> ref Pool[Int32, 4]) -> fn() -> ref Pool[Int32, 4] {
+    return g
+}
+
+share fn wrap_maker(m: fn() -> fn() -> ref Pool[Int32, 4]) -> fn() -> ref Pool[Int32, 4] {
+    return m()
+}
+
+share fn make_outer() -> fn() -> fn() -> ref Pool[Int32, 4] {
+    return || make_grabber()
+}
+
+share shape Maker {
+    share x: Int32
+}
+
+implements Maker {
+    share fn make(self: ref) -> fn() -> ref Pool[Int32, 4] {
+        return make_grabber()
+    }
+}
+
+share fn make_maker() -> Maker {
+    return Maker { x: 1 }
+}
+
+share fn run_twice(g: fn() -> ref Pool[Int32, 4]) -> Int32 {
+    val a = g()
+    val b = g()
+    println(a.len())
+    println(b.len())
+    return 0
+}
+
+share fn run_once(g: fn() -> ref Pool[Int32, 4]) -> Int32 {
+    val a = g()
+    println(a.len())
+    return 0
+}
+
+share contract GrabMaker {
+    fn make(self: ref) -> fn() -> ref Pool[Int32, 4]
+}
+
+share shape Impl {
+    share x: Int32
+}
+
+implements Impl with GrabMaker {
+    fn make(self: ref) -> fn() -> ref Pool[Int32, 4] {
+        return make_grabber()
+    }
+}
+
+share fn make_impl() -> Impl {
+    return Impl { x: 1 }
+}
+
+share fn make_via[T](x: ref T) -> fn() -> ref Pool[Int32, 4] with T: GrabMaker {
+    return x.make()
+}

@@ -494,15 +494,20 @@ plus gerbang MIR (§3.4), bukan spesifikasi akhirnya.
   diagnostiknya masih berbunyi "unsupported for native
   compilation" (§6 butir 10).
 - **L3 — Admission foreign/raw.** Panggilan eksternal opaque/raw-only
-  di luar `raw`, signature di luar skalar yang diakui, dan
-  `raw CStr` pada panggilan yang terjangkau ditolak bernama di
-  admission (`admission_foreign.cpp`) karena semantik
-  NUL/ownership/lifetime CStr belum diratifikasi. Deklarasi
-  `raw CStr` kini disegel lebih dulu di sema pada deklarasinya,
-  dipakai atau tidak (`sema/sema_top_level.cpp`, ditolak bernama),
-  jadi deklarasi mati tidak lagi lolos `check`+build seperti pada
-  audit 23 Des 2026 (§6 butir 4 tertutup); admission tetap jaring
-  kedua untuk panggilan terjangkau.
+  di luar `raw` dan signature di luar batas yang diakui ditolak
+  bernama di admission (`admission_foreign.cpp`). Sejak keputusan
+  Setya 26 Des 2026 batas itu mencakup parameter `raw CStr`
+  pinjaman dari `as_c_str()` -> `Result[raw CStr, CStrError]`:
+  sema mengurung payload hanya sebagai argumen foreign di `raw`
+  selagi owner tidak dimutasi/dipindah/drop (simpan/return/
+  closure/generik/anotasi ditolak `CAT0115`), builder membuktikan
+  terminator + ketiadaan NUL interior dengan scan O(n) tanpa
+  alokasi/salinan (`Fail(InteriorNul)`/`Fail(NotTerminated)`),
+  dan admission menerima argumen `CStr` hanya pada panggilan
+  eksternal di region raw; return `raw CStr`/callback/variadic
+  tetap ditolak bernama di sema pada deklarasi dan di admission
+  sebagai jaring kedua. Provenance penuh payload dibuktikan
+  sema/ownership, bukan admission sendirian.
 - **L4 — Monomorphisasi tertutup.** Instansiasi generik yang
   di-lower adalah himpunan konkret yang terdaftar; template tak
   terpakai dibuang; argumen tipe yang tidak bisa diresolusi native
@@ -769,7 +774,7 @@ ada hari ini. Jenis bukti tidak boleh dicampuradukkan:
 | S1–S2, S4, S7 | Sema menolak bernama | Fixture frontend; probe audit (layout cycle, pick non-exhaustive, siklus import, must-use) |
 | S3/O4 | Sema CAT0114 + ownership escape | Fixture + probe borrow audit 81/97 ditolak di `check`; counterexample choice-`Span` yang dulu menggugurkannya ditutup PR #101 sebagai fixture penolakan (§1.3) |
 | S5 | Sema definisi generik/derive | Fixture generic_contracts; `@derive(Default)` choice ditolak sema `CAT0109` di `check` (§6 butir 4 tertutup) |
-| S6/L3 | Sema + admission foreign | Audit FFI 23 Des: 72 probe, 70 benar, 2 false-accept deklarasi `raw CStr` mati — kini disegel di deklarasi sema (§6 butir 4 tertutup); ABI batas exact |
+| S6/L3 | Sema + admission foreign | Audit FFI 23 Des: 72 probe, 70 benar, 2 false-accept deklarasi `raw CStr` mati — disegel di deklarasi sema (§6 butir 4 tertutup); 26 Des 2026 parameter `raw CStr` pinjaman `as_c_str()` native terkurung + `[link] libraries`, return/callback/variadic tetap `CAT0115`, fixture exact debug+release; ABI batas exact |
 | O1, O3, O5 | Ownership checker CAT0201/CAT0202 | Probe borrow/dataflow audit; fixture last-use/rebind; gerbang MIR M2–M3 sebagai pemeriksa kedua |
 | O2 | Ownership CAT0200 + admission L2 | Fixture uninit; celah short-circuit audit 23 Des ditutup join jalur skip di ownership, admission tetap jaring kedua (§6 butir 3 tertutup) |
 | O6/B4 | Sema static + atomik builder | Fixture Pool static `take()`; probe `take()` dua kali tertolak build |
@@ -810,8 +815,11 @@ dikutip seolah berlaku:
 - **ABI.** ABI Cat-internal (layout, klasifikasi pass, nama simbol)
   belum stabil dan bukan kontrak publik; mencampur objek dari versi
   compiler berbeda, atau menebak layout dari luar, di luar jaminan.
-  Batas foreign hanya skalar yang diakui; agregat/`Bool`/`Char`/
-  integer kecil/callback/variadic/`raw CStr` belum kontrak.
+  Batas foreign hanya skalar yang diakui plus parameter `raw CStr`
+  pinjaman terkurung dari `as_c_str()` (26 Des 2026); agregat/
+  `Bool`/`Char`/integer kecil/callback/variadic/return `raw CStr`
+  belum kontrak. C yang menulis melalui pointer pinjaman itu
+  melanggar kontrak raw/foreign, bukan fitur.
 - **Bug trusted base.** Miscompile LLVM/LLD, bug glibc/allocator,
   bug kernel/hardware, dan UB di bootstrap C++ compiler menggugurkan
   jaminan (§2). Sanitizer CI mengurangi risiko terakhir, tidak

@@ -1,0 +1,21 @@
+// The wildcard may still match `other(String)`, whose
+// owned payload the branch drops, so the holder stays
+// consumed and reading it after the pick is CAT0201 --
+// unlike a wildcard left with only payload-less variants.
+choice Slot { full(String), other(String) }
+
+fn main() -> Int32 {
+    var holder: Slot = full("hi".to_string())
+    pick holder {
+        full(s) {
+            println(s.len())
+            holder = full(s)
+        }
+        _ { println(0) }
+    }
+    pick holder {
+        full(s) { println(s.len()) }
+        other(s) { println(s.len()) }
+    }
+    return 0
+}

@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <tuple>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -306,6 +307,178 @@ std::optional<std::set<size_t>> evaluateViewSources(
     const std::unordered_map<std::string, std::set<size_t>>&
         calleeSources);
 
+// Nested static-claim summary of a value that may hold
+// a closure: for each place path inside the value
+// ("" for the value itself, ".f" for a shape field,
+// "[]" for an element/payload) and each call depth
+// (1 = calling the value, 2 = calling what that call
+// returns, ...), the static Pool roots a result at
+// that depth is proven to exclusively claim, plus the
+// symbolic parameter dependencies a function summary
+// carries (depth key 0 = every depth; a dependency
+// (path, i, delta) at depth d means the claims of
+// input i's subvalue at `path`, at depth d + delta,
+// flow here, the receiver counting
+// as input 0). This is what lets a claim propagate
+// through a maker returning a closure
+// (`make_grabber()`, triple nesting), a generic or
+// parameter forwarder (`identity[fn...](|| claim())`,
+// `pass(maker)`), and a field (`holder.f`), instead
+// of only a closure literal bound directly. Unknown
+// provenance is never guessed: it poisons the summary
+// and call results keep unknown provenance, exactly
+// as a `fn` parameter did before.
+//
+// The summary lives in the signature (not only in the
+// ownership checker) so an exported maker carries it
+// across the module boundary: the workspace export
+// walk derives it from the defining body, in the same
+// deterministic form the local fixpoint computes, and
+// the importer's ownership checker applies it at the
+// call exactly as a local maker's summary. A bound
+// dispatch whose implementation is not known yet
+// (`x.make()` on `x: ref T` with `T: Maker`) rides as
+// a dispatch term: the subvalue at `path` is the
+// dispatch result's subvalue at `resultPath`, shifted
+// by `depthDelta` call depths, and the importer
+// resolves the one admitted implementation at the
+// instantiation instead of guessing a root.
+struct FnClaimSummary {
+    struct DispatchTerm {
+        std::string path;
+        std::string resultPath;
+        int depthDelta = 0;
+        // 0 = every depth; otherwise the term only
+        // contributes at this result depth (a parameter
+        // dependency at one specific depth selected it).
+        size_t onlyDepth = 0;
+        // The term names the claim obtaining the
+        // dispatch result makes (the implementation's
+        // claim effects), not the returned value's
+        // nested summary: a dispatch returning a view
+        // that claims through the implementation.
+        bool effect = false;
+        std::string contractName;
+        std::string contractIdentity;
+        std::string methodName;
+        ResolvedType receiverType;
+        std::vector<ResolvedType> contractArgs;
+        // One input summary per callee input, receiver
+        // first when the method has `self`.
+        std::vector<FnClaimSummary> inputs;
+    };
+    bool unknown = false;
+    std::map<std::string,
+             std::map<size_t, std::set<std::string>>>
+        claims;
+    // (place path inside the input, input index, depth
+    // delta): the result subvalue at the map key path
+    // claims what that input subvalue claims at the
+    // shifted depth.
+    std::map<std::string,
+             std::map<size_t,
+                      std::set<std::tuple<std::string, size_t,
+                                          int>>>>
+        paramDeps;
+    std::vector<DispatchTerm> dispatches;
+    bool hasClaims() const {
+        for (const auto& [path, byDepth] : claims) {
+            (void)path;
+            for (const auto& [depth, roots] : byDepth) {
+                (void)depth;
+                if (!roots.empty()) {
+                    return true;
+                }
+            }
+        }
+        return !dispatches.empty();
+    }
+    bool operator==(const FnClaimSummary& other) const;
+    bool operator!=(const FnClaimSummary& other) const {
+        return !(*this == other);
+    }
+};
+
+// Claim effects of calling a declaration: the maximum
+// number of simultaneously live exclusive claims of
+// each static root (and of each symbolic input claim
+// (i, delta): input i called delta depths deeper than
+// the call itself) the body may hold at once. A maker
+// that only returns a claiming closure has no effect;
+// a callee handed a claiming closure and claiming
+// through it twice while both results live has
+// (0, 1) -> 2, so the importer rejects the second
+// live claim at `check` even though the body is in
+// another module, and a single claim through it
+// conflicts with a claim the caller already holds
+// live. Sequential claims after the first result's
+// last use keep the maximum at 1: they stay legal to
+// compile and panic by the take-once contract.
+struct ClaimEffectSummary {
+    bool unknown = false;
+    std::map<std::string, size_t> rootLiveMax;
+    // Keyed by (place path in the input, input index,
+    // depth delta): a claim through `holder.f()` where
+    // `holder` is input 0 is (".f", 0, 1).
+    std::map<std::tuple<std::string, size_t, int>, size_t>
+        paramLiveMax;
+    // A bound dispatch whose result is claimed through
+    // inside the body: `depth` calls of the dispatch
+    // result claim, at most `liveMax` of them live.
+    struct DispatchEffect {
+        FnClaimSummary::DispatchTerm term;
+        size_t depth = 1;
+        size_t liveMax = 1;
+    };
+    std::vector<DispatchEffect> dispatches;
+    bool hasEffects() const {
+        return !rootLiveMax.empty() || !paramLiveMax.empty() ||
+            !dispatches.empty();
+    }
+    bool operator==(const ClaimEffectSummary& other) const;
+    bool operator!=(const ClaimEffectSummary& other) const {
+        return !(*this == other);
+    }
+};
+
+// The one claim-summary algebra, shared by the local
+// ownership fixpoint and the workspace export walk so
+// a summary means the same thing on both sides of a
+// module boundary. All operations are deterministic:
+// maps/sets order the roots and dependencies, and
+// dispatch terms deduplicate by their canonical key.
+inline constexpr size_t kMaxClaimDepth = 16;
+FnClaimSummary unknownClaimSummary();
+void unionClaimSummary(FnClaimSummary& target,
+                       const FnClaimSummary& source);
+FnClaimSummary prefixedClaimSummary(const FnClaimSummary& source,
+                                    const std::string& prefix);
+FnClaimSummary claimSummaryAtPath(const FnClaimSummary& source,
+                                  const std::string& path);
+FnClaimSummary shiftedDownClaimSummary(const FnClaimSummary& source);
+FnClaimSummary shiftedUpClaimSummary(const FnClaimSummary& source);
+// Apply a callee summary to the actual input summaries:
+// concrete roots travel, a parameter dependency selects
+// the corresponding input's claims at the shifted depth
+// (every subpath of the input flows under the result
+// path, so a field claim survives an identity/parameter
+// forwarder), dispatch terms keep their inputs
+// substituted, and an unknown input poisons only when
+// a dependency actually selects it. `typeBindings`
+// substitutes the callee's type parameters in dispatch
+// receiver/contract-argument patterns.
+FnClaimSummary applyClaimSummary(
+    const FnClaimSummary& callee,
+    const std::vector<FnClaimSummary>& inputs,
+    const std::unordered_map<std::string, ResolvedType>*
+        typeBindings = nullptr);
+// Substitute type parameters in a summary's dispatch
+// patterns (the claims themselves name roots, not
+// types, so they never change).
+FnClaimSummary substituteClaimSummaryTypes(
+    FnClaimSummary summary,
+    const std::unordered_map<std::string, ResolvedType>& bindings);
+
 struct FunctionSignature {
     std::optional<ResolvedType> receiverType;
     std::vector<ResolvedType> paramTypes;
@@ -382,6 +555,42 @@ struct FunctionSignature {
     // callee itself carried). Keyed by callee identity.
     std::unordered_map<std::string, ViewReturnEquationInfo>
         viewReturnCalleeEquations;
+    // Implicit fn provenance store effects (Setya,
+    // 2026-12-26: provenance is implicit from the source
+    // parameter, tracked by the compiler, with no surface
+    // syntax): for each parameter index (self is 0) whose
+    // place this function may store a closure/carrier
+    // value into, the parameter may-set that stored value
+    // may borrow from, plus the static Pool roots it may
+    // claim. A caller binds exactly those owners while the
+    // target place lives. `storeEffectsProven` is false
+    // when the set is the conservative fallback (contract
+    // dispatch, an unproven import): every borrow-typed
+    // input is then named, which is the same guard set.
+    struct StoreEffect {
+        std::set<size_t> sources;
+        std::set<std::string> staticClaims;
+    };
+    std::map<size_t, StoreEffect> storeEffects;
+    bool storeEffectsProven = false;
+    // Nested static-claim summary of the returned value
+    // (see FnClaimSummary), derived from the defining
+    // body by the workspace export walk for an exported
+    // declaration whose return may hold a closure, so an
+    // imported maker stamps its claim root on the
+    // returned closure exactly as a local maker does.
+    // Absent when the return cannot hold a closure or
+    // no body summary exists (a contract method, a
+    // foreign signature); present-but-unknown when the
+    // body walk could not prove the provenance, which
+    // the importer treats as unknown, never a guess.
+    std::optional<FnClaimSummary> nestedClaimSummary;
+    // Claim effects of calling this declaration (see
+    // ClaimEffectSummary), from the same export walk:
+    // a callee claiming through a parameter closure
+    // twice live, or once while the caller holds a
+    // claim live, conflicts at the importer's `check`.
+    std::optional<ClaimEffectSummary> claimEffects;
     // Transient per-call copy only: bounds of the enclosing
     // definition where this call was recorded, for the same
     // nested-bound proof as GenericInstantiationInfo.
@@ -716,6 +925,17 @@ bool typeCarriesBorrow(const ResolvedType& type);
 // obligations (CAT0114 for an unproven return) stay under
 // typeCarriesBorrow, because `T` may equally be owned.
 bool typeMayCarryBorrow(const ResolvedType& type);
+// True when the type spelling itself contains an `fn`
+// value (a closure, or a container/payload/field spelling
+// holding one). Nominal shape/choice fields are not
+// visible in the spelling; semantic analysis expands
+// those through its registries.
+bool typeContainsFnValue(const ResolvedType& type);
+// True when a value of this type may carry implicit
+// provenance: a borrow carrier, a generic that may
+// instantiate as one, or a value containing `fn` whose
+// captures may borrow a parameter source.
+bool typeMayCarryProvenance(const ResolvedType& type);
 // Conservative signature-only derivation of the return
 // may-set for a callable whose body is not available here
 // (contract methods, export summaries before body

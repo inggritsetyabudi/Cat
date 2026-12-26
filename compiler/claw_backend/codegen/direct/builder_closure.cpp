@@ -159,7 +159,7 @@ void ModuleBuilder::prepare_closures() {
                     info.fn_return_type == "Unit" ||
                             fn_return_is_indirect(program, info.fn_return_type)
                         ? llvm::Type::getVoidTy(context)
-                        : direct_ref_array_is_address(
+                        : direct_ref_inline_is_address(
                                   program, info.fn_return_type)
                             ? pointer_type
                             : abi_type(info.fn_return_type),
@@ -313,7 +313,7 @@ void FunctionBuilder::build_closure_builtin(
         auto* function_type = llvm::FunctionType::get(
             unit_return || indirect_return
                 ? void_type
-                : direct_ref_array_is_address(
+                : direct_ref_inline_is_address(
                           module_builder.program, fn_type.fn_return_type)
                     ? pointer_type
                     : abi_type(fn_type.fn_return_type),

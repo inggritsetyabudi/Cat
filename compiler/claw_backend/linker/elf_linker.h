@@ -2,6 +2,8 @@
 
 #include <filesystem>
 #include <optional>
+#include <string>
+#include <vector>
 
 namespace claw::native::link {
 
@@ -15,6 +17,7 @@ namespace claw::native::link {
 void linkElfExecutable(const std::filesystem::path& catObject,
                        const std::optional<std::filesystem::path>& runtimeObject,
                        const std::filesystem::path& stagingOutput,
-                       bool garbageCollectSections = false);
+                       bool garbageCollectSections = false,
+                       const std::vector<std::string>& linkLibraries = {});
 
 } // namespace claw::native::link

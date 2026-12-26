@@ -21,7 +21,7 @@
 
 namespace claw::frontend {
 
-inline constexpr std::array<std::pair<std::string_view, std::string_view>, 44>
+inline constexpr std::array<std::pair<std::string_view, std::string_view>, 45>
     builtinTypeNames{{
         {"bool", "Bool"},
         {"char", "Char"},
@@ -56,6 +56,7 @@ inline constexpr std::array<std::pair<std::string_view, std::string_view>, 44>
         {"anchor", "Anchor"},
         {"range", "Range"},
         {"arenaerror", "ArenaError"},
+        {"cstrerror", "CStrError"},
         {"cstr", "CStr"},
         {"ownedcstr", "OwnedCStr"},
         {"addr", "Addr"},

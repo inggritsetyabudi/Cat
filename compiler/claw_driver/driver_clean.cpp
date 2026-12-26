@@ -12,6 +12,10 @@
 #include <system_error>
 #include <utility>
 #include <vector>
+#if defined(CLAW_DRIVER_FS_POSIX)
+#include <pwd.h>
+#include <unistd.h>
+#endif
 
 // `claw clean`: remove exactly the documented artifact
 // folders of one project root, fd-pinned on POSIX so a
@@ -100,6 +104,12 @@ int executeCleanPosix(const fs::path& root,
         std::string name;
         fs::path display;
         bool linkOnly;
+        // Identity judged in preflight: only that exact
+        // entry may be removed. A regular sentinel swapped
+        // onto a preflighted symlink name (linkOnly) or a
+        // different folder swapped onto an artifact name is
+        // refused instead of deleted (integrasi32).
+        FileIdentity identity;
     };
     std::vector<PlannedRemoval> plan;
     for (const auto& scope : scopes) {
@@ -181,11 +191,13 @@ int executeCleanPosix(const fs::path& root,
         if (S_ISLNK(st.st_mode)) {
             plan.push_back(PlannedRemoval{std::move(parent),
                                           scope.components.back(),
-                                          artifact, true});
+                                          artifact, true,
+                                          identityOfStat(st)});
         } else if (S_ISDIR(st.st_mode)) {
             plan.push_back(PlannedRemoval{std::move(parent),
                                           scope.components.back(),
-                                          artifact, false});
+                                          artifact, false,
+                                          identityOfStat(st)});
         } else {
             std::cerr << "claw clean: '" << artifact.string()
                       << "' exists but is not a folder, so it is not a "
@@ -206,22 +218,39 @@ int executeCleanPosix(const fs::path& root,
         size_t removed = 0;
         bool ok = false;
         if (removal.linkOnly) {
-            ok = unlinkAt(removal.parent.get(), removal.name.c_str(),
-                          false, err);
-            if (ok) {
-                removed = 1;
-            } else if (err == ENOENT) {
+            FileIdentity current;
+            if (!identityAt(removal.parent.get(),
+                            removal.name.c_str(), current, err)) {
+                ok = false;
+            } else if (!current.present) {
                 ok = true; // already gone; the goal state holds
+            } else if (current != removal.identity) {
+                err = ESTALE;
+                ok = false;
+            } else {
+                ok = unlinkAt(removal.parent.get(),
+                              removal.name.c_str(), false, err);
+                if (ok) {
+                    removed = 1;
+                } else if (err == ENOENT) {
+                    ok = true;
+                }
             }
         } else {
             ok = removeTreeAt(removal.parent.get(),
                               removal.name.c_str(), removed, err,
-                              /*requireDirectory=*/true);
+                              /*requireDirectory=*/true, 0,
+                              &removal.identity);
         }
         if (!ok) {
             std::cerr << "claw clean: failed to remove '"
                       << removal.display.string()
-                      << "': " << std::strerror(err)
+                      << "': "
+                      << (err == ESTALE
+                              ? "it changed during clean (a "
+                                "different file is there now), so "
+                                "it was left in place"
+                              : std::strerror(err))
                       << ". Entries already reported above were "
                          "removed; nothing outside the project folder "
                          "was touched.\n";
@@ -418,14 +447,39 @@ int runCleanCommand(int argc, char** argv) {
                   << "'; nothing was removed. Hint: pass a project folder.\n";
         return 1;
     }
-    const char* homeEnv = std::getenv("HOME");
-    if (homeEnv == nullptr || homeEnv[0] == '\0') {
-        homeEnv = std::getenv("USERPROFILE");
-    }
-    if (homeEnv != nullptr && homeEnv[0] != '\0') {
+    // Home guard boundary: HOME/USERPROFILE are the caller's
+    // own environment, so this guard is a convenience against
+    // cleaning the wrong folder, never a security boundary
+    // against the caller -- a spoofed HOME can only make
+    // clean refuse a project it would otherwise clean. What
+    // it must not do is silently switch off: a bogus or
+    // unset HOME used to skip the guard entirely, so on
+    // POSIX the passwd entry for the real uid is unioned in
+    // as a second protected home that the environment
+    // cannot talk away. (The claw.toml requirement and the
+    // fixed target/build scopes bound the damage either
+    // way; nothing outside those folders is ever removed.)
+    std::vector<fs::path> protectedHomes;
+    const auto addProtectedHome = [&](const char* value) {
+        if (value == nullptr || value[0] == '\0') {
+            return;
+        }
         std::error_code homeEc;
-        const fs::path home = fs::canonical(fs::path(homeEnv), homeEc);
-        if (!homeEc && (root == home || isAncestorOf(root, home))) {
+        const fs::path home = fs::canonical(fs::path(value), homeEc);
+        if (!homeEc) {
+            protectedHomes.push_back(home);
+        }
+    };
+    addProtectedHome(std::getenv("HOME"));
+    addProtectedHome(std::getenv("USERPROFILE"));
+#if defined(CLAW_DRIVER_FS_POSIX)
+    if (const passwd* entry = ::getpwuid(::getuid());
+        entry != nullptr) {
+        addProtectedHome(entry->pw_dir);
+    }
+#endif
+    for (const fs::path& home : protectedHomes) {
+        if (root == home || isAncestorOf(root, home)) {
             std::cerr << "claw clean: refusing to clean '" << root.string()
                       << "' because it is your home folder or contains it; nothing was removed. "
                          "Hint: pass the project folder inside it.\n";

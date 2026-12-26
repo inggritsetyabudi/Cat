@@ -93,15 +93,19 @@ llvm::Value* FunctionBuilder::assemble_show_string(
         total = builder.CreateAdd(total, part.length, temp_name("show.total"));
     }
     // Empty text still allocates one byte, like Str.to_string, so
-    // the buffer pointer is always freeable and never null.
+    // the buffer pointer is always freeable and never null. The
+    // allocation is capacity + 1 with ptr[total] == 0 (String
+    // invariant for as_c_str; capacity() is unchanged).
     llvm::Value* is_empty = builder.CreateICmpEQ(
         total, builder.getInt64(0), temp_name("show.empty"));
     llvm::Value* capacity = builder.CreateSelect(
         is_empty, builder.getInt64(1), total, temp_name("show.capacity"));
+    llvm::Value* allocation = builder.CreateAdd(
+        capacity, builder.getInt64(1), temp_name("show.allocation"));
     llvm::Value* data = builder.CreateCall(
         module_builder.runtime_function(
             "claw.runtime.string.alloc", pointer_type, {i64_type}),
-        {capacity}, temp_name("show.data"));
+        {allocation}, temp_name("show.data"));
     llvm::Value* offset = builder.getInt64(0);
     for (const ShowTextPart& part : parts) {
         llvm::Value* destination = builder.CreateInBoundsGEP(
@@ -123,6 +127,10 @@ llvm::Value* FunctionBuilder::assemble_show_string(
                 {part.owned});
         }
     }
+    llvm::Value* terminator = builder.CreateInBoundsGEP(
+        llvm::Type::getInt8Ty(module_builder.context), data,
+        {total}, temp_name("show.terminator"));
+    builder.CreateStore(builder.getInt8(0), terminator);
     llvm::Value* first = builder.CreateInsertValue(
         llvm::PoisonValue::get(module_builder.buffer_type), data, {0},
         temp_name("show.first"));
@@ -268,10 +276,12 @@ ShowBufferState FunctionBuilder::emit_show_buffer_init() {
         i64_type, 8, temp_name("show.buffer.len.addr"));
     state.capacity_slot = create_entry_alloca(
         i64_type, 8, temp_name("show.buffer.cap.addr"));
+    // Capacity 16 of text plus the terminator byte (String
+    // invariant: allocation is capacity + 1, ptr[len] == 0).
     llvm::Value* data = builder.CreateCall(
         module_builder.runtime_function(
             "claw.runtime.string.alloc", pointer_type, {i64_type}),
-        {builder.getInt64(16)}, temp_name("show.buffer.data"));
+        {builder.getInt64(17)}, temp_name("show.buffer.data"));
     builder.CreateStore(data, state.data_slot);
     builder.CreateStore(builder.getInt64(0), state.length_slot);
     builder.CreateStore(builder.getInt64(16), state.capacity_slot);
@@ -312,10 +322,13 @@ void FunctionBuilder::emit_show_buffer_append(
     llvm::Value* new_capacity = builder.CreateSelect(
         builder.CreateICmpSGT(needed, doubled, temp_name("show.buffer.exact")),
         needed, doubled, temp_name("show.buffer.new.cap"));
+    llvm::Value* new_allocation = builder.CreateAdd(
+        new_capacity, builder.getInt64(1),
+        temp_name("show.buffer.new.allocation"));
     llvm::Value* new_data = builder.CreateCall(
         module_builder.runtime_function(
             "claw.runtime.string.alloc", pointer_type, {i64_type}),
-        {new_capacity}, temp_name("show.buffer.new.data"));
+        {new_allocation}, temp_name("show.buffer.new.data"));
     llvm::Value* old_data = builder.CreateLoad(
         pointer_type, state.data_slot, temp_name("show.buffer.old.data"));
     builder.CreateCall(
@@ -385,6 +398,10 @@ llvm::Value* FunctionBuilder::emit_show_buffer_finish(
         i64_type, state.length_slot, temp_name("show.buffer.final.len"));
     llvm::Value* capacity = builder.CreateLoad(
         i64_type, state.capacity_slot, temp_name("show.buffer.final.cap"));
+    llvm::Value* terminator = builder.CreateInBoundsGEP(
+        llvm::Type::getInt8Ty(module_builder.context), data,
+        {length}, temp_name("show.buffer.terminator"));
+    builder.CreateStore(builder.getInt8(0), terminator);
     llvm::Value* first = builder.CreateInsertValue(
         llvm::PoisonValue::get(module_builder.buffer_type), data, {0},
         temp_name("show.buffer.first"));

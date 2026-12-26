@@ -1,0 +1,5 @@
+fn main() {
+    val s = "cat".to_string()
+    val c: raw CStr = s.as_c_str()
+    println(1)
+}

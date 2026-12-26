@@ -1058,6 +1058,34 @@ struct EscapeAnalysis {
                         derived.insert(valueIdentity(
                             *call->builtinReceiver));
                     }
+                    if (argDerived &&
+                        (tag.empty() ||
+                         tag == "Generic.call" ||
+                         tag == "Generic.method")) {
+                        // A resolved callee may store the
+                        // derived closure through a `ref mut`
+                        // place argument (generic stash, a
+                        // forwarding store helper): the target
+                        // place then carries the identity in
+                        // this frame.
+                        for (const MirValue& arg : call->args) {
+                            if (!derived.contains(
+                                    valueIdentity(arg)) &&
+                                arg.type.rfind("ref mut ", 0) ==
+                                    0) {
+                                derived.insert(
+                                    valueIdentity(arg));
+                            }
+                        }
+                        if (call->builtinReceiver.has_value() &&
+                            !derived.contains(valueIdentity(
+                                *call->builtinReceiver)) &&
+                            call->builtinReceiver->type.rfind(
+                                "ref mut ", 0) == 0) {
+                            derived.insert(valueIdentity(
+                                *call->builtinReceiver));
+                        }
+                    }
                     if (call->result.has_value()) {
                         const bool receiverDerived =
                             call->builtinReceiver.has_value() &&
@@ -1418,6 +1446,51 @@ struct EscapeAnalysis {
                                 }
                                 continue;
                             }
+                            if (carrierMode &&
+                                (callee.optimistic ||
+                                 !callee.instances.empty())) {
+                                // Implicit fn provenance: a
+                                // resolved callee may return the
+                                // closure or store it through a
+                                // place argument; both keep it
+                                // guarded in this frame (the
+                                // result/target identity
+                                // propagates above), and a
+                                // static store is rejected in
+                                // the callee body. It escapes
+                                // only through a place rooted at
+                                // a parameter of this function,
+                                // whose caller cannot guard a
+                                // local owner.
+                                bool throughParamPlace = false;
+                                for (size_t q = 0;
+                                     q < call->args.size();
+                                     ++q) {
+                                    if (q != a &&
+                                        call->args[q].type.rfind(
+                                            "ref mut ", 0) == 0 &&
+                                        paramIdentities.contains(
+                                            valueIdentity(
+                                                call->args[q]))) {
+                                        throughParamPlace = true;
+                                    }
+                                }
+                                if (call->builtinReceiver
+                                        .has_value() &&
+                                    call->builtinReceiver->type
+                                            .rfind("ref mut ",
+                                                   0) == 0 &&
+                                    paramIdentities.contains(
+                                        valueIdentity(
+                                            *call
+                                                 ->builtinReceiver))) {
+                                    throughParamPlace = true;
+                                }
+                                if (throughParamPlace) {
+                                    return true;
+                                }
+                                continue;
+                            }
                             if (!forwards(callee,
                                           a + paramOffset)) {
                                 return true;
@@ -1675,6 +1748,204 @@ bool isCarrierCreation(
     return false;
 }
 
+// Identities whose value may borrow from a parameter of
+// this function (implicit fn provenance, Setya
+// 2026-12-26): parameters seed the set, and every
+// projection, payload, container store/extract, and
+// provenance-stamped call result propagates it. A carrier
+// capture in this set may cross the frame; the caller
+// guards the source owner while the closure lives. A
+// capture outside the set borrows a local owner (or is
+// unproven) and keeps the frame-escape rejection.
+std::unordered_set<std::string> paramDerivedIdentities(
+    const MirFunction& function) {
+    std::unordered_set<std::string> derived;
+    for (const MirParam& param : function.params) {
+        derived.insert(identity(param.bindingKey, param.name));
+    }
+    const auto isDerived = [&](const MirValue& value) {
+        return derived.contains(valueIdentity(value)) ||
+            (!value.borrowRootKey.empty() &&
+             derived.contains(value.borrowRootKey)) ||
+            (!value.borrowRootName.empty() &&
+             derived.contains(value.borrowRootName));
+    };
+    bool changed = true;
+    while (changed) {
+        changed = false;
+        const auto add = [&](const std::string& id) {
+            if (!id.empty() && derived.insert(id).second) {
+                changed = true;
+            }
+        };
+        for (const MirBlock& block : function.blocks) {
+            for (const MirInst& inst : block.insts) {
+                if (const auto* binding =
+                        std::get_if<MirBindingInst>(&inst)) {
+                    if (binding->init.has_value() &&
+                        isDerived(*binding->init)) {
+                        add(identity(binding->bindingKey,
+                                     binding->name));
+                    }
+                } else if (const auto* store =
+                               std::get_if<MirStoreInst>(&inst)) {
+                    if (isDerived(store->value)) {
+                        add(identity(store->targetBindingKey,
+                                     store->target));
+                    }
+                } else if (const auto* fieldStore =
+                               std::get_if<MirStoreFieldInst>(
+                                   &inst)) {
+                    if (isDerived(fieldStore->value)) {
+                        add(valueIdentity(fieldStore->object));
+                    }
+                } else if (const auto* indexStore =
+                               std::get_if<MirStoreIndexInst>(
+                                   &inst)) {
+                    if (isDerived(indexStore->value)) {
+                        add(valueIdentity(indexStore->object));
+                    }
+                } else if (const auto* field =
+                               std::get_if<MirFieldInst>(&inst)) {
+                    if (isDerived(field->object)) {
+                        add(field->result);
+                    }
+                } else if (const auto* index =
+                               std::get_if<MirIndexInst>(&inst)) {
+                    if (isDerived(index->object)) {
+                        add(index->result);
+                    }
+                } else if (const auto* choice =
+                               std::get_if<MirChoiceMakeInst>(
+                                   &inst)) {
+                    for (const MirValue& payload :
+                         choice->payloads) {
+                        if (isDerived(payload)) {
+                            add(choice->result);
+                        }
+                    }
+                } else if (const auto* pick =
+                               std::get_if<MirPickInst>(&inst)) {
+                    if (isDerived(pick->value)) {
+                        for (const MirPickCase& item :
+                             pick->cases) {
+                            for (size_t i = 0;
+                                 i < item.bindings.size(); ++i) {
+                                add(identity(
+                                    i < item.bindingKeys.size()
+                                        ? item.bindingKeys[i]
+                                        : std::string{},
+                                    item.bindings[i]));
+                            }
+                        }
+                    }
+                } else if (const auto* tryInst =
+                               std::get_if<MirTryInst>(&inst)) {
+                    if (isDerived(tryInst->value)) {
+                        add(identity(tryInst->okBindingKey,
+                                     tryInst->okName));
+                        add(identity(tryInst->failBindingKey,
+                                     tryInst->failName));
+                    }
+                } else if (const auto* scan =
+                               std::get_if<MirScanInst>(&inst)) {
+                    if (isDerived(scan->iterable)) {
+                        add(identity(scan->itemBindingKey,
+                                     scan->itemName));
+                    }
+                } else if (const auto* call =
+                               std::get_if<MirCallInst>(&inst)) {
+                    const std::string tag =
+                        call->builtinTag.value_or("");
+                    bool argDerived = false;
+                    for (const MirValue& arg : call->args) {
+                        argDerived =
+                            argDerived || isDerived(arg);
+                    }
+                    const bool receiverDerived =
+                        call->builtinReceiver.has_value() &&
+                        isDerived(*call->builtinReceiver);
+                    if (argDerived &&
+                        isStoringBuiltinTag(tag) &&
+                        call->builtinReceiver.has_value()) {
+                        add(valueIdentity(
+                            *call->builtinReceiver));
+                    }
+                    if (!call->result.has_value()) {
+                        continue;
+                    }
+                    bool resultDerived = false;
+                    if (call->borrowStaticResult) {
+                        resultDerived = true;
+                    }
+                    if (call->borrowFromReceiver &&
+                        receiverDerived) {
+                        resultDerived = true;
+                    }
+                    std::vector<size_t> sources =
+                        call->borrowSourceArgs;
+                    if (sources.empty() &&
+                        call->borrowSourceArg.has_value()) {
+                        sources.push_back(
+                            *call->borrowSourceArg);
+                    }
+                    for (const size_t source : sources) {
+                        if (source < call->args.size() &&
+                            isDerived(call->args[source])) {
+                            resultDerived = true;
+                        }
+                    }
+                    if (argDerived &&
+                        (tag == "Closure.create" ||
+                         tag == "Closure.create_move" ||
+                         isLiteralBuiltinTag(tag) ||
+                         call->type.find("fn(") !=
+                             std::string::npos ||
+                         typeSpellingCarriesBorrow(call->type))) {
+                        resultDerived = true;
+                    }
+                    if (receiverDerived &&
+                        (call->type.find("fn(") !=
+                             std::string::npos ||
+                         typeSpellingCarriesBorrow(call->type))) {
+                        resultDerived = true;
+                    }
+                    if (resultDerived) {
+                        add(*call->result);
+                    }
+                }
+            }
+        }
+    }
+    return derived;
+}
+
+bool carrierCreationProvenanceIsParam(
+    const MirFunction& function, const MirCallInst& call,
+    const Substitution& subst) {
+    const std::unordered_set<std::string> derived =
+        paramDerivedIdentities(function);
+    for (const MirValue& arg : call.args) {
+        std::string captureType = arg.type;
+        if (arg.mutatedCapture &&
+            captureType.rfind("ref mut ", 0) == 0) {
+            captureType = captureType.substr(8);
+        }
+        if (!typeSpellingCarriesBorrow(
+                substituteType(captureType, subst))) {
+            continue;
+        }
+        if (!derived.contains(valueIdentity(arg)) &&
+            (arg.borrowRootKey.empty() ||
+             !derived.contains(arg.borrowRootKey)) &&
+            (arg.borrowRootName.empty() ||
+             !derived.contains(arg.borrowRootName))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 // Trigger form: a generic capture may instantiate as a
 // carrier, so the analysis must run to judge the concrete
 // instance even when no spelling names a view yet.
@@ -1809,6 +2080,15 @@ std::vector<MirFinding> checkMirClosureEscapes(
                     continue;
                 }
                 const auto* call = std::get_if<MirCallInst>(&inst);
+                if (carrierCreation &&
+                    carrierCreationProvenanceIsParam(
+                        function, *call,
+                        analysis.instances[i].subst)) {
+                    // Implicit provenance from a parameter
+                    // source: crossing the frame is legal,
+                    // the caller guards the owner.
+                    continue;
+                }
                 if (!analysis.derivedValueEscapes(
                     i, *call->result,
                     std::pair<size_t, size_t>{b, n}, nullptr,

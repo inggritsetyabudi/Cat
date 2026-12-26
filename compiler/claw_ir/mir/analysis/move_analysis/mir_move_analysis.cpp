@@ -16,7 +16,19 @@ enum StateBits : uint8_t {
     kDropped = 1 << 3,
 };
 
-using StateMap = std::unordered_map<std::string, uint8_t>;
+// Dense state: binding keys are interned to ids once, and a
+// state is one byte per key. The previous
+// unordered_map<string, uint8_t> copied per block per
+// fixpoint pass made sequential picks quadratic (400 picks
+// ~0.7 s in this analysis alone); a byte-vector copy and
+// join are linear in the key count with a tiny constant.
+using StateMap = std::vector<uint8_t>;
+using KeyIndex = std::unordered_map<std::string, size_t>;
+
+size_t keyId(const KeyIndex& keyIndex, const std::string& key) {
+    const auto found = keyIndex.find(key);
+    return found == keyIndex.end() ? SIZE_MAX : found->second;
+}
 
 struct Sink {
     bool record = false;
@@ -53,9 +65,9 @@ struct Sink {
     }
 };
 
-uint8_t stateOf(const StateMap& state, const std::string& key) {
-    const auto found = state.find(key);
-    return found == state.end() ? uint8_t{0} : found->second;
+uint8_t stateOf(const StateMap& state, size_t id) {
+    return id == SIZE_MAX || id >= state.size() ? uint8_t{0}
+                                                : state[id];
 }
 
 std::string display(const MirOperandEvent& event) {
@@ -63,11 +75,12 @@ std::string display(const MirOperandEvent& event) {
                               : "'" + event.name + "'";
 }
 
-void checkUse(Sink& sink, const StateMap& state, const MirOperandEvent& event) {
+void checkUse(Sink& sink, const StateMap& state, size_t id,
+              const MirOperandEvent& event) {
     if (event.provenanceOnly || event.key.empty()) {
         return;
     }
-    const uint8_t bits = stateOf(state, event.key);
+    const uint8_t bits = stateOf(state, id);
     if (bits == kMoved) {
         sink.report(MirFindingSeverity::Definite, "use-after-move", event,
                     display(event) +
@@ -86,6 +99,7 @@ StateMap transferBlock(
     Sink& sink,
     const MirBlock& block,
     StateMap state,
+    const KeyIndex& keyIndex,
     const MirSignatures& signatures,
     std::unordered_map<size_t, StateMap>& trySnapshots,
     size_t* movesInferred,
@@ -108,22 +122,23 @@ StateMap transferBlock(
             if (event.provenanceOnly || event.key.empty()) {
                 continue;
             }
+            const size_t id = keyId(keyIndex, event.key);
             switch (event.kind) {
                 case MirEventKind::Read:
                 case MirEventKind::Borrow:
                 case MirEventKind::BorrowMut:
                 case MirEventKind::Mutate:
-                    checkUse(sink, state, event);
+                    checkUse(sink, state, id, event);
                     break;
                 case MirEventKind::Move:
-                    checkUse(sink, state, event);
+                    checkUse(sink, state, id, event);
                     if (movesInferred) {
                         ++*movesInferred;
                     }
-                    state[event.key] = kMoved;
+                    if (id != SIZE_MAX) state[id] = kMoved;
                     break;
                 case MirEventKind::Drop: {
-                    const uint8_t bits = stateOf(state, event.key);
+                    const uint8_t bits = stateOf(state, id);
                     if (event.consumedDrop && (bits & kMoved)) {
                         // Disposal drop of a scrutinee a consuming
                         // pick took ownership of: the exactly-once
@@ -144,24 +159,28 @@ StateMap transferBlock(
                                 " may be dropped after its value was "
                                 "moved out on some path");
                     }
-                    state[event.key] = kDropped;
+                    if (id != SIZE_MAX) state[id] = kDropped;
                     break;
                 }
                 case MirEventKind::Define:
-                    state[event.key] =
-                        event.initialized ? kLive : kUninitialized;
+                    if (id != SIZE_MAX) {
+                        state[id] =
+                            event.initialized ? kLive : kUninitialized;
+                    }
                     break;
             }
         }
         if (const auto* tryInst = std::get_if<MirTryInst>(&inst);
             tryInst && !tryInst->failLabel.empty()) {
             StateMap failState = state;
-            if (!tryInst->failBindingKey.empty()) {
-                failState[tryInst->failBindingKey] = kLive;
+            if (const size_t id = keyId(keyIndex, tryInst->failBindingKey);
+                id != SIZE_MAX) {
+                failState[id] = kLive;
             }
             trySnapshots[i] = std::move(failState);
-            if (!tryInst->okBindingKey.empty()) {
-                state[tryInst->okBindingKey] = kLive;
+            if (const size_t id = keyId(keyIndex, tryInst->okBindingKey);
+                id != SIZE_MAX) {
+                state[id] = kLive;
             }
         }
     }
@@ -172,6 +191,7 @@ StateMap edgeState(
     const MirFunction& fn,
     const MirEdge& edge,
     const StateMap& blockEnd,
+    const KeyIndex& keyIndex,
     const std::unordered_map<size_t, StateMap>& trySnapshots) {
     if (edge.kind == MirEdgeKind::TryFail) {
         const auto found = trySnapshots.find(edge.instIndex);
@@ -190,29 +210,30 @@ StateMap edgeState(
                 const auto snapshot =
                     trySnapshots.find(edge.instIndex);
                 if (snapshot != trySnapshots.end()) {
-                    const uint8_t bits = stateOf(
-                        snapshot->second, pick->value.bindingKey);
-                    if (bits == 0) {
-                        state.erase(pick->value.bindingKey);
-                    } else {
-                        state[pick->value.bindingKey] = bits;
+                    const size_t id =
+                        keyId(keyIndex, pick->value.bindingKey);
+                    if (id != SIZE_MAX) {
+                        state[id] = stateOf(snapshot->second, id);
                     }
                 }
             }
             for (const std::string& key :
                  pick->cases[edge.caseIndex].bindingKeys) {
-                if (!key.empty()) {
-                    state[key] = kLive;
+                if (const size_t id = keyId(keyIndex, key);
+                    id != SIZE_MAX) {
+                    state[id] = kLive;
                 }
             }
         }
     } else if (edge.kind == MirEdgeKind::ScanBody) {
         if (const auto* scan = std::get_if<MirScanInst>(&inst)) {
-            if (!scan->itemBindingKey.empty()) {
-                state[scan->itemBindingKey] = kLive;
+            if (const size_t id = keyId(keyIndex, scan->itemBindingKey);
+                id != SIZE_MAX) {
+                state[id] = kLive;
             }
-            if (!scan->indexBindingKey.empty()) {
-                state[scan->indexBindingKey] = kLive;
+            if (const size_t id = keyId(keyIndex, scan->indexBindingKey);
+                id != SIZE_MAX) {
+                state[id] = kLive;
             }
         }
     }
@@ -248,6 +269,9 @@ MirMoveAnalysisResult analyzeMirMoves(
                 }
             }
             if (const auto* pick = std::get_if<MirPickInst>(&inst)) {
+                if (!pick->value.bindingKey.empty()) {
+                    allKeys.insert(pick->value.bindingKey);
+                }
                 for (const MirPickCase& pickCase : pick->cases) {
                     for (const std::string& key : pickCase.bindingKeys) {
                         if (!key.empty()) {
@@ -276,9 +300,15 @@ MirMoveAnalysisResult analyzeMirMoves(
         }
     }
 
+    KeyIndex index;
+    index.reserve(allKeys.size() * 2);
     StateMap entryState;
+    entryState.reserve(allKeys.size());
     for (const std::string& key : allKeys) {
-        entryState[key] = definedInFunction.count(key) ? kUninitialized : kLive;
+        index.emplace(key, entryState.size());
+        entryState.push_back(definedInFunction.count(key)
+                                 ? kUninitialized
+                                 : kLive);
     }
 
     const size_t count = fn.blocks.size();
@@ -302,7 +332,7 @@ MirMoveAnalysisResult analyzeMirMoves(
             sink.block = &fn.blocks[blockIndex];
             std::unordered_map<size_t, StateMap> trySnapshots;
             const StateMap endState = transferBlock(
-                sink, fn.blocks[blockIndex], inState[blockIndex], signatures,
+                sink, fn.blocks[blockIndex], inState[blockIndex], index, signatures,
                 trySnapshots, nullptr, nullptr);
             for (const size_t edgeIndex : cfg.successors[blockIndex]) {
                 const MirEdge& edge = cfg.edges[edgeIndex];
@@ -310,7 +340,7 @@ MirMoveAnalysisResult analyzeMirMoves(
                     continue;
                 }
                 const StateMap flowing =
-                    edgeState(fn, edge, endState, trySnapshots);
+                    edgeState(fn, edge, endState, index, trySnapshots);
                 StateMap& target = inState[*edge.to];
                 if (!hasInState[*edge.to]) {
                     target = flowing;
@@ -318,10 +348,10 @@ MirMoveAnalysisResult analyzeMirMoves(
                     changed = true;
                     continue;
                 }
-                for (const auto& [key, bits] : flowing) {
-                    const uint8_t joined = stateOf(target, key) | bits;
-                    if (joined != stateOf(target, key)) {
-                        target[key] = joined;
+                for (size_t id = 0; id < flowing.size(); ++id) {
+                    const uint8_t joined = target[id] | flowing[id];
+                    if (joined != target[id]) {
+                        target[id] = joined;
                         changed = true;
                     }
                 }
@@ -338,7 +368,7 @@ MirMoveAnalysisResult analyzeMirMoves(
         std::unordered_map<size_t, StateMap> trySnapshots;
         MirUseStats useStats;
         (void)transferBlock(
-            sink, fn.blocks[blockIndex], inState[blockIndex], signatures,
+            sink, fn.blocks[blockIndex], inState[blockIndex], index, signatures,
             trySnapshots, &result.movesInferred, &useStats);
         result.untrackedCallArgs += useStats.untrackedCallArgs;
         result.untrackedReceivers += useStats.untrackedReceivers;

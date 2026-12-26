@@ -29,6 +29,8 @@
 #include <llvm/Transforms/IPO/MergeFunctions.h>
 #include <llvm/Transforms/Utils/ModuleUtils.h>
 
+#include <cerrno>
+#include <cstring>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -36,6 +38,10 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+
+#include <fcntl.h>
+#include <sys/stat.h>
+#include <unistd.h>
 
 #if LLVM_VERSION_MAJOR != 23 || LLVM_VERSION_MINOR != 1 || LLVM_VERSION_PATCH != 3
 #error "Cat native object migration requires LLVM 23.1.3"
@@ -77,6 +83,32 @@ void publishObject(const std::filesystem::path& output, llvm::ArrayRef<char> byt
         throw std::runtime_error("Cannot publish Cat native object: " + error.message());
     }
     cleanup.releaseFile();
+}
+
+// Write the emitted object to the caller's held staging
+// descriptor: truncate and rewrite that exact inode, so no
+// name lookup happens at write time at all.
+void writeObjectFd(int descriptor, llvm::ArrayRef<char> bytes) {
+    if (::lseek(descriptor, 0, SEEK_SET) < 0 ||
+        ::ftruncate(descriptor, 0) != 0) {
+        throw std::runtime_error(
+            "Cannot stage Cat native object: " +
+            std::string(std::strerror(errno)));
+    }
+    size_t done = 0;
+    while (done < bytes.size()) {
+        const ssize_t written =
+            ::write(descriptor, bytes.data() + done, bytes.size() - done);
+        if (written < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            throw std::runtime_error(
+                "Cannot write Cat native object: " +
+                std::string(std::strerror(errno)));
+        }
+        done += static_cast<size_t>(written);
+    }
 }
 
 void initializeNativeTarget() {
@@ -224,8 +256,8 @@ void addArtifactMarker(llvm::Module& module) {
     llvm::appendToUsed(module, {marker});
 }
 
-void emitObject(llvm::Module& module, llvm::TargetMachine& machine,
-                const std::filesystem::path& output) {
+llvm::SmallVector<char, 0> emitObjectBytes(llvm::Module& module,
+                                           llvm::TargetMachine& machine) {
     addArtifactMarker(module);
     verify(module);
     llvm::SmallVector<char, 0> bytes;
@@ -236,7 +268,17 @@ void emitObject(llvm::Module& module, llvm::TargetMachine& machine,
     }
     passes.run(module);
     if (bytes.empty()) throw std::runtime_error("Cat LLVM emitted an empty native object.");
-    publishObject(output, bytes);
+    return bytes;
+}
+
+void emitObject(llvm::Module& module, llvm::TargetMachine& machine,
+                const std::filesystem::path& output) {
+    publishObject(output, emitObjectBytes(module, machine));
+}
+
+void emitObjectFd(llvm::Module& module, llvm::TargetMachine& machine,
+                  int outputFd) {
+    writeObjectFd(outputFd, emitObjectBytes(module, machine));
 }
 
 // Whole-program preserve list (audited 25 Dec 2026). Internalizing a
@@ -334,6 +376,18 @@ void finishNativeModule(
     emitObject(*module, *target.machine, output);
 }
 
+void finishNativeModuleFd(
+    std::unique_ptr<llvm::Module> module,
+    int outputFd,
+    bool optimize) {
+    const NativeTarget target = createNativeTarget(optimize);
+    prepareModule(*module, target);
+    if (optimize) {
+        runOptimizationPipeline(*module, *target.machine, false);
+    }
+    emitObjectFd(*module, *target.machine, outputFd);
+}
+
 namespace {
 
 // The one whole-program preparation shared by the release object
@@ -361,6 +415,15 @@ void finishWholeProgramModule(
     const NativeTarget target =
         prepareWholeProgramModule(program, std::move(runtime));
     emitObject(*program, *target.machine, output);
+}
+
+void finishWholeProgramModuleFd(
+    std::unique_ptr<llvm::Module> program,
+    std::unique_ptr<llvm::Module> runtime,
+    int outputFd) {
+    const NativeTarget target =
+        prepareWholeProgramModule(program, std::move(runtime));
+    emitObjectFd(*program, *target.machine, outputFd);
 }
 
 namespace {

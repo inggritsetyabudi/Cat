@@ -1,0 +1,13 @@
+// A second claim through an imported maker after the
+// first result's last use is not a compile error: the
+// take-once contract panics by name in every mode.
+import src.lib.{ make_grabber }
+
+fn main() -> Int32 {
+    val grab = make_grabber()
+    val first = grab()
+    println(first.len())
+    val second = grab()
+    println(second.len())
+    return 0
+}

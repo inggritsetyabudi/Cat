@@ -1,0 +1,5 @@
+import src.inner.{ make_grabber }
+
+share fn make_again() -> fn() -> ref Pool[Int32, 4] {
+    return make_grabber()
+}

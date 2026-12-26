@@ -33,7 +33,8 @@ bool isReservedBuiltinTypeDecl(
     if (name == "Result" || name == "Maybe") {
         return false;
     }
-    return !(name == "ArenaError" && isBuiltinChoiceTemplateDecl(*choice));
+    return !((name == "ArenaError" || name == "CStrError") &&
+             isBuiltinChoiceTemplateDecl(*choice));
 }
 
 std::string reservedBuiltinTypeMessage(const std::string& name, const std::string& kind) {
@@ -154,7 +155,7 @@ bool SemanticAnalyzer::typeNeedsDrop(
     static const std::unordered_set<std::string> plainTypes = {
         "Bool", "Char", "Unit", "Int8", "Int16", "Int32", "Int64",
         "Int128", "UInt8", "UInt16", "UInt32", "UInt64", "UInt128",
-        "USize", "Float32", "Float64", "Float128", "Id", "ArenaError",
+        "USize", "Float32", "Float64", "Float128", "Id", "ArenaError", "CStrError",
         "Range"};
     if (plainTypes.contains(type.name)) {
         return false;
@@ -164,7 +165,7 @@ bool SemanticAnalyzer::typeNeedsDrop(
     // and fn captures must be released exactly once.
     static const std::unordered_set<std::string> dropTypes = {
         "String", "Vec", "Map", "Set", "Queue", "Arena", "Anchor",
-        "CStr", "OwnedCStr", "Fn", "Addr", "RawPtr", "RawMut"};
+        "OwnedCStr", "Fn", "Addr", "RawPtr", "RawMut"};
     if (dropTypes.contains(type.name)) {
         return true;
     }
@@ -430,6 +431,14 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
             }
             if (stat->init) {
                 const ResolvedType initType = analyzeExpr(stat->init.get(), sym ? &sym->type : nullptr);
+                if (containsCStrType(initType) ||
+                    (sym && containsCStrType(sym->type))) {
+                    reportError(
+                        stat->init.get(),
+                        cStrConfinementMessage(
+                            "be stored in a static"),
+                        "CAT0115");
+                }
                 if (sym && !canAssignType(initType, sym->type)) {
                     reportError(stat->init.get(), "Static initializer type mismatch: expected " + sym->type.describeDiagnosticWithOrigin() + ", got " + initType.describeDiagnosticWithOrigin() + "." + mismatchHint(sym->type, initType, "change the declared type of '" + stat->name + "'"), "CAT0111");
                 }
@@ -595,15 +604,18 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
             // `foreign c` signatures (PRD section 22.6) are the only
             // typed external contract, raw-only: calls are legal only
             // inside `raw { }`, behind a safe wrapper. The supported
-            // signature types are exactly the boundary already proven
-            // at admission (Int32/Int64/UInt32/UInt64/USize/Float32/
-            // Float64); `raw CStr` is rejected by name here at the
-            // declaration, used or not, because its ownership,
-            // nullability, interior-NUL and production rules are not
-            // decided yet; anything else is rejected by
-            // name here instead of inventing an unproven C ABI (Bool,
-            // Char and small integers need extension attributes,
-            // aggregates have no proven C layout).
+            // signature types are the boundary proven at admission:
+            // scalars (Int32/Int64/UInt32/UInt64/USize/Float32/
+            // Float64) in both directions, Unit return, and -- since
+            // Setya's 2026-12-26 decision -- a `raw CStr` parameter,
+            // whose only values are the borrowed Ok payload of
+            // `text.as_c_str()`. A `raw CStr` return stays rejected
+            // by name (ownership/nullability of a returned C string
+            // are not decided), as do callbacks and variadics;
+            // anything else is rejected by name here instead of
+            // inventing an unproven C ABI (Bool, Char and small
+            // integers need extension attributes, aggregates have
+            // no proven C layout).
             const bool previousInForeignSignature = inForeignSignature;
             inForeignSignature = fn->isForeignC;
             static const std::unordered_set<std::string> foreignScalarTypes = {
@@ -616,31 +628,38 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                     return;
                 }
                 if (type.name == "CStr") {
-                    // Sealed at the declaration, whether the
-                    // function is ever called or not: admission
-                    // only sees reachable calls, so an unused
-                    // `raw CStr` signature would otherwise pass
-                    // check and build. No CStr path opens here.
+                    if (!isReturn && node && node->isRawForeign) {
+                        // The one proven C string direction: a
+                        // borrowed, NUL-terminated pointer produced
+                        // by `as_c_str()` and confined by sema to
+                        // this argument position.
+                        return;
+                    }
                     reportError(
                         node ? node->span : fn->span,
-                        "Foreign function '" + fn->name + "' " +
-                            (isReturn ? std::string("return")
-                                      : std::string("parameter")) +
-                            " type `raw CStr` is rejected by name: "
-                            "how a C string is produced from Cat "
-                            "text, what an interior NUL does, and "
-                            "who owns or may null a returned C "
-                            "string are not decided yet, so no "
-                            "`raw CStr` value can cross `foreign c` "
-                            "today" +
-                            (!node || !node->isRawForeign
-                                 ? " (the spelling would be `raw "
-                                   "CStr`, and that is rejected too)"
-                                 : "") +
-                            ". Hint: cross the boundary with "
-                            "scalars today (for example a length or "
-                            "status Int32/USize), behind a safe "
-                            "wrapper.", "CAT0115");
+                        isReturn
+                            ? "Foreign function '" + fn->name +
+                                  "' return type `raw CStr` is rejected "
+                                  "by name: a C string returned from "
+                                  "foreign code has no decided "
+                                  "ownership, nullability or freeing "
+                                  "rule, so it cannot be stored or "
+                                  "read safely. Hint: return a scalar "
+                                  "(for example a length or status) "
+                                  "from the C function, and pass Cat "
+                                  "text in as a `raw CStr` parameter "
+                                  "borrowed with `as_c_str()`."
+                            : "Foreign function '" + fn->name +
+                                  "' parameter type `CStr` must be "
+                                  "spelled `raw CStr`: a C string "
+                                  "parameter is a borrowed raw pointer, "
+                                  "produced only by `text.as_c_str()` "
+                                  "at the call site. Hint: write `fn " +
+                                  fn->name +
+                                  "(text: raw CStr)` and pass the Ok "
+                                  "payload of `as_c_str()` inside "
+                                  "`raw { }`.",
+                        "CAT0115");
                     return;
                 }
                 if (isReturn && type.name == "Unit" && type.viewKind.empty()) {
@@ -657,9 +676,12 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                         " type '" + type.describeDiagnostic() +
                         "' is not a supported `foreign c` type yet "
                         "(supported: Int32, Int64, UInt32, UInt64, USize, "
-                        "Float32, Float64; `raw CStr` is rejected by "
-                        "name until its boundary rules are decided" +
-                        (isReturn ? ", or no return type for Unit" : "") +
+                        "Float32, Float64" +
+                        (isReturn ? ", or no return type for Unit; "
+                                    "`raw CStr` is a parameter-only "
+                                    "borrow and is rejected as a return"
+                                  : ", and a borrowed `raw CStr` from "
+                                    "`as_c_str()`") +
                         (type.name == "Fn" || type.describe().starts_with("fn(")
                              ? "). Hint: C callbacks are staged: the "
                                "trampoline, capture environment, "
@@ -670,7 +692,8 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                                "scalar foreign functions from it instead."
                              : "). Hint: convert at the safe wrapper "
                                "boundary, for example pass an Int32 length "
-                               "instead of a String."), "CAT0115");
+                               "instead of a String."),
+                    "CAT0115");
             };
 
             for (const auto& param : fn->params) {
@@ -1254,7 +1277,7 @@ bool SemanticAnalyzer::validateOwnedLayoutDependency(
     if (type.name == "Str" || type.name == "Span" || type.name == "CStr" ||
         type.name == "OwnedCStr" || type.name == "Vec" || type.name == "Map" || type.name == "Set" ||
         type.name == "Queue" || type.name == "Arena" || type.name == "Id" ||
-        type.name == "ArenaError" || type.name == "Anchor" ||
+        type.name == "ArenaError" || type.name == "CStrError" || type.name == "Anchor" ||
         type.name == "Addr" || type.name == "RawPtr" || type.name == "RawMut" ||
         type.name == "Fn") {
         return false;

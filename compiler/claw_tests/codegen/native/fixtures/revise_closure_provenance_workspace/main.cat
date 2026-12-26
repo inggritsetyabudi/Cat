@@ -1,0 +1,14 @@
+import src.lib.{ make_len, stash_len }
+fn main() -> Int32 {
+    var text = "abcd".to_string()
+    val f = make_len(ref text)
+    println(f())
+    if true {
+        var box: Vec[fn() -> USize] = vec[]
+        stash_len(ref text, ref mut box)
+        println(box[0]())
+    }
+    text = "xy".to_string()
+    println(text.len())
+    return 0
+}

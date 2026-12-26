@@ -9,11 +9,13 @@ namespace claw::codegen::direct {
 
 // `foreign c` call (PRD section 22.6): a signature declared in
 // code, called inside `raw { }`. Declare
-// <return> @<linkageName>(<scalar params>) with no extension
-// attributes, pass scalars by value, bind the result when present;
-// the symbol resolves against the default libc on the LLD link line.
-// Admission has already rejected untyped opaque dependency calls
-// and every non-scalar boundary type, `raw CStr` included.
+// <return> @<linkageName>(<params>) with no extension attributes,
+// pass scalars by value and a borrowed `raw CStr` as the pointer
+// into the source text, bind the result when present; the symbol
+// resolves against the default libc plus `[link] libraries` on
+// the LLD link line. Admission has already rejected untyped
+// opaque dependency calls and every other boundary type,
+// including a `raw CStr` return.
 void FunctionBuilder::build_external_call(const LirCallInst& call) {
     const std::string return_type = normalize_direct_type(call.type);
     std::vector<llvm::Type*> param_types;

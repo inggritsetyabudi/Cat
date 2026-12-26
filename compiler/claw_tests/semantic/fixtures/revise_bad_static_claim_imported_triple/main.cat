@@ -1,0 +1,12 @@
+// Two live claims through triple-nested imported makers reject at check.
+import src.lib.{ make_outer }
+
+fn main() -> Int32 {
+    val outer = make_outer()
+    val grab = outer()
+    val a = grab()
+    val b = grab()
+    println(a.len())
+    println(b.len())
+    return 0
+}

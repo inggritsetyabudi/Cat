@@ -34,6 +34,7 @@ set(CLAW_FRONTEND_SOURCES
     compiler/claw_semantic/type_checking/types/types_helpers.cpp
     compiler/claw_semantic/type_checking/types/types_layout.cpp
     compiler/claw_semantic/type_checking/types/types_core.cpp
+    compiler/claw_semantic/type_checking/types/claim_summary.cpp
     compiler/claw_semantic/type_checking/types/types_catalog.cpp
     compiler/claw_semantic/type_checking/choice_utils.cpp
     compiler/claw_semantic/type_checking/builtin_methods.cpp
@@ -66,6 +67,7 @@ set(CLAW_FRONTEND_SOURCES
     compiler/claw_ownership/ownership_calls.cpp
     compiler/claw_ownership/ownership_scopes.cpp
     compiler/claw_ownership/ownership_borrows.cpp
+    compiler/claw_ownership/ownership_claims.cpp
     compiler/claw_ownership/ownership_liveness.cpp
     compiler/claw_ownership/ownership_borrow_flow.cpp
     compiler/claw_ownership/ownership_state.cpp

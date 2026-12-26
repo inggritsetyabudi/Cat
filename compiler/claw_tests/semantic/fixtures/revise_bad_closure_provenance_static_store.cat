@@ -1,0 +1,12 @@
+// Storing a parameter-provenance closure into static
+// storage is rejected: the static would outlive every
+// caller frame (CAT0202).
+static box: Vec[fn() -> USize] = vec[]
+fn stash_len(text: ref String) {
+    box.push(move || text.len())
+}
+fn main() -> Int32 {
+    val text = "abcd".to_string()
+    stash_len(ref text)
+    return 0
+}

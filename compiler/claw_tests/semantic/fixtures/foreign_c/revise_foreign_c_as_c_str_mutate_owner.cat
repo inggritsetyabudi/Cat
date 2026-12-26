@@ -1,0 +1,17 @@
+foreign c {
+    fn strlen(s: raw CStr) -> USize
+}
+
+fn main() {
+    var s = "cat".to_string()
+    val result = s.as_c_str()
+    s = "dog".to_string()
+    pick result {
+        Ok(c) {
+            raw {
+                println(strlen(c))
+            }
+        }
+        Fail(e) { println(e.show()) }
+    }
+}

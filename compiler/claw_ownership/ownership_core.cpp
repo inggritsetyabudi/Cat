@@ -58,6 +58,17 @@ void OwnershipChecker::check(ModuleDecl* module, const SemanticAnalyzer& semanti
     nextBorrowId = 1;
     ownershipResult = OwnershipResult{};
     orphanedCaptureTokens.clear();
+    claimSummaryByKey.clear();
+    claimSummaryUnknownKeys.clear();
+    claimSummaryByName.clear();
+    pendingParamClaimSeed.clear();
+    pendingTypeBindingSeed.clear();
+    pendingLiveClaimRoots.clear();
+    claimTypeBindings.clear();
+    claimRecheckVisited.clear();
+    closureReturnClaimsByKey.clear();
+    closureReturnClaimUnknownKeys.clear();
+    closureEnvKnowledgeByKey.clear();
     staticPoolTypes.clear();
     for (auto& decl : module->declarations) {
         // Read the declared type node directly: sema has exited
@@ -74,6 +85,8 @@ void OwnershipChecker::check(ModuleDecl* module, const SemanticAnalyzer& semanti
             staticPoolTypes[stat->name] = std::move(type);
         }
     }
+
+    computeFnClaimSummaries(module);
 
     for (auto& decl : module->declarations) {
         checkDecl(decl.get());
@@ -102,9 +115,40 @@ void OwnershipChecker::checkDecl(Decl* decl) {
 void OwnershipChecker::checkFnDecl(FnDecl* fn) {
     varStates.clear();
     orphanedCaptureTokens.clear();
+    // Provenance cached under this body's expressions
+    // belongs to the previous check of it (a definition
+    // check, or the caller an instantiation recheck was
+    // entered from): under concrete type bindings the
+    // same expression may prove a different candidate
+    // set, so it is recomputed. The recheck saves and
+    // restores the caller's cache whole.
+    borrowProvenance.clear();
+    pendingClosureCaptureFrames.clear();
+    transientCarrierTokens.clear();
     pathReachable = true;
     scopeStack.clear();
     loopDepth = 0;
+    deadBranchDepth = 0;
+    // Claim summaries by name are per-function; an
+    // instantiation recheck seeds the parameters it was
+    // handed a proven claiming closure through.
+    claimSummaryByName = pendingParamClaimSeed;
+    pendingParamClaimSeed.clear();
+    claimTypeBindings = pendingTypeBindingSeed;
+    pendingTypeBindingSeed.clear();
+    const std::set<std::string> liveClaimRoots =
+        pendingLiveClaimRoots;
+    pendingLiveClaimRoots.clear();
+    // Binding-key claim records are per-function (keys
+    // name bindings of this body only); clearing them
+    // here keeps a definition check's unknown poison
+    // from hiding an instantiation recheck's seeded
+    // summary for the same binding.
+    claimSummaryByKey.clear();
+    claimSummaryUnknownKeys.clear();
+    closureReturnClaimsByKey.clear();
+    closureReturnClaimUnknownKeys.clear();
+    closureEnvKnowledgeByKey.clear();
     collectLastUses(fn ? fn->body.get() : nullptr);
     // Seed static Pool roots outside every scope frame: the
     // state exists only so `take()` handles borrow a tracked
@@ -127,6 +171,21 @@ void OwnershipChecker::checkFnDecl(FnDecl* fn) {
         // and an imported root seeds the same entry on
         // demand in acquireCarrierCandidateTokens.
         varStates[identity] = std::move(state);
+    }
+    // A recheck seeded with the roots the caller holds
+    // live: a claim of one inside this body conflicts
+    // exactly as a second live claim in the caller does.
+    for (const std::string& root : liveClaimRoots) {
+        TrackedVar& state = varStates[root];
+        if (state.bindingIdentity.empty()) {
+            state.bindingIdentity = "static:" + root;
+            state.storageState = StorageState::Initialized;
+        }
+        BorrowToken token;
+        token.rootName = root;
+        token.viewKind = "ref mut";
+        token.rootBindingIdentity = "static:" + root;
+        state.activeBorrows.push_back(std::move(token));
     }
     enterScope(fn ? fn->body.get() : nullptr, ScopeKind::FunctionBoundary);
 
@@ -218,10 +277,10 @@ void OwnershipChecker::consumePatternSource(const Expr* expr) {
         if (const auto* borrow = firstActiveBorrow(sourceState)) {
             const auto origin = borrowOrigin(*borrow);
             if (origin.has_value() && origin->isValid()) {
-                reportError(source->span, ownerMutationConflictMessage(source->name, *borrow, "move"),
+                reportError(source->span, ownerConflictMessage(source->name, *borrow, "move"),
                     "move occurs here", {DiagnosticLabel{*origin, "borrow starts here", {}}});
             } else {
-                reportError(source, ownerMutationConflictMessage(source->name, *borrow, "move"));
+                reportError(source, ownerConflictMessage(source->name, *borrow, "move"));
             }
         } else {
             reportError(source, "Cannot move `" + source->name + "` while a view of it is still in use. Hint: finish using the view first, move a `clone()` instead, or restructure so the move happens after the view's scope ends.");
@@ -234,33 +293,62 @@ void OwnershipChecker::consumePatternSource(const Expr* expr) {
 }
 
 bool OwnershipChecker::pickBranchConsumesScrutinee(
-    const PickBranch& branch, const ResolvedType& pickedType) {
-    const PickPattern* pattern = branch.pattern.get();
-    if (!pattern || pattern->kind != PickPatternKind::Variant) {
-        // Catch-all wildcard/binding (and a missing pattern)
-        // may match a variant carrying owned storage.
-        return true;
-    }
+    const std::vector<PickBranch>& branches, size_t branchIndex,
+    const ResolvedType& pickedType) {
+    const PickPattern* pattern = branches[branchIndex].pattern.get();
     const ChoiceInfo* choiceInfo =
         semantic ? semantic->lookupChoiceForType(pickedType) : nullptr;
     if (!choiceInfo) {
         return true;
     }
-    const auto variantIt = choiceInfo->variants.find(pattern->name);
-    if (variantIt == choiceInfo->variants.end()) {
-        return true;
-    }
     const auto choiceBindings =
         buildTypeBindings(choiceInfo->typeParams, pickedType.params);
-    for (const ResolvedType& payload :
-         variantIt->second.payloadTypes) {
-        std::unordered_set<std::string> visiting;
-        if (pickTypeContainsOwned(
-                substituteType(payload, choiceBindings), visiting)) {
+    const auto variantConsumes = [&](const std::string& name) {
+        const auto variantIt = choiceInfo->variants.find(name);
+        if (variantIt == choiceInfo->variants.end()) {
             return true;
         }
+        for (const ResolvedType& payload :
+             variantIt->second.payloadTypes) {
+            std::unordered_set<std::string> visiting;
+            if (pickTypeContainsOwned(
+                    substituteType(payload, choiceBindings), visiting)) {
+                return true;
+            }
+        }
+        return false;
+    };
+    if (pattern && pattern->kind == PickPatternKind::Variant) {
+        return variantConsumes(pattern->name);
     }
-    return false;
+    if (pattern && pattern->kind == PickPatternKind::Wildcard) {
+        // The wildcard matches exactly the variants no
+        // earlier branch covers. When every remaining
+        // variant is payload-less or plain-payload (the
+        // `None` left after `Some(s)`), this branch moves
+        // nothing out of the scrutinee, exactly like
+        // spelling that variant by name; a remaining owned
+        // payload is dropped by the branch, so the holder
+        // stays consumed there.
+        std::unordered_set<std::string> covered;
+        for (size_t i = 0; i < branchIndex; ++i) {
+            const PickPattern* earlier = branches[i].pattern.get();
+            if (earlier &&
+                earlier->kind == PickPatternKind::Variant) {
+                covered.insert(earlier->name);
+            }
+        }
+        for (const auto& [name, variant] : choiceInfo->variants) {
+            (void)variant;
+            if (!covered.contains(name) && variantConsumes(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+    // A binding catch-all or a missing pattern may match a
+    // variant carrying owned storage.
+    return true;
 }
 
 void OwnershipChecker::registerTuplePatternBindings(const PickPattern* pattern, const ResolvedType& type) {

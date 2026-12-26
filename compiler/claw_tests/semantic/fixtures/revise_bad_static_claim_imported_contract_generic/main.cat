@@ -1,0 +1,17 @@
+// A local generic over an imported contract rechecks
+// at the concrete instantiation.
+import src.lib.{ make_impl, GrabMaker }
+
+fn run[T](x: ref T) -> Int32 with T: GrabMaker {
+    val grab = x.make()
+    val a = grab()
+    val b = grab()
+    println(a.len())
+    println(b.len())
+    return 0
+}
+
+fn main() -> Int32 {
+    val i = make_impl()
+    return run(ref i)
+}

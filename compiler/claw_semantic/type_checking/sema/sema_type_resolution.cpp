@@ -36,30 +36,48 @@ ResolvedType SemanticAnalyzer::resolveTypeNode(
     }
     if (node && !node->isRawForeign && !inForeignSignature &&
         (node->name == "CStr" || node->name == "OwnedCStr")) {
-        // Catalog names without ratified semantics (spec/semantics
-        // conflict 9): only the `raw CStr` spelling inside a
-        // `foreign c` signature exists, and no value of it can be
-        // produced yet. Reject by name instead of letting the type
-        // resolve as an ordinary storable Cat type.
+        // `CStr` is not a storable Cat type: the only spelling is
+        // `raw CStr` as a `foreign c` parameter, and the only way
+        // to produce a value is the borrowed Ok payload of
+        // `text.as_c_str()` (Setya, 2026-12-26), which sema
+        // confines to foreign call arguments. `OwnedCStr` stays
+        // unratified. Reject by name instead of letting either
+        // resolve as an ordinary Cat type.
         reportError(
             node->span,
-            "`" + node->name + "` is not a Cat type yet: the only C "
-            "string spelling is `raw CStr` inside a `foreign c` "
-            "signature, and producing or owning such a value "
-            "(`as_c_str`, nullability, who frees it) is staged "
-            "pending a design decision. Hint: keep Cat text as "
-            "`Str` / `String` and pass scalars across the "
-            "`foreign c` boundary today.", "CAT0115");
+            node->name == "CStr"
+                ? "`CStr` is not a Cat type you can write: the only "
+                  "C string spelling is `raw CStr` as a `foreign c` "
+                  "parameter, and a value comes only from "
+                  "`text.as_c_str()`, whose Ok payload is a borrow "
+                  "confined to that foreign call. Hint: keep Cat "
+                  "text as `Str` / `String`, and `pick` or `try` "
+                  "the `as_c_str()` result at the call site."
+                : "`OwnedCStr` is not a Cat type yet: owning a C "
+                  "string (nullability, who frees it) is staged "
+                  "pending a design decision. Hint: keep Cat text "
+                  "as `Str` / `String` and borrow it across the "
+                  "`foreign c` boundary with `as_c_str()`.",
+            "CAT0115");
     }
     if (node && node->isRawForeign && !inForeignSignature) {
         reportError(
             node->span,
             "`raw CStr` may only appear in a `foreign c` signature. "
             "Hint: declare the C function inside `foreign c { ... }` "
-            "and call it from a safe wrapper inside `raw { }`; Cat "
-            "values use `Str` / `String`.", "CAT0115");
+            "and call it from a safe wrapper inside `raw { }`; a "
+            "borrowed C string value comes from `text.as_c_str()` "
+            "and cannot be annotated, stored or returned.",
+            "CAT0115");
     }
     ResolvedType type = typeCatalog.resolveType(node, localTypeParams, &diagnostics, target);
+    if (node && node->isRawForeign && type.name == "CStr") {
+        // The `raw` view kind is what diagnostics spell and what
+        // the as_c_str Ok payload carries, so a foreign parameter
+        // and the payload are the same type.
+        type.viewKind = "raw";
+        type.category = TypeCategory::View;
+    }
     if (node) {
         validateAnchorPayloadType(type, node, "type positions");
         validateArenaTypesInType(type, node);

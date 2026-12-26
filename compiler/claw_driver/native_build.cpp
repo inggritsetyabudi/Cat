@@ -16,6 +16,7 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <functional>
@@ -115,8 +116,16 @@ public:
                                      directoryPath.string() + "' (" +
                                      std::strerror(err) + ").");
         }
+        claw::driver::fs_detail::FileIdentity identity;
+        if (!claw::driver::fs_detail::identityOfFd(file.get(), identity,
+                                                   err)) {
+            throw std::runtime_error("Unable to stage a build artifact in '" +
+                                     directoryPath.string() + "' (" +
+                                     std::strerror(err) + ").");
+        }
         return UniqueStagingFile(std::move(parentCopy), name,
-                                 directoryPath / name, std::move(file));
+                                 directoryPath / name, std::move(file),
+                                 identity);
     }
 
     UniqueStagingFile(const UniqueStagingFile&) = delete;
@@ -124,39 +133,49 @@ public:
     UniqueStagingFile(UniqueStagingFile&& other) noexcept
         : parent_(std::move(other.parent_)), name_(std::move(other.name_)),
           path_(std::move(other.path_)), file_(std::move(other.file_)),
-          owned_(other.owned_) {
+          identity_(other.identity_), owned_(other.owned_) {
         other.owned_ = false;
     }
 
     ~UniqueStagingFile() {
-        if (owned_ && parent_) {
-            // Unlink the staging entry itself inside the pinned
-            // directory. The inode may legitimately differ from
-            // the placeholder we created (object emission
-            // publishes over it by rename), and if the entry was
-            // swapped for a symlink only the link is removed --
-            // its target sentinel is never touched.
+        if (owned_ && parent_ && file_) {
+            // Unlink only our own staging inode inside the
+            // pinned directory. Every writer now writes
+            // through the held fd (object/runtime emission,
+            // build-info) or copies into it (the LLD output),
+            // so the staging identity never legitimately
+            // changes; an entry swapped onto the staging name
+            // -- symlink or regular sentinel -- is a different
+            // inode and is left exactly where it is instead of
+            // being deleted by cleanup (integrasi32).
             int ignored = 0;
-            claw::driver::fs_detail::unlinkAt(parent_.get(),
-                                              name_.c_str(), false,
-                                              ignored);
+            claw::driver::fs_detail::unlinkIfSameInodeAt(
+                parent_.get(), name_.c_str(), file_.get(), ignored);
         }
     }
 
     const std::filesystem::path& path() const noexcept { return path_; }
     const std::string& name() const noexcept { return name_; }
     int parentFd() const noexcept { return parent_.get(); }
+    int fd() const noexcept { return file_.get(); }
+    const claw::driver::fs_detail::FileIdentity& identity()
+        const noexcept {
+        return identity_;
+    }
     void release() noexcept { owned_ = false; }
 
 private:
     UniqueStagingFile(Fd parent, std::string name,
-                      std::filesystem::path path, Fd file)
+                      std::filesystem::path path, Fd file,
+                      claw::driver::fs_detail::FileIdentity identity)
         : parent_(std::move(parent)), name_(std::move(name)),
-          path_(std::move(path)), file_(std::move(file)) {}
+          path_(std::move(path)), file_(std::move(file)),
+          identity_(identity) {}
     Fd parent_;
     std::string name_;
     std::filesystem::path path_;
     Fd file_;
+    claw::driver::fs_detail::FileIdentity identity_;
     bool owned_ = true;
 };
 
@@ -172,7 +191,9 @@ struct PublishValidator {
     std::vector<std::pair<dev_t, ino_t>> protectedInodes;
     std::string refusal;
 
-    int operator()(int parentFd, const char* name, int& err) {
+    int operator()(int parentFd, const char* name,
+                   claw::driver::fs_detail::FileIdentity& validated,
+                   int& err) {
         using namespace claw::driver::fs_detail;
         Fd file = openFileAtNoFollow(parentFd, name, err);
         if (!file) {
@@ -198,6 +219,28 @@ struct PublishValidator {
             err = 0;
             return 0;
         }
+        // Exactly the file judged at preflight may be
+        // replaced. An explicit output may replace the
+        // regular file the user pointed at -- not a
+        // different regular file swapped onto the path
+        // during the build, and not a file planted where
+        // the destination was absent; an implicit path may
+        // replace its proven prior artifact -- not a marked
+        // copy swapped in afterwards (integrasi32).
+        if (!destination.expectedPresent ||
+            static_cast<unsigned long long>(st.st_dev) !=
+                destination.expectedDevice ||
+            static_cast<unsigned long long>(st.st_ino) !=
+                destination.expectedInode) {
+            refusal = destination.expectedPresent
+                          ? "changed during the build (a different "
+                            "file is there now)"
+                          : "appeared during the build";
+            err = 0;
+            return 0;
+        }
+        validated =
+            claw::driver::fs_detail::identityOfStat(st);
         for (const auto& [device, inode] : protectedInodes) {
             if (st.st_dev == device && st.st_ino == inode) {
                 refusal = "is the same file as a source/input file";
@@ -236,9 +279,10 @@ std::vector<std::pair<dev_t, ino_t>> protectedInodesOf(
 // permission bits (owner-execute added for executables, never
 // widened). Refusal leaves the destination and any sentinel
 // it points at byte-identical, with no half-written artifact.
-void publishArtifact(UniqueStagingFile& staging,
-                     const Destination& destination, bool executable,
-                     const std::vector<ProtectedPath>& protectedPaths) {
+void publishArtifact(
+    UniqueStagingFile& staging, const Destination& destination,
+    bool executable,
+    const std::vector<std::pair<dev_t, ino_t>>& protectedInodes) {
     using namespace claw::driver::fs_detail;
     const std::string destName = destination.publish.filename().string();
     // Permission bits from the file being replaced, when it is
@@ -250,7 +294,12 @@ void publishArtifact(UniqueStagingFile& staging,
                                       destName.c_str(), err);
         if (prior) {
             struct stat st {};
-            if (::fstat(prior.get(), &st) == 0 && S_ISREG(st.st_mode)) {
+            if (::fstat(prior.get(), &st) == 0 && S_ISREG(st.st_mode) &&
+                destination.expectedPresent &&
+                static_cast<unsigned long long>(st.st_dev) ==
+                    destination.expectedDevice &&
+                static_cast<unsigned long long>(st.st_ino) ==
+                    destination.expectedInode) {
                 mode = st.st_mode & 0777;
                 if (executable && (mode & 0100) == 0) {
                     mode |= 0100;
@@ -258,26 +307,26 @@ void publishArtifact(UniqueStagingFile& staging,
             }
         }
     }
-    {
-        int err = 0;
-        Fd staged = openFileAtNoFollow(staging.parentFd(),
-                                       staging.name().c_str(), err);
-        if (!staged || ::fchmod(staged.get(), mode) != 0) {
-            throw std::runtime_error(
-                "Unable to set permissions on staging file '" +
-                staging.path().string() + "'.");
-        }
+    // Permissions on our held staging fd, never by name: a
+    // swapped staging entry must not be chmod'ed.
+    if (::fchmod(staging.fd(), mode) != 0) {
+        throw std::runtime_error(
+            "Unable to set permissions on staging file '" +
+            staging.path().string() + "'.");
     }
-    PublishValidator validator{destination,
-                               protectedInodesOf(protectedPaths), {}};
+    PublishValidator validator{destination, protectedInodes, {}};
     int err = 0;
     bool refused = false;
-    const auto validate = [&validator](int parentFd, const char* name,
-                                       int& validateErr) {
-        return validator(parentFd, name, validateErr);
+    const auto validate = [&validator](
+                              int parentFd, const char* name,
+                              claw::driver::fs_detail::FileIdentity&
+                                  validated,
+                              int& validateErr) {
+        return validator(parentFd, name, validated, validateErr);
     };
     if (!publishStagingAt(staging.parentFd(), staging.name().c_str(),
-                          destName.c_str(), validate, err, refused)) {
+                          destName.c_str(), staging.identity(),
+                          validate, err, refused)) {
         if (refused) {
             throw std::runtime_error(
                 "refusing to overwrite '" + destination.display.string() +
@@ -294,6 +343,163 @@ void publishArtifact(UniqueStagingFile& staging,
     }
     staging.release();
 }
+
+// LLD is the one writer that cannot take an fd: it publishes
+// its output by renaming a temporary over the -o path
+// (measured integrasi32: a staging name swapped for a
+// symlink loses only the link and the sentinel target stays
+// byte-identical, but a regular sentinel file swapped onto
+// the staging name is replaced and lost, rc 0). So LLD
+// never writes into the output directory at all: it links
+// into a private 0700 directory created with mkdtemp under
+// the system temp directory (sticky, so another user who
+// can write the project folder cannot rename or enter it),
+// and the linked bytes are then copied through held fds
+// into the O_EXCL staging file inside the pinned output
+// directory, whose identity the publish step verifies. A
+// same-uid process can still enter the private directory;
+// it can equally write the sentinel directly, so that is
+// the documented boundary, not a claim. Inputs reach LLD as
+// /proc/self/fd paths on Linux (in-process link, the fds
+// stay open across it), so a swapped .cat.o/runtime name
+// cannot substitute the object being linked either.
+class PrivateLinkDirectory {
+public:
+    static PrivateLinkDirectory create() {
+        std::error_code error;
+        std::filesystem::path base =
+            std::filesystem::temp_directory_path(error);
+        if (error) {
+            base = "/tmp";
+        }
+        std::string pattern =
+            (base / "claw-link-XXXXXX").string();
+        std::vector<char> buffer(pattern.begin(), pattern.end());
+        buffer.push_back('\0');
+        if (::mkdtemp(buffer.data()) == nullptr) {
+            throw std::runtime_error(
+                "Unable to create a private link directory in '" +
+                base.string() + "' (" + std::strerror(errno) +
+                ").");
+        }
+        PrivateLinkDirectory dir;
+        dir.path_ = buffer.data();
+        int err = 0;
+        dir.fd_ = claw::driver::fs_detail::openDirPathComponents(
+            std::filesystem::canonical(dir.path_), err);
+        if (!dir.fd_ ||
+            !claw::driver::fs_detail::identityOfFd(dir.fd_.get(),
+                                                   dir.identity_,
+                                                   err)) {
+            throw std::runtime_error(
+                "Unable to pin the private link directory '" +
+                dir.path_.string() + "'.");
+        }
+        return dir;
+    }
+
+    PrivateLinkDirectory() = default;
+    PrivateLinkDirectory(const PrivateLinkDirectory&) = delete;
+    PrivateLinkDirectory& operator=(const PrivateLinkDirectory&) =
+        delete;
+    PrivateLinkDirectory(PrivateLinkDirectory&& other) noexcept
+        : path_(std::move(other.path_)), fd_(std::move(other.fd_)),
+          identity_(other.identity_) {
+        other.path_.clear();
+    }
+    ~PrivateLinkDirectory() {
+        if (path_.empty()) {
+            return;
+        }
+        // Remove only our own output entry and folder,
+        // identity-checked: anything swapped in is left.
+        if (fd_) {
+            int err = 0;
+            claw::driver::fs_detail::FileIdentity current;
+            if (claw::driver::fs_detail::identityAt(
+                    fd_.get(), "out", current, err) &&
+                current.present && outputIdentity_.present &&
+                current == outputIdentity_) {
+                int ignored = 0;
+                claw::driver::fs_detail::unlinkAt(fd_.get(), "out",
+                                                  false, ignored);
+            }
+        }
+        struct stat st {};
+        if (::lstat(path_.c_str(), &st) == 0 &&
+            claw::driver::fs_detail::identityOfStat(st) ==
+                identity_) {
+            ::rmdir(path_.c_str());
+        }
+    }
+
+    const std::filesystem::path& path() const noexcept { return path_; }
+    std::filesystem::path outputPath() const { return path_ / "out"; }
+    int fd() const noexcept { return fd_.get(); }
+    void noteOutputIdentity(
+        const claw::driver::fs_detail::FileIdentity& identity) {
+        outputIdentity_ = identity;
+    }
+
+private:
+    std::filesystem::path path_;
+    Fd fd_;
+    claw::driver::fs_detail::FileIdentity identity_;
+    claw::driver::fs_detail::FileIdentity outputIdentity_;
+};
+
+// Copy the linked executable from the private link
+// directory into the pinned staging file, fd to fd. The
+// private output is opened O_NOFOLLOW inside the pinned
+// private directory and must be a regular file; the staging
+// inode is truncated and rewritten in place, so its
+// identity is the one publish verifies.
+void copyLinkedOutput(PrivateLinkDirectory& linkDir,
+                      UniqueStagingFile& staging) {
+    using namespace claw::driver::fs_detail;
+    int err = 0;
+    Fd linked = openFileAtNoFollow(linkDir.fd(), "out", err);
+    struct stat st {};
+    if (!linked || ::fstat(linked.get(), &st) != 0 ||
+        !S_ISREG(st.st_mode)) {
+        throw std::runtime_error(
+            "Cat LLD link produced no regular output file in '" +
+            linkDir.path().string() + "'.");
+    }
+    linkDir.noteOutputIdentity(identityOfStat(st));
+    if (::lseek(staging.fd(), 0, SEEK_SET) < 0 ||
+        ::ftruncate(staging.fd(), 0) != 0) {
+        throw std::runtime_error(
+            "Unable to stage the linked executable in '" +
+            staging.path().string() + "'.");
+    }
+    std::vector<char> buffer(64 * 1024);
+    for (;;) {
+        const ssize_t got = ::read(linked.get(), buffer.data(),
+                                   buffer.size());
+        if (got < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            throw std::runtime_error(
+                "Unable to read the linked executable (" +
+                std::string(std::strerror(errno)) + ").");
+        }
+        if (got == 0) {
+            break;
+        }
+        if (!writeAll(staging.fd(),
+                      std::string_view(buffer.data(),
+                                       static_cast<size_t>(got)),
+                      err)) {
+            throw std::runtime_error(
+                "Unable to stage the linked executable in '" +
+                staging.path().string() + "' (" +
+                std::strerror(err) + ").");
+        }
+    }
+}
+
 #else
 // Non-POSIX fallback (no native backend there today; Windows
 // CLI filesystem behavior is not live-proven): path-based
@@ -445,7 +651,7 @@ std::filesystem::path defaultNativeOutputPath(const claw::workspace::LoadedProje
     return project.packageRoot / "build" / fileName;
 }
 
-std::filesystem::path buildNativeExecutable(
+NativeBuildResult buildNativeExecutable(
     const claw::workspace::LoadedProject& project,
     std::string_view entryModule,
     const std::vector<claw::frontend::MirUnitView>& units,
@@ -553,7 +759,16 @@ std::filesystem::path buildNativeExecutable(
                 "output path.");
         }
         guardImplicitOutputParent(project, explicitOutput, release);
-        guardStructuredAuxiliary(project, outputDir, release);
+        const auto buildInfoIdentities =
+            guardStructuredAuxiliary(project, outputDir, release);
+#if defined(CLAW_DRIVER_FS_POSIX)
+        // Protected source/input/manifest identities are
+        // captured once, at preflight: re-stating their paths
+        // at publish time would adopt whatever a swap put
+        // there and stop protecting the original inode.
+        const auto protectedInodes =
+            protectedInodesOf(protectedPaths);
+#endif
         const auto ensureDirectory = [](const std::filesystem::path& dir) {
             if (dir.empty()) {
                 return;
@@ -573,29 +788,104 @@ std::filesystem::path buildNativeExecutable(
                     "' (" + dirError.message() + ").");
             }
         };
-        ensureDirectory(outputDir);
-        ensureDirectory(outputDestination.publish.parent_path());
 #if defined(CLAW_DRIVER_FS_POSIX)
-        // Pin both publish directories (the .cat.o beside the
-        // named output; the executable at its resolved target)
-        // and stage everything inside them O_EXCL, so no swap
-        // after preflight can redirect a write.
-        Fd objectDirFd = pinDirectory(outputDir);
-        Fd outputDirFd =
-            pinDirectory(outputDestination.publish.parent_path());
+        Fd objectDirFd;
+        Fd outputDirFd;
+        if (!explicitOutput) {
+            // Implicit output parent (build/ or
+            // target/debug|release/ under the package root):
+            // create/pin it component by component inside the
+            // pinned package root with O_NOFOLLOW, so a
+            // component swapped for a symlink after the
+            // preflight guard refuses instead of redirecting
+            // staging and publish outside the project
+            // (integrasi32: path-based create_directories +
+            // canonical pin followed the swapped link).
+            Fd parentFd = pinDirectory(project.packageRoot);
+            const std::vector<std::string> components =
+                project.structuredPackage
+                    ? std::vector<std::string>{
+                          "target", release ? "release" : "debug"}
+                    : std::vector<std::string>{"build"};
+            for (const std::string& component : components) {
+                int err = 0;
+                Fd next = claw::driver::fs_detail::ensureDirAt(
+                    parentFd.get(), component.c_str(), err);
+                if (!next) {
+                    throw std::runtime_error(
+                        "refusing to write build artifacts through '" +
+                        outputDir.string() +
+                        "': it is not a real folder inside the "
+                        "project (" +
+                        std::strerror(err) +
+                        "). Move or remove the symlink or file "
+                        "there, or choose a different output path.");
+                }
+                parentFd = std::move(next);
+            }
+            int err = 0;
+            objectDirFd = claw::driver::fs_detail::dupFd(
+                parentFd.get(), err);
+            outputDirFd = std::move(parentFd);
+            if (!objectDirFd) {
+                throw std::runtime_error(
+                    "Unable to pin output directory '" +
+                    outputDir.string() + "'.");
+            }
+        } else {
+            ensureDirectory(outputDir);
+            ensureDirectory(outputDestination.publish.parent_path());
+            // Pin both publish directories (the .cat.o beside
+            // the named output; the executable at its
+            // resolved target) and stage everything inside
+            // them O_EXCL, so no swap after preflight can
+            // redirect a write. Symlinks in the explicitly
+            // named parent path are the user's own path and
+            // resolve as the kernel would resolve them.
+            objectDirFd = pinDirectory(outputDir);
+            outputDirFd =
+                pinDirectory(outputDestination.publish.parent_path());
+        }
         UniqueStagingFile objectStaging = UniqueStagingFile::create(
             objectDirFd, outputDir,
             absoluteOutput.filename().string() + ".cat.o");
         try {
-            claw::codegen::emitDirectNativeObject(
-                lir, objectStaging.path(), release,
+            // Emit into the held staging fd, never by path: a
+            // staging name swapped during emission cannot
+            // redirect the object write or be replaced by it.
+            claw::codegen::emitDirectNativeObjectFd(
+                lir, objectStaging.fd(), release,
                 moduleSourcePaths(project));
         } catch (const std::exception& error) {
             rethrowWithBoundary(error);
         }
         publishArtifact(objectStaging, objectDestination, false,
-                        protectedPaths);
+                        protectedInodes);
+        // Hold the published .cat.o open by identity for the
+        // link: LLD reads it through this fd, so swapping
+        // the .cat.o name afterwards cannot substitute the
+        // object being linked.
+        Fd catObjectFd;
+        {
+            int err = 0;
+            catObjectFd = claw::driver::fs_detail::openFileAtNoFollow(
+                objectDirFd.get(),
+                objectDestination.publish.filename().string().c_str(),
+                err);
+            claw::driver::fs_detail::FileIdentity published;
+            if (!catObjectFd ||
+                !claw::driver::fs_detail::identityOfFd(
+                    catObjectFd.get(), published, err) ||
+                published != objectStaging.identity()) {
+                throw std::runtime_error(
+                    "Unable to hold the object artifact '" +
+                    nativeInputPath.string() +
+                    "' for linking; it changed during the build.");
+            }
+        }
 #else
+        ensureDirectory(outputDir);
+        ensureDirectory(outputDestination.publish.parent_path());
         try {
             claw::codegen::emitDirectNativeObject(
                 lir, nativeInputPath, release,
@@ -611,11 +901,15 @@ std::filesystem::path buildNativeExecutable(
         // .cat.o (program+runtime already merged, internalized and
         // globaldce'd in codegen); debug links the program object
         // plus a separate runtime IR object, keeping the faithful
-        // layout. Link to a unique staging file in the pinned
-        // output directory and publish only on success, so a
-        // failed link leaves a prior executable byte-identical
-        // and concurrent builds cannot clobber each other. No
-        // external tool is spawned.
+        // layout. LLD links into a private directory (it
+        // publishes by rename over its -o path, so it must
+        // never name a staging entry in the output folder);
+        // the bytes are copied fd-to-fd into the unique
+        // staging file in the pinned output directory and
+        // published only on success, so a failed link leaves
+        // a prior executable byte-identical and concurrent
+        // builds cannot clobber each other. No external tool
+        // is spawned.
 #if defined(CLAW_DRIVER_FS_POSIX)
         UniqueStagingFile stagingOutput = UniqueStagingFile::create(
             outputDirFd, outputDestination.publish.parent_path(),
@@ -641,6 +935,44 @@ std::filesystem::path buildNativeExecutable(
         }
 #endif
         try {
+#if defined(CLAW_DRIVER_FS_POSIX)
+            if (runtimeStaging.has_value()) {
+                claw::native::runtime::emitRuntimeObjectFd(
+                    runtimeStaging->fd(),
+                    claw::codegen::nativeTargetTriple(), false);
+            }
+            beforeLinkOutput();
+            PrivateLinkDirectory linkDir =
+                PrivateLinkDirectory::create();
+#if defined(__linux__)
+            const std::filesystem::path catObjectInput =
+                "/proc/self/fd/" +
+                std::to_string(catObjectFd.get());
+            const std::optional<std::filesystem::path> runtimeInput =
+                runtimeStaging.has_value()
+                    ? std::optional<std::filesystem::path>(
+                          "/proc/self/fd/" +
+                          std::to_string(runtimeStaging->fd()))
+                    : std::nullopt;
+#else
+            const std::filesystem::path catObjectInput =
+                nativeInputPath;
+            const std::optional<std::filesystem::path> runtimeInput =
+                runtimeStaging.has_value()
+                    ? std::optional<std::filesystem::path>(
+                          runtimeStaging->path())
+                    : std::nullopt;
+#endif
+            claw::native::link::linkElfExecutable(
+                catObjectInput, runtimeInput, linkDir.outputPath(),
+                release,
+                project.config.has_value()
+                    ? project.config->linkLibraries
+                    : std::vector<std::string>{});
+            copyLinkedOutput(linkDir, stagingOutput);
+            publishArtifact(stagingOutput, outputDestination, true,
+                            protectedInodes);
+#else
             if (runtimeStaging.has_value()) {
                 claw::native::runtime::emitRuntimeObject(
                     runtimeStaging->path(),
@@ -653,11 +985,10 @@ std::filesystem::path buildNativeExecutable(
                     ? std::optional<std::filesystem::path>(
                           runtimeStaging->path())
                     : std::nullopt,
-                stagingOutput.path(), release);
-#if defined(CLAW_DRIVER_FS_POSIX)
-            publishArtifact(stagingOutput, outputDestination, true,
-                            protectedPaths);
-#else
+                stagingOutput.path(), release,
+                project.config.has_value()
+                    ? project.config->linkLibraries
+                    : std::vector<std::string>{});
             publishStagingFile(stagingOutput.path(),
                                outputDestination.publish, true);
             stagingOutput.release();
@@ -676,7 +1007,8 @@ std::filesystem::path buildNativeExecutable(
                 (release ? " --release " : " ") + input +
                 " > output.ll`.");
         }
-        return absoluteOutput;
+        return NativeBuildResult{absoluteOutput,
+                                 buildInfoIdentities};
     }
 #endif
     (void)absoluteOutput;
@@ -699,12 +1031,94 @@ std::filesystem::path buildNativeExecutable(
 void writeStructuredAuxiliary(
     const claw::workspace::LoadedProject& project,
     const std::filesystem::path& builtPath, NativeBuildProfile profile,
-    const std::string& projectName) {
+    const std::string& projectName,
+    const std::vector<BuildInfoIdentity>& buildInfoIdentities) {
     if (!project.structuredPackage) {
         return;
     }
     const bool release = profile == NativeBuildProfile::Release;
     const auto outputParent = builtPath.parent_path();
+#if defined(CLAW_DRIVER_FS_POSIX)
+    // Create/pin every auxiliary folder fd-relative with
+    // O_NOFOLLOW: guardAuxiliaryDirectory gives the tutor
+    // for a pre-existing symlink/file, and ensureDirAt is
+    // the race backstop -- a folder swapped for a symlink
+    // after the guard refuses here instead of redirecting
+    // creation (or the build-info publish, whose pinned
+    // folder is the ensureDirAt result, never a canonicalized
+    // path that would follow the swapped link) outside the
+    // project (integrasi32).
+    Fd infoDirFd;
+    {
+        const auto ensureUnder = [](const Fd& parent,
+                                    const std::string& component,
+                                    const std::filesystem::path& display) {
+            int err = 0;
+            Fd next = claw::driver::fs_detail::ensureDirAt(
+                parent.get(), component.c_str(), err);
+            if (!next) {
+                throw std::runtime_error(
+                    "refusing to write build artifacts through '" +
+                    display.string() +
+                    "': it exists and is not a real folder (a "
+                    "symlink or regular file there is never "
+                    "followed or replaced by an implicit build "
+                    "path). Move or remove it, or choose a "
+                    "different output path.");
+            }
+            return next;
+        };
+        for (const auto& dir :
+             auxiliaryDirectories(project, outputParent, release)) {
+            guardAuxiliaryDirectory(dir);
+        }
+        Fd outputParentFd = pinDirectory(outputParent);
+        std::vector<std::string> beside = {"deps", "examples",
+                                           "build-info"};
+        if (!release) {
+            beside.push_back("symbols");
+        }
+        for (const std::string& component : beside) {
+            Fd next = ensureUnder(outputParentFd, component,
+                                  outputParent / component);
+            if (component == "build-info") {
+                infoDirFd = std::move(next);
+            }
+        }
+        Fd rootFd = pinDirectory(project.packageRoot);
+        for (const char* sub :
+             {"target", "target/build", "target/build/cache",
+              "target/build/cache/source",
+              "target/build/cache/dependency",
+              "target/build/cache/metadata",
+              "target/build/intermediate",
+              "target/build/intermediate/ast",
+              "target/build/intermediate/hir",
+              "target/build/intermediate/mir",
+              "target/build/intermediate/lir", "target/build/objects",
+              "target/build/diagnostics",
+              "target/build/fingerprints",
+              "target/build/incremental"}) {
+            Fd current;
+            {
+                int err = 0;
+                current = claw::driver::fs_detail::dupFd(rootFd.get(),
+                                                         err);
+                if (!current) {
+                    throw std::runtime_error(
+                        "Unable to pin project folder '" +
+                        project.packageRoot.string() + "'.");
+                }
+            }
+            std::filesystem::path display = project.packageRoot;
+            for (const auto& part : std::filesystem::path(sub)) {
+                display /= part;
+                current = ensureUnder(current, part.string(), display);
+            }
+        }
+    }
+#else
+    (void)buildInfoIdentities;
     for (const auto& dir :
          auxiliaryDirectories(project, outputParent, release)) {
         guardAuxiliaryDirectory(dir);
@@ -717,6 +1131,7 @@ void writeStructuredAuxiliary(
         }
         guardAuxiliaryDirectory(dir);
     }
+#endif
     const auto infoDir = outputParent / "build-info";
     const std::string entry =
         project.config.has_value() && !project.config->entry.empty()
@@ -764,30 +1179,52 @@ void writeStructuredAuxiliary(
         {"dependency-info", "# claw-artifact-v1\n" + dependencyInfo},
     };
 #if defined(CLAW_DRIVER_FS_POSIX)
-    Fd infoDirFd = pinDirectory(infoDir);
     for (const auto& [name, content] : files) {
         UniqueStagingFile staging =
             UniqueStagingFile::create(infoDirFd, infoDir, name);
         {
             int err = 0;
-            // The staging placeholder is ours (O_EXCL); write
-            // through a fresh descriptor on the same inode.
-            const int fd = ::openat(staging.parentFd(),
-                                    staging.name().c_str(),
-                                    O_WRONLY | O_NOFOLLOW | O_CLOEXEC);
-            if (fd < 0 ||
-                !claw::driver::fs_detail::writeAll(fd, content, err)) {
-                if (fd >= 0) {
-                    ::close(fd);
-                }
+            // Write through the held staging fd, never by
+            // name: a staging entry swapped for a regular
+            // sentinel must not be overwritten in place.
+            if (!claw::driver::fs_detail::writeAll(staging.fd(),
+                                                   content, err)) {
                 throw std::runtime_error(
                     "Unable to write build-info file '" +
                     (infoDir / name).string() + "'.");
             }
-            ::close(fd);
         }
-        const auto validate = [&name](int parentFd, const char* entryName,
-                                      int& err) -> int {
+        // Exactly the build-info file judged before the
+        // build (or its judged absence) may be replaced; a
+        // marked copy swapped in during the build is a
+        // different file and is refused intact.
+        BuildInfoIdentity expected;
+        expected.name = name;
+        bool expectedKnown = false;
+        for (const auto& identity : buildInfoIdentities) {
+            if (identity.name == name) {
+                expected = identity;
+                expectedKnown = true;
+            }
+        }
+        if (!expectedKnown) {
+            int err = 0;
+            claw::driver::fs_detail::FileIdentity current;
+            if (claw::driver::fs_detail::identityAt(
+                    infoDirFd.get(), name.c_str(), current, err) &&
+                current.present) {
+                expected.present = true;
+                expected.device =
+                    static_cast<unsigned long long>(current.device);
+                expected.inode =
+                    static_cast<unsigned long long>(current.inode);
+            }
+        }
+        const auto validate = [&name, &expected, &infoDir](
+                                  int parentFd, const char* entryName,
+                                  claw::driver::fs_detail::FileIdentity&
+                                      validated,
+                                  int& err) -> int {
             using namespace claw::driver::fs_detail;
             struct stat st {};
             if (!statAtNoFollow(parentFd, entryName, st, err)) {
@@ -801,6 +1238,16 @@ void writeStructuredAuxiliary(
                 err = 0;
                 return 0;
             }
+            if (!expected.present ||
+                static_cast<unsigned long long>(st.st_dev) !=
+                    expected.device ||
+                static_cast<unsigned long long>(st.st_ino) !=
+                    expected.inode) {
+                err = 0;
+                return 0;
+            }
+            validated =
+                claw::driver::fs_detail::identityOfStat(st);
             // Judge the old file's exact shape from its fd.
             Fd file = openFileAtNoFollow(parentFd, entryName, err);
             if (!file) {
@@ -828,7 +1275,7 @@ void writeStructuredAuxiliary(
                 }
             }
             const bool ok =
-                looksLikePriorBuildInfoContent(old, name);
+                looksLikePriorBuildInfoSet(infoDir, name, old);
             err = 0;
             return ok ? 1 : 0;
         };
@@ -836,7 +1283,7 @@ void writeStructuredAuxiliary(
         bool refused = false;
         if (!claw::driver::fs_detail::publishStagingAt(
                 staging.parentFd(), staging.name().c_str(), name.c_str(),
-                validate, err, refused)) {
+                staging.identity(), validate, err, refused)) {
             if (refused) {
                 throw std::runtime_error(
                     "refusing to overwrite '" + (infoDir / name).string() +

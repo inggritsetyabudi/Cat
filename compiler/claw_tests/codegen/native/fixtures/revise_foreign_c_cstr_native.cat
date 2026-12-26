@@ -1,0 +1,57 @@
+// as_c_str native exact (Setya, 2026-12-26): borrowed raw CStr
+// into libc strlen/puts, interior NUL and unterminated views as
+// named Result failures, never truncation or a silent copy.
+foreign c {
+    fn strlen(s: raw CStr) -> USize
+    fn puts(s: raw CStr) -> Int32
+}
+
+fn report(label: ref Str, text: ref Str) {
+    print(label)
+    print("=")
+    pick text.as_c_str() {
+        Ok(c) {
+            raw {
+                println(strlen(c))
+            }
+        }
+        Fail(e) { println(e.show()) }
+    }
+}
+
+fn length(text: ref Str) -> Result[USize, CStrError] {
+    val c = try text.as_c_str()
+    raw {
+        return Ok(strlen(c))
+    }
+}
+
+fn main() {
+    pick length("hello") {
+        Ok(n) { println(n) }
+        Fail(e) { println(e.show()) }
+    }
+    val whole = "hello"
+    report("whole", whole)
+    report("tail", whole[2..5])
+    report("middle", whole[1..3])
+    report("empty", "")
+    report("interior", "a\0b")
+    val owned = "abcdef".to_string()
+    report("string", owned.as_str())
+    report("string-middle", owned.as_str()[1..3])
+    val cloned = owned.clone()
+    report("clone", cloned.as_str())
+    val shown = f"n={42}"
+    report("fstring", shown.as_str())
+    val empty_owned = String.default()
+    report("default", empty_owned.as_str())
+    pick owned.as_c_str() {
+        Ok(c) {
+            raw {
+                println(puts(c))
+            }
+        }
+        Fail(e) { println(e.show()) }
+    }
+}

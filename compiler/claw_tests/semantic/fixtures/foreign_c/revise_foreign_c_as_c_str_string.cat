@@ -1,4 +1,15 @@
+foreign c {
+    fn puts(s: raw CStr) -> Int32
+}
+
 fn main() {
     val s: String = "cat".to_string()
-    println(s.as_c_str())
+    pick s.as_c_str() {
+        Ok(c) {
+            raw {
+                println(puts(c))
+            }
+        }
+        Fail(e) { println(e.show()) }
+    }
 }

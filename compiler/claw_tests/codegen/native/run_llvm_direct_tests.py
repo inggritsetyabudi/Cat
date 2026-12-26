@@ -391,6 +391,21 @@ ADMITTED = {
     "foreign-c-scalar": (
         FIXTURES / "revise_foreign_c_scalar.cat",
         "42\n123456789\ntrue\nfalse\n65\n16777216\ntrue\n71876166\n1\n3\n4\n"),
+    # as_c_str (Setya, 2026-12-26): borrowed raw CStr into libc
+    # strlen/puts exact in both modes; interior NUL and
+    # unterminated sub-views are named Result failures
+    # (InteriorNul / NotTerminated), never truncation or a copy.
+    "foreign-c-cstr-native": (
+        FIXTURES / "revise_foreign_c_cstr_native.cat",
+        "5\nwhole=5\ntail=3\nmiddle=NotTerminated\nempty=0\n"
+        "interior=InteriorNul\nstring=6\n"
+        "string-middle=NotTerminated\nclone=6\nfstring=4\n"
+        "default=0\nabcdef\n7\n"),
+    # [link] libraries = ["m", "m"]: libm fabs/fabsf exact in
+    # both modes, duplicate entry removed deterministically.
+    "foreign-c-link-m": (
+        FIXTURES / "revise_foreign_c_link_m" / "main.cat",
+        "2.5\n3.25\n1.5\n0.5\n4\nlibm\n5\n"),
     # F-string native lowering (PRD section 22 point 11): builtin
     # Show interpolation (every integer width incl. MIN/MAX, Bool,
     # Char UTF-8, Float32 %.9g / Float64 %.17g as print renders,
@@ -977,7 +992,7 @@ ADMITTED = {
         "new\nkeep\na\n100\nb\nnew\n2\na\nbb\n"
         "1\nnone\n2\nsecond\n42\nnew\n1\nin-map\n"
         "1\n10\n2\n99\n3\n30\ntrue\nfalse\n42\ntrue\nfalse\n7\n"
-        "1\n5\n2\n60\n105\n6\n"),
+        "1\n5\n2\n60\n105\n6\nbeta-longer\n"),
     "map-get-mut-workspace": (
         FIXTURES / "revise_map_get_mut_workspace" / "main.cat",
         "true\nfalse\nana\n13\nbudi\n4\n1\n5\n2\n66\n"),
@@ -1187,11 +1202,12 @@ ADMITTED = {
     # Pick reinitialization: the consuming `Some` case
     # extracts and writes the holder back, the payload-less
     # `None` case never moved it, so the holder reads again
-    # after the pick (statement, expression, WrapWrap).
-    # Exact debug and release.
+    # after the pick (statement, expression, WrapWrap, and
+    # the wildcard form left with only payload-less
+    # variants). Exact debug and release.
     "pick-reinit-native": (
         FIXTURES / "revise_pick_reinit_native.cat",
-        "41\n1\n42\n42\n1\n"),
+        "41\n1\n42\n42\n1\n2\n2\n3\n3\n3\n3\n"),
     # Closure collection/payload storage: an owned (non-capturing
     # or `move`) closure as a Vec/Array element, Span read,
     # Arena/Pool/Anchor/Maybe/Result/choice payload, nested and
@@ -1370,9 +1386,24 @@ ADMITTED = {
     "static-claim-legal": (
         FRONTEND / "revise_static_claim_legal.cat",
         "41\n1\n"),
+    # Integrasi32 lane P1: one claim through a nested
+    # maker and the value-branch legal pairs, exact in
+    # both modes.
+    "static-claim-nested-legal": (
+        FRONTEND / "revise_static_claim_nested_legal.cat",
+        "41\n1\n"),
+    "borrow-rhs-legal": (
+        FRONTEND / "revise_borrow_rhs_legal.cat",
+        "1\n0\n2\nempty\n0\n0\n3\n2\n3\nnone\n"),
     "static-claim-imported": (
         FRONTEND / "revise_static_claim_imported" / "main.cat",
         "0\n"),
+    # Integrasi32 lane claim-import: one claim through
+    # an imported maker, exact in both modes.
+    "static-claim-imported-maker": (
+        FRONTEND / "revise_static_claim_imported_maker_legal"
+        / "main.cat",
+        "41\n1\n"),
     "borrow-carrier-temporary-argument": (
         FRONTEND / "revise_borrow_carrier_temporary_argument.cat",
         "5\nbeta\n41\n5\n41\n3\n4\n41\n41\n1\n41\n2\n42\n4\n4\n"
@@ -1483,6 +1514,19 @@ ADMITTED = {
     "monomorph-closure-owned-signature-native": (
         FIXTURES / "revise_monomorph_closure_owned_signature_native.cat",
         "cat\n"),
+    # Implicit fn provenance (Setya, 2026-12-26): return,
+    # store through a parameter, multi-source union, holder
+    # field, and read-only `ref mut` capture (P2-1) exact in
+    # both modes; sources change after the last use. The
+    # `share` workspace pair derives the same provenance
+    # deterministically from the parameters across modules.
+    "closure-provenance-native": (
+        FIXTURES / "revise_closure_provenance_native.cat",
+        "4\n2\n2\n4\n4\n2\n"),
+    "closure-provenance-workspace-native": (
+        FIXTURES / "revise_closure_provenance_workspace"
+        / "main.cat",
+        "4\n4\n2\n"),
     # Audit P2-1: writable Span[fn] from a ref mut Vec[fn]
     # (copy and ref mut Span[fn] parameter included),
     # element replacement exact in both modes.
@@ -1502,6 +1546,13 @@ ADMITTED = {
     "static-closure-take-native": (
         FIXTURES / "revise_static_closure_take_native.cat",
         "12\n12\n5\n"),
+    # Static claim through a stored closure: Vec[fn() ->
+    # ref mut Pool] inferred/annotated, direct binding,
+    # if-merge, and Maybe payload claim once and mutate the
+    # static storage, exact in both modes.
+    "static-vec-fn-ref-pool-native": (
+        FIXTURES / "revise_static_vec_fn_ref_pool_native.cat",
+        "41\n1\n42\n0\n0\n"),
     # Formerly staged in the closure lane, native through
     # the parity admission/ABI (integrasi29 union): a move
     # capture of a Span whose owner outlives the closure's
@@ -1626,6 +1677,32 @@ PANICS = {
     "pool-static-take-twice-release": (
         FIXTURES / "revise_pool_static_take_twice.cat", True, "0\n",
         "panic: static value was already taken"),
+    # A second nested-maker claim after the first
+    # result's last use panics by the take-once contract
+    # in every mode, never a compile error.
+    "static-claim-nested-twice-panic": (
+        FIXTURES / "revise_static_claim_nested_twice_panic.cat",
+        False, "0\n",
+        "panic: static value was already taken"),
+    "static-claim-nested-twice-panic-release": (
+        FIXTURES / "revise_static_claim_nested_twice_panic.cat",
+        True, "0\n",
+        "panic: static value was already taken"),
+    # A second imported-maker claim after the first
+    # result's last use panics by the take-once contract
+    # in every mode, never a compile error.
+    "static-claim-imported-maker-twice-panic": (
+        FRONTEND
+        / "revise_static_claim_imported_maker_twice_panic"
+        / "main.cat",
+        False, "41\n1\n",
+        "panic: static value was already taken"),
+    "static-claim-imported-maker-twice-panic-release": (
+        FRONTEND
+        / "revise_static_claim_imported_maker_twice_panic"
+        / "main.cat",
+        True, "41\n1\n",
+        "panic: static value was already taken"),
 }
 # Still rejected before any artifact: has_capacity is not part of
 # the ratified surface and an unknown Span method is a generic
@@ -1664,10 +1741,11 @@ REJECTED = {
         "main:9:9: function 'main' block 'raw_0': "
         "raw-only or opaque external call 'abs' is not supported by "
         "the native backend yet"),
-    # `raw CStr` crosses no proven boundary yet: a `foreign c`
-    # signature returning or taking it is rejected by name in the
+    # A `raw CStr` return stays rejected by name in the
     # frontend at the declaration, used or not, never silently
-    # linked; admission keeps its own rejection as a second fence.
+    # linked (the parameter direction from as_c_str() is the
+    # proven one); admission keeps its own rejection as a
+    # second fence.
     "foreign-c-cstr": (
         FIXTURES / "revise_foreign_c_cstr_rejected.cat",
         "Foreign function 'test_cstr_source' return type "
@@ -1717,8 +1795,9 @@ REJECTED = {
     # execute above (integrasi29).
     "closure-borrow-escape-staged": (
         FIXTURES / "revise_closure_borrow_escape_rejected.cat",
-        "error[CAT0202]: This borrow-capture closure escapes "
-        "its owner"),
+        "error[CAT0202]: This closure escapes its owner: "
+        "it holds a view of a source the compiler cannot "
+        "prove which parameter it borrows from"),
     # The frontend ownership check now catches the outer-assign
     # escape at `check` (audit 2026-12-23 check/build parity),
     # framed as a CAT0202 user diagnostic; the MIR borrow gate

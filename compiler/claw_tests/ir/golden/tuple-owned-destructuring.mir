@@ -1,4 +1,9 @@
 mir.module revise_tuple_owned_destructuring
+mir.choice CStrError [abi=claw link=internal symbol=revise_tuple_owned_destructuring::CStrError ffi=false]
+  layout repr=claw-internal kind=tagged size=4 align=4 pass=direct ffi=false tag=4 payload_offset=4 payload_size=0
+  case InteriorNul @payload_offset=4 size=0 align=1
+  case NotTerminated @payload_offset=4 size=0 align=1
+  facts send=true sync=true
 mir.choice ArenaError [abi=claw link=internal symbol=revise_tuple_owned_destructuring::ArenaError ffi=false]
   layout repr=claw-internal kind=tagged size=4 align=4 pass=direct ffi=false tag=4 payload_offset=4 payload_size=0
   case StaleId @payload_offset=4 size=0 align=1

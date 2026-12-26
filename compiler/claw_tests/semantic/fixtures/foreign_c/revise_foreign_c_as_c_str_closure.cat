@@ -1,0 +1,18 @@
+foreign c {
+    fn strlen(s: raw CStr) -> USize
+}
+
+fn main() {
+    val s = "cat".to_string()
+    pick s.as_c_str() {
+        Ok(c) {
+            val f = move || -> {
+                raw {
+                    return strlen(c)
+                }
+            }
+            println(f())
+        }
+        Fail(e) { println(e.show()) }
+    }
+}

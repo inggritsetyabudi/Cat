@@ -1,0 +1,19 @@
+// The destination place is reserved across the value:
+// pushing into the Vec in a branch reallocates under
+// the element address the store writes through.
+shape Holder {
+    value: Maybe[String]
+}
+
+fn main() -> Int32 {
+    var bags: Vec[Holder] = vec[Holder { value: Some("aa".to_string()) }]
+    val flag = bags.len() == 1
+    bags[0].value = if flag {
+        bags.push(Holder { value: Some("cc".to_string()) })
+        None
+    } else {
+        Some("bb".to_string())
+    }
+    println(bags.len())
+    return 0
+}

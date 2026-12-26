@@ -1,0 +1,10 @@
+// One claim through an imported maker stays legal
+// and exact in both modes.
+import src.lib.{ make_grabber }
+
+fn main() -> Int32 {
+    val grab = make_grabber()
+    val a = grab()
+    println(a.len())
+    return 0
+}

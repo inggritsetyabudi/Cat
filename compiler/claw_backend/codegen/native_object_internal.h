@@ -22,6 +22,18 @@ void finishNativeModule(
     const std::filesystem::path& output,
     bool optimize);
 
+// Fd form: the object bytes are written to the caller's
+// already-open staging descriptor (created O_EXCL inside a
+// pinned directory), never to a path. A staging name swapped
+// for a symlink or a regular sentinel file during emission
+// therefore cannot redirect the write or be replaced by a
+// rename over it (integrasi32); the caller publishes the
+// staging identity it held all along.
+void finishNativeModuleFd(
+    std::unique_ptr<llvm::Module> module,
+    int outputFd,
+    bool optimize);
+
 // Release whole-program finish: link the runtime module (built in the
 // same LLVMContext) into the program module, internalize every
 // definition except the audited preserve list (see native_object.cpp),
@@ -34,6 +46,13 @@ void finishWholeProgramModule(
     std::unique_ptr<llvm::Module> program,
     std::unique_ptr<llvm::Module> runtime,
     const std::filesystem::path& output);
+
+// Fd form of finishWholeProgramModule; see
+// finishNativeModuleFd.
+void finishWholeProgramModuleFd(
+    std::unique_ptr<llvm::Module> program,
+    std::unique_ptr<llvm::Module> runtime,
+    int outputFd);
 
 // Inspection only (`claw llvm`): same triple/DataLayout validation
 // and verifier as finishNativeModule, then print the verified

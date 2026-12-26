@@ -1,0 +1,13 @@
+// The returned closure borrows `text` through the
+// parameter provenance; changing `text` while the closure
+// is still alive is CAT0202.
+fn make_len(text: ref String) -> fn() -> USize {
+    return move || text.len()
+}
+fn main() -> Int32 {
+    var text = "abcd".to_string()
+    val f = make_len(ref text)
+    text = "x".to_string()
+    println(f())
+    return 0
+}

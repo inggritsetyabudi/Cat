@@ -1,0 +1,22 @@
+// Union integrasi32: calling a parameter maker carries
+// the maker's implicit provenance into the result, so
+// `wrap(m) { return m() }` borrows from `m` exactly as
+// returning `m` would; the source owner may change only
+// after the wrapped closure's last use.
+fn wrap(m: fn() -> fn() -> Int32) -> fn() -> Int32 {
+    return m()
+}
+fn inner(s: Span[Int32]) -> fn() -> Int32 {
+    return move || s[0]
+}
+fn make(s: Span[Int32]) -> fn() -> fn() -> Int32 {
+    return move || inner(s)
+}
+fn main() -> Int32 {
+    var a = vec[41]
+    val f = wrap(make(a.span()))
+    println(f())
+    a.push(2)
+    println(f())
+    return 0
+}

@@ -82,14 +82,19 @@ std::string nonFolderRefusal(const fs::path& path) {
                    "created. Hint: pass a new folder name or an "
                    "existing folder.\n";
         }
-        if (hop >= 40 ||
-            std::find(visited.begin(), visited.end(), current) !=
-                visited.end()) {
+        if (std::find(visited.begin(), visited.end(), current) !=
+            visited.end()) {
             return "claw init: '" + path.string() +
                    "' is a symlink loop (following it never "
                    "reaches a folder); nothing was created. "
                    "Hint: remove the loop, then run `claw init` "
                    "again.\n";
+        }
+        if (hop >= 40) {
+            return "claw init: '" + path.string() +
+                   "' is a symlink chain longer than 40 hops; "
+                   "nothing was created. Hint: shorten the "
+                   "chain, then run `claw init` again.\n";
         }
         visited.push_back(current);
         ec.clear();
@@ -267,12 +272,23 @@ int executeInitPosix(const fs::path& dir, const fs::path& absoluteDir,
     struct CreatedDir {
         Fd parent;
         std::string name;
+        FileIdentity identity;
     };
     std::vector<CreatedDir> created;
     const auto rollbackDirs = [&created]() {
         for (auto it = created.rbegin(); it != created.rend(); ++it) {
-            int ignored = 0;
-            unlinkAt(it->parent.get(), it->name.c_str(), true, ignored);
+            // Remove only the exact folder init created: a
+            // different (empty) folder swapped onto the name
+            // is not ours to rmdir (integrasi32).
+            int err = 0;
+            FileIdentity current;
+            if (identityAt(it->parent.get(), it->name.c_str(),
+                           current, err) &&
+                current.present && current == it->identity) {
+                int ignored = 0;
+                unlinkAt(it->parent.get(), it->name.c_str(), true,
+                         ignored);
+            }
         }
     };
 
@@ -315,8 +331,9 @@ int executeInitPosix(const fs::path& dir, const fs::path& absoluteDir,
                       << dir.string() << "\n";
             return 1;
         }
+        bool madeDir = false;
         if (mkdirAt(dirFd.get(), it->c_str(), err)) {
-            created.push_back(CreatedDir{std::move(parentCopy), *it});
+            madeDir = true;
         } else if (err != EEXIST) {
             rollbackDirs();
             std::cerr << "claw init: cannot create project folder: "
@@ -339,6 +356,13 @@ int executeInitPosix(const fs::path& dir, const fs::path& absoluteDir,
                          "nothing was created. Hint: move it aside, "
                          "then run `claw init` again.\n";
             return 1;
+        }
+        if (madeDir) {
+            FileIdentity identity;
+            if (identityOfFd(next.get(), identity, err)) {
+                created.push_back(CreatedDir{std::move(parentCopy),
+                                             *it, identity});
+            }
         }
         dirFd = std::move(next);
     }

@@ -1,0 +1,28 @@
+// Storing a maker result into a field travels the
+// claim summary to the place the same way.
+static pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+
+fn claim() -> ref Pool[Int32, 4] {
+    var handle = pool.take()
+    val id = handle.alloc(41)
+    println(handle.get(id))
+    return ref handle
+}
+
+fn make_grabber() -> fn() -> ref Pool[Int32, 4] {
+    return || claim()
+}
+
+shape Holder {
+    f: fn() -> ref Pool[Int32, 4]
+}
+
+fn main() -> Int32 {
+    var holder = Holder { f: || claim() }
+    holder.f = make_grabber()
+    val first = holder.f()
+    val second = holder.f()
+    println(first.len())
+    println(second.len())
+    return 0
+}

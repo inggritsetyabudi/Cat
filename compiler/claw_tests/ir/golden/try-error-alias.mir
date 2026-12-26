@@ -1,5 +1,10 @@
 mir.program entry main symbol main::main
 mir.module main
+mir.choice CStrError [abi=claw link=internal symbol=main::CStrError ffi=false]
+  layout repr=claw-internal kind=tagged size=4 align=4 pass=direct ffi=false tag=4 payload_offset=4 payload_size=0
+  case InteriorNul @payload_offset=4 size=0 align=1
+  case NotTerminated @payload_offset=4 size=0 align=1
+  facts send=true sync=true
 mir.choice ArenaError [abi=claw link=internal symbol=main::ArenaError ffi=false]
   layout repr=claw-internal kind=tagged size=4 align=4 pass=direct ffi=false tag=4 payload_offset=4 payload_size=0
   case StaleId @payload_offset=4 size=0 align=1
@@ -29,6 +34,11 @@ mir.fn main() -> Unit [void] [abi=claw link=internal symbol=main::main ffi=false
   block entry:
 
 mir.module src.problems
+mir.choice CStrError [abi=claw link=internal symbol=src.problems::CStrError ffi=false]
+  layout repr=claw-internal kind=tagged size=4 align=4 pass=direct ffi=false tag=4 payload_offset=4 payload_size=0
+  case InteriorNul @payload_offset=4 size=0 align=1
+  case NotTerminated @payload_offset=4 size=0 align=1
+  facts send=true sync=true
 mir.choice ArenaError [abi=claw link=internal symbol=src.problems::ArenaError ffi=false]
   layout repr=claw-internal kind=tagged size=4 align=4 pass=direct ffi=false tag=4 payload_offset=4 payload_size=0
   case StaleId @payload_offset=4 size=0 align=1

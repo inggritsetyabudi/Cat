@@ -780,7 +780,38 @@ std::optional<ViewSourceExpr> SemanticAnalyzer::resolveViewSources(
                 }
                 return sources;
             }
-            return sym->viewSources;
+            std::optional<ViewSourceExpr> sources =
+                sym->viewSources;
+            const auto joinStored =
+                [&](const ViewSourceExpr& stored) {
+                    if (sources.has_value()) {
+                        sources = unionViewSources(
+                            std::move(*sources), stored);
+                    } else {
+                        sources = stored;
+                    }
+                };
+            if (!sym->backendBindingKey.empty()) {
+                if (const auto local =
+                        currentLocalStoreSources.find(
+                            sym->backendBindingKey);
+                    local != currentLocalStoreSources.end()) {
+                    joinStored(local->second);
+                }
+            }
+            if (sym->origin == BindingOrigin::Parameter &&
+                sym->viewSources.has_value() &&
+                sym->viewSources->params.size() == 1) {
+                const size_t place =
+                    *sym->viewSources->params.begin();
+                if (const auto effect =
+                        currentStoreEffectEquations.find(place);
+                    effect !=
+                        currentStoreEffectEquations.end()) {
+                    joinStored(effect->second.sources);
+                }
+            }
+            return sources;
         }
         return std::nullopt;
     }
@@ -865,6 +896,12 @@ std::optional<ViewSourceExpr> SemanticAnalyzer::resolveViewSources(
     if (auto* shape = dynamic_cast<const ShapeInitExpr*>(expr)) {
         ViewSourceExpr joined;
         for (const auto& field : shape->fields) {
+            const ResolvedType* fieldType =
+                lookupExprType(field.value.get());
+            if (fieldType &&
+                !typeMayCarryFnProvenance(*fieldType)) {
+                continue; // owned/plain field borrows no owner
+            }
             const auto source = resolveViewSources(field.value.get());
             if (!source.has_value()) return std::nullopt;
             joined = unionViewSources(std::move(joined), *source);
@@ -874,9 +911,82 @@ std::optional<ViewSourceExpr> SemanticAnalyzer::resolveViewSources(
     if (auto* tuple = dynamic_cast<const TupleExpr*>(expr)) {
         ViewSourceExpr joined;
         for (const auto& element : tuple->elements) {
+            const ResolvedType* elementType =
+                lookupExprType(element.get());
+            if (elementType &&
+                !typeMayCarryFnProvenance(*elementType)) {
+                continue;
+            }
             const auto source = resolveViewSources(element.get());
             if (!source.has_value()) return std::nullopt;
             joined = unionViewSources(std::move(joined), *source);
+        }
+        return joined;
+    }
+    if (auto* array = dynamic_cast<const ArrayExpr*>(expr)) {
+        // Collection literal (`vec[...]`, `set[...]`,
+        // `map{k: v}` flattened pairs): the container
+        // carries the union of its fn/carrier elements.
+        ViewSourceExpr joined;
+        for (const auto& element : array->elements) {
+            const ResolvedType* elementType =
+                lookupExprType(element.get());
+            if (elementType &&
+                !typeMayCarryFnProvenance(*elementType)) {
+                continue;
+            }
+            const auto source = resolveViewSources(element.get());
+            if (!source.has_value()) return std::nullopt;
+            joined = unionViewSources(std::move(joined), *source);
+        }
+        return joined;
+    }
+    if (auto* closure = dynamic_cast<const ClosureExpr*>(expr)) {
+        // Implicit fn provenance: a `move` closure carries
+        // exactly the provenance of its carrier/fn captures
+        // (owned/plain captures are owned by the heap
+        // environment and borrow no outside owner). A
+        // borrow closure's environment is a stack slot, so
+        // it can never cross a frame: an owned/plain borrow
+        // capture makes the value unproven here, and the
+        // borrow-store/return rules reject the rest by
+        // name. No allocation or copy is introduced.
+        ViewSourceExpr joined;
+        for (const ClosureCapture& capture : closure->captures) {
+            const auto symbol = lookupSymbol(capture.name);
+            if (!symbol ||
+                symbol->kind != SymbolKind::Variable) {
+                return std::nullopt;
+            }
+            const bool carrierCapture =
+                typeMayCarryFnProvenance(symbol->type) ||
+                (symbol->viewSources.has_value() &&
+                 (!symbol->viewSources->staticClaims.empty() ||
+                  !symbol->viewSources->params.empty() ||
+                  !symbol->viewSources->calls.empty()));
+            if (!carrierCapture) {
+                if (!closure->isMove) {
+                    return std::nullopt;
+                }
+                continue;
+            }
+            if (!symbol->viewSources.has_value()) {
+                return std::nullopt;
+            }
+            joined = unionViewSources(
+                std::move(joined), *symbol->viewSources);
+            if (!symbol->backendBindingKey.empty()) {
+                if (const auto local =
+                        currentLocalStoreSources.find(
+                            symbol->backendBindingKey);
+                    local != currentLocalStoreSources.end()) {
+                    joined = unionViewSources(
+                        std::move(joined), local->second);
+                }
+            }
+        }
+        if (joined.unknown) {
+            return std::nullopt;
         }
         return joined;
     }
@@ -1052,7 +1162,7 @@ std::optional<ViewSourceExpr> SemanticAnalyzer::resolveViewSources(
         // may not store a borrowed payload at all.
         const auto ctor = analysisResult.choiceConstructors.find(expr);
         if (ctor != analysisResult.choiceConstructors.end() &&
-            typeMayCarryBorrow(ctor->second.resultType)) {
+            typeMayCarryFnProvenance(ctor->second.resultType)) {
             if ((ctor->second.variantName == "Some" ||
                  ctor->second.variantName == "Ok") &&
                 call->args.size() == 1) {
@@ -1108,6 +1218,25 @@ std::optional<ViewSourceExpr> SemanticAnalyzer::resolveViewSources(
             if (methodSignature->viewReturnFromReceiver) {
                 return resolveViewSources(receiverExpr);
             }
+            // Builtin element move-out: `pop`/`remove`/
+            // `replace` hand back an element the receiver
+            // held, so a closure element carries exactly the
+            // receiver place's implicit provenance;
+            // `try_push` hands the argument back on failure.
+            // Without this the result provenance was unknown
+            // and returning a popped closure was CAT0202
+            // even when the container came from a parameter.
+            if (methodSignature->isBuiltin &&
+                (methodSignature->name == "pop" ||
+                 methodSignature->name == "remove" ||
+                 methodSignature->name == "replace")) {
+                return resolveViewSources(receiverExpr);
+            }
+            if (methodSignature->isBuiltin &&
+                methodSignature->name == "try_push" &&
+                !call->args.empty()) {
+                return resolveViewSources(call->args[0].get());
+            }
             if (methodSignature->viewReturnSourceArg.has_value()) {
                 const size_t sourceIndex =
                     *methodSignature->viewReturnSourceArg;
@@ -1120,10 +1249,53 @@ std::optional<ViewSourceExpr> SemanticAnalyzer::resolveViewSources(
             signature = &methodSignature->function;
         }
 
+        if (!signature && !methodSignature.has_value()) {
+            // Calling a closure value (union integrasi32):
+            // the result may borrow from the closure's own
+            // captures and from every provenance-carrying
+            // argument, so its implicit provenance is that
+            // union -- `wrap(m) { return m() }` borrows
+            // from parameter `m`, exactly as returning `m`
+            // itself would, and the caller guards `m`'s
+            // owner while the result lives. An unproven
+            // callee or carrying argument stays unproven:
+            // the escape rules reject it by name instead of
+            // guessing a source.
+            const ResolvedType* resultType =
+                lookupExprType(expr);
+            const ResolvedType* calleeType =
+                lookupExprType(call->callee.get());
+            if (!resultType ||
+                !typeMayCarryFnProvenance(*resultType) ||
+                !calleeType ||
+                !typeContainsFnNominal(*calleeType)) {
+                return std::nullopt;
+            }
+            auto joined =
+                resolveViewSources(call->callee.get());
+            if (!joined.has_value() || joined->unknown) {
+                return std::nullopt;
+            }
+            for (const auto& arg : call->args) {
+                const ResolvedType* argType =
+                    lookupExprType(arg.get());
+                if (!argType ||
+                    !typeMayCarryFnProvenance(*argType)) {
+                    continue;
+                }
+                const auto source =
+                    resolveViewSources(arg.get());
+                if (!source.has_value() || source->unknown) {
+                    return std::nullopt;
+                }
+                joined = unionViewSources(std::move(*joined),
+                                          *source);
+            }
+            return joined;
+        }
         if (!signature || signature->externalInfo.has_value() ||
-            !typeMayCarryBorrow(signature->returnType)) {
-            // A closure call (captures unknown here), a
-            // foreign result, or a non-carrier return: no
+            !typeMayCarryFnProvenance(signature->returnType)) {
+            // A foreign result or a non-carrier return: no
             // proven source expression.
             return std::nullopt;
         }
@@ -1185,12 +1357,14 @@ std::optional<ViewSourceExpr> SemanticAnalyzer::resolveViewSources(
             const size_t offset =
                 signature->receiverType.has_value() ? 1 : 0;
             if (signature->receiverType.has_value() &&
-                typeMayCarryBorrow(*signature->receiverType)) {
+                typeMayCarryFnProvenance(
+                    *signature->receiverType)) {
                 term.fixedSources.push_back(0);
             }
             for (size_t i = 0; i < signature->paramTypes.size();
                  ++i) {
-                if (typeMayCarryBorrow(signature->paramTypes[i])) {
+                if (typeMayCarryFnProvenance(
+                        signature->paramTypes[i])) {
                     term.fixedSources.push_back(offset + i);
                 }
             }
@@ -1250,7 +1424,7 @@ std::optional<ViewSourceExpr> SemanticAnalyzer::resolveViewSources(
         const FunctionSignature* signature =
             lookupOperatorSignature(expr);
         if (!signature || signature->externalInfo.has_value() ||
-            !typeMayCarryBorrow(signature->returnType) ||
+            !typeMayCarryFnProvenance(signature->returnType) ||
             !signature->hasViewReturnSourceSummary()) {
             return std::nullopt;
         }
@@ -1299,6 +1473,593 @@ std::optional<ViewSourceExpr> SemanticAnalyzer::resolveViewSources(
     return std::nullopt;
 }
 
+bool SemanticAnalyzer::typeContainsFnNominal(
+    const ResolvedType& type) const {
+    std::unordered_map<std::string, int> visiting;
+    const std::function<bool(const ResolvedType&, int)> contains =
+        [&](const ResolvedType& candidate, int depth) -> bool {
+        if (candidate.name == "Fn") {
+            return true;
+        }
+        if (candidate.name == "Id") {
+            return false;
+        }
+        const std::string key = candidate.describeQualified();
+        const auto seen = visiting.find(key);
+        if (seen != visiting.end() && seen->second <= depth) {
+            return false;
+        }
+        visiting[key] = depth;
+        for (const ResolvedType& param : candidate.params) {
+            if (contains(param, depth)) {
+                return true;
+            }
+        }
+        if (depth >= 128) {
+            return false;
+        }
+        if (const ShapeInfo* shape =
+                lookupShapeForType(candidate)) {
+            const auto bindings = buildTypeBindings(
+                shape->typeParams, candidate.params);
+            for (const auto& [fieldName, fieldType] :
+                 shape->fields) {
+                (void)fieldName;
+                if (contains(
+                        substituteType(fieldType, bindings),
+                        depth + 1)) {
+                    return true;
+                }
+            }
+        }
+        if (const ChoiceInfo* choice =
+                lookupChoiceForType(candidate)) {
+            const auto bindings = buildTypeBindings(
+                choice->typeParams, candidate.params);
+            for (const auto& [tag, variant] : choice->variants) {
+                (void)tag;
+                for (const ResolvedType& payload :
+                     variant.payloadTypes) {
+                    if (contains(
+                            substituteType(payload, bindings),
+                            depth + 1)) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    };
+    return contains(type, 0);
+}
+
+bool SemanticAnalyzer::typeMayCarryFnProvenance(
+    const ResolvedType& type) const {
+    return typeMayCarryBorrow(type) || typeContainsFnNominal(type);
+}
+
+namespace {
+
+// Root place of a store target: strip member/index/borrow
+// projections to the ident that owns the place, if any.
+const IdentExpr* storeTargetRoot(const Expr* target) {
+    const Expr* root = target;
+    while (root) {
+        if (const auto* member =
+                dynamic_cast<const MemberExpr*>(root)) {
+            root = member->object.get();
+        } else if (const auto* index =
+                       dynamic_cast<const IndexExpr*>(root)) {
+            root = index->object.get();
+        } else if (const auto* borrow =
+                       dynamic_cast<const BorrowExpr*>(root)) {
+            root = borrow->target.get();
+        } else {
+            break;
+        }
+    }
+    return dynamic_cast<const IdentExpr*>(root);
+}
+
+} // namespace
+
+void SemanticAnalyzer::recordProvenanceStore(
+    const Expr* target, const Expr* value,
+    const AstNode* node) {
+    if (!target || !value || !currentFunction) {
+        return;
+    }
+    const ResolvedType* valueType = lookupExprType(value);
+    if (!valueType || !typeMayCarryFnProvenance(*valueType)) {
+        return;
+    }
+    // The slot written must itself be able to hold implicit
+    // provenance: a plain copy out of a borrow into a plain
+    // slot (`a = p` where `a: ref mut Point`, `p: ref
+    // Point`) binds no owner, however fn-containing the
+    // surrounding aggregate is.
+    if (const ResolvedType* targetType =
+            lookupExprType(target)) {
+        ResolvedType slotType = *targetType;
+        if (slotType.viewKind == "ref mut" ||
+            slotType.viewKind == "ref") {
+            if (const auto pointee =
+                    refMutPointeeType(slotType)) {
+                slotType = *pointee;
+            } else {
+                slotType.viewKind.clear();
+                slotType.viewScope.clear();
+            }
+        }
+        if (!typeMayCarryFnProvenance(slotType)) {
+            return;
+        }
+    }
+    // A borrow-capture closure stored anywhere is already
+    // CAT0114 at the store site; its stack environment
+    // cannot cross a frame however exact its provenance.
+    if (valueType->name == "Fn" &&
+        valueType->category == TypeCategory::View) {
+        return;
+    }
+    const IdentExpr* root = storeTargetRoot(target);
+    const auto symbol =
+        root ? lookupSymbol(root->name) : nullptr;
+    if (!symbol || symbol->kind != SymbolKind::Variable) {
+        return;
+    }
+    const auto sources = resolveViewSources(value);
+    const bool unknown =
+        !sources.has_value() || sources->unknown;
+    if (symbol->isStatic) {
+        reportError(
+            node,
+            "This closure cannot be stored in static `" +
+                root->name +
+                "`: it captures a borrowed value whose owner "
+                "cannot be tracked for the whole program. "
+                "Hint: capture the owning value with `move` "
+                "instead of a view of it, or keep the closure "
+                "in a local container.",
+            "CAT0202");
+        return;
+    }
+    // Write through a carrier binding (`cell = closure`
+    // where `cell: ref mut fn` came from `pool.get_mut(id)`
+    // or `table.get_mut(ref key)`): the place written is
+    // the parameter storage the carrier borrows.
+    if (symbol->origin != BindingOrigin::Parameter &&
+        symbol->type.viewKind == "ref mut" &&
+        symbol->viewSources.has_value() &&
+        !symbol->viewSources->params.empty() &&
+        !symbol->viewSources->unknown) {
+        for (const size_t place : symbol->viewSources->params) {
+            if (unknown) {
+                reportError(
+                    node,
+                    "This closure cannot be stored through a "
+                    "parameter: the compiler cannot prove "
+                    "which parameter it borrows from, so its "
+                    "owner could be gone when it is called. "
+                    "Hint: capture the owning value with "
+                    "`move` instead of a view of it, or "
+                    "derive the closure from one of this "
+                    "function's parameters.",
+                    "CAT0202");
+            }
+            auto& equation = currentStoreEffectEquations[place];
+            ViewSourceExpr joined =
+                sources.value_or(ViewSourceExpr{});
+            if (!sources.has_value()) {
+                joined.unknown = true;
+            }
+            equation.sources = unionViewSources(
+                std::move(equation.sources), joined);
+            if (!equation.node) {
+                equation.node = node;
+            }
+        }
+        return;
+    }
+    if (symbol->origin == BindingOrigin::Parameter) {
+        // Which parameter place is this? The symbol's own
+        // provenance names itself when it may carry one; a
+        // plain container parameter (`fs: ref mut Vec[fn]`)
+        // is seeded the same way, so read the index back.
+        std::optional<size_t> targetParam;
+        if (symbol->viewSources.has_value() &&
+            symbol->viewSources->params.size() == 1) {
+            targetParam = *symbol->viewSources->params.begin();
+        }
+        if (!targetParam.has_value()) {
+            return;
+        }
+        if (unknown) {
+            reportError(
+                node,
+                "This closure cannot be stored through a "
+                "parameter: the compiler cannot prove which "
+                "parameter it borrows from, so its owner "
+                "could be gone when it is called. Hint: "
+                "capture the owning value with `move` "
+                "instead of a view of it, or derive the "
+                "closure from one of this function's "
+                "parameters.",
+                "CAT0202");
+            ViewSourceExpr poison;
+            poison.unknown = true;
+            auto& equation =
+                currentStoreEffectEquations[*targetParam];
+            equation.sources = unionViewSources(
+                std::move(equation.sources), poison);
+            equation.node = node;
+            return;
+        }
+        auto& equation =
+            currentStoreEffectEquations[*targetParam];
+        equation.sources = unionViewSources(
+            std::move(equation.sources), *sources);
+        if (const auto* valueIdent =
+                dynamic_cast<const IdentExpr*>(value)) {
+            if (const auto valueSymbol =
+                    lookupSymbol(valueIdent->name);
+                valueSymbol &&
+                !valueSymbol->backendBindingKey.empty()) {
+                equation.sourceLocalKeys.push_back(
+                    valueSymbol->backendBindingKey);
+            }
+        }
+        if (!equation.node) {
+            equation.node = node;
+        }
+        return;
+    }
+    // Local place: union into the binding so a later
+    // return or parameter store of the local carries the
+    // stored value's sources. An unknown source poisons
+    // the local exactly like an unknown carrier binding.
+    if (!symbol->backendBindingKey.empty()) {
+        ViewSourceExpr joined = sources.value_or(ViewSourceExpr{});
+        if (!sources.has_value()) {
+            joined.unknown = true;
+        }
+        auto& local =
+            currentLocalStoreSources[symbol->backendBindingKey];
+        local = unionViewSources(std::move(local), joined);
+        if (const auto* valueIdent =
+                dynamic_cast<const IdentExpr*>(value)) {
+            if (const auto valueSymbol =
+                    lookupSymbol(valueIdent->name);
+                valueSymbol &&
+                !valueSymbol->backendBindingKey.empty() &&
+                valueSymbol->backendBindingKey !=
+                    symbol->backendBindingKey) {
+                currentLocalStoreSourceKeys
+                    [symbol->backendBindingKey]
+                        .push_back(
+                            valueSymbol->backendBindingKey);
+            }
+        }
+    }
+    if (symbol->viewSources.has_value() || unknown) {
+        ViewSourceExpr joined = sources.value_or(ViewSourceExpr{});
+        if (!sources.has_value()) {
+            joined.unknown = true;
+        }
+        if (symbol->viewSources.has_value()) {
+            symbol->viewSources = unionViewSources(
+                std::move(*symbol->viewSources), joined);
+        } else {
+            symbol->viewSources = std::move(joined);
+        }
+    }
+}
+
+void SemanticAnalyzer::recordCallStoreEffects(
+    const CallExpr* call) {
+    if (!call || !currentFunction) {
+        return;
+    }
+    if (analysisResult.choiceConstructors.contains(call)) {
+        return;
+    }
+    const auto* member =
+        dynamic_cast<const MemberExpr*>(call->callee.get());
+    std::optional<MethodSignature> methodSignature;
+    const FunctionSignature* signature = nullptr;
+    const Expr* receiverExpr = nullptr;
+    if (member) {
+        methodSignature = lookupMethodSignature(call->callee.get());
+        if (methodSignature.has_value()) {
+            signature = &methodSignature->function;
+            receiverExpr = member->object.get();
+        } else if (const FunctionSignature* associated =
+                       lookupCallableSignature(call->callee.get());
+                   associated &&
+                   !associated->receiverType.has_value()) {
+            signature = associated;
+        } else {
+            // Qualified module fn (`api.store(...)`).
+            signature = lookupCallableSignature(call->callee.get());
+        }
+    } else if (const auto* calleeIdent =
+                   dynamic_cast<const IdentExpr*>(
+                       call->callee.get())) {
+        const auto calleeSymbol = lookupSymbol(calleeIdent->name);
+        if (!calleeSymbol ||
+            calleeSymbol->kind == SymbolKind::Function) {
+            signature = lookupFunctionSignature(calleeIdent->name);
+        }
+    }
+    // Builtin storing methods keep the argument in the
+    // receiver place.
+    if (methodSignature.has_value() &&
+        methodSignature->isBuiltin) {
+        const std::string& name = methodSignature->name;
+        const auto storeArg = [&](size_t index) {
+            if (receiverExpr && index < call->args.size()) {
+                recordProvenanceStore(
+                    receiverExpr, call->args[index].get(), call);
+            }
+        };
+        if (name == "push" || name == "try_push" ||
+            name == "alloc" || name == "try_alloc") {
+            storeArg(0);
+        } else if (name == "insert") {
+            storeArg(0);
+            storeArg(1);
+        } else if (name == "replace") {
+            storeArg(1);
+        }
+        return;
+    }
+    const bool isMethod = methodSignature.has_value();
+    const auto inputExpr = [&](size_t paramIndex) -> const Expr* {
+        if (isMethod && paramIndex == 0) {
+            return receiverExpr;
+        }
+        const size_t argIndex =
+            isMethod ? paramIndex - 1 : paramIndex;
+        return argIndex < call->args.size()
+            ? call->args[argIndex].get()
+            : nullptr;
+    };
+    if (signature && !signature->externalInfo.has_value() &&
+        signature->storeEffectsProven) {
+        // Compose the callee's proven store effects onto
+        // the argument places: the stored value's sources
+        // are this body's provenance of the callee's source
+        // inputs. An unproven source input poisons the
+        // effect exactly like an unproven return input.
+        for (const auto& [targetParam, effect] :
+             signature->storeEffects) {
+            const Expr* target = inputExpr(targetParam);
+            if (!target) {
+                continue;
+            }
+            ViewSourceExpr joined;
+            joined.staticClaims = effect.staticClaims;
+            bool unknown = false;
+            for (const size_t sourceParam : effect.sources) {
+                const Expr* input = inputExpr(sourceParam);
+                const auto inputSources =
+                    input ? resolveViewSources(input)
+                          : std::nullopt;
+                if (!inputSources.has_value() ||
+                    inputSources->unknown) {
+                    unknown = true;
+                    continue;
+                }
+                joined = unionViewSources(
+                    std::move(joined), *inputSources);
+            }
+            if (unknown) {
+                joined.unknown = true;
+            }
+            // Route through the place recorder by storing a
+            // synthetic equation: reuse its target handling
+            // with the composed sources already resolved.
+            const IdentExpr* root = storeTargetRoot(target);
+            const auto symbol =
+                root ? lookupSymbol(root->name) : nullptr;
+            if (!symbol ||
+                symbol->kind != SymbolKind::Variable) {
+                continue;
+            }
+            if (symbol->isStatic) {
+                reportError(
+                    call,
+                    "This closure cannot be stored in static `" +
+                        root->name +
+                        "` through a call: it captures a "
+                        "borrowed value whose owner cannot be "
+                        "tracked for the whole program. Hint: "
+                        "capture the owning value with `move` "
+                        "instead of a view of it, or keep the "
+                        "closure in a local container.",
+                    "CAT0202");
+                continue;
+            }
+            if (symbol->origin == BindingOrigin::Parameter) {
+                std::optional<size_t> place;
+                if (symbol->viewSources.has_value() &&
+                    symbol->viewSources->params.size() == 1) {
+                    place =
+                        *symbol->viewSources->params.begin();
+                }
+                if (!place.has_value()) {
+                    continue;
+                }
+                if (joined.unknown) {
+                    reportError(
+                        call,
+                        "This closure cannot be stored through "
+                        "a parameter: the compiler cannot prove "
+                        "which parameter it borrows from, so "
+                        "its owner could be gone when it is "
+                        "called. Hint: capture the owning "
+                        "value with `move` instead of a view "
+                        "of it, or derive the closure from one "
+                        "of this function's parameters.",
+                        "CAT0202");
+                }
+                auto& equation =
+                    currentStoreEffectEquations[*place];
+                equation.sources = unionViewSources(
+                    std::move(equation.sources), joined);
+                if (!equation.node) {
+                    equation.node = call;
+                }
+            } else if (!symbol->backendBindingKey.empty()) {
+                auto& local = currentLocalStoreSources
+                    [symbol->backendBindingKey];
+                local = unionViewSources(
+                    std::move(local), joined);
+                if (symbol->viewSources.has_value() ||
+                    joined.unknown) {
+                    if (symbol->viewSources.has_value()) {
+                        symbol->viewSources = unionViewSources(
+                            std::move(*symbol->viewSources),
+                            joined);
+                    } else {
+                        symbol->viewSources = joined;
+                    }
+                }
+            }
+        }
+        return;
+    }
+    if (signature && !signature->externalInfo.has_value() &&
+        !signature->identity.empty()) {
+        // A named callee whose body summary is not proven
+        // yet (declared later, recursive, or an import the
+        // export walk has not summarized): record the
+        // forwarding symbolically and let the fixpoint
+        // compose the callee's exact store effects, so a
+        // call-only helper does not over-guard its caller.
+        std::vector<ViewSourceExpr> inputs;
+        std::vector<std::string> inputLocalKeys;
+        const size_t inputCount =
+            (isMethod ? 1 : 0) + call->args.size();
+        for (size_t i = 0; i < inputCount; ++i) {
+            const Expr* input = inputExpr(i);
+            const auto resolved =
+                input ? resolveViewSources(input) : std::nullopt;
+            ViewSourceExpr expr =
+                resolved.value_or(ViewSourceExpr{});
+            if (!resolved.has_value()) {
+                expr.unknown = true;
+            }
+            inputs.push_back(std::move(expr));
+            std::string key;
+            if (const auto* ident =
+                    dynamic_cast<const IdentExpr*>(input)) {
+                if (const auto inputSymbol =
+                        lookupSymbol(ident->name)) {
+                    key = inputSymbol->backendBindingKey;
+                }
+            }
+            inputLocalKeys.push_back(std::move(key));
+        }
+        for (size_t i = 0; i < inputCount; ++i) {
+            const Expr* target = inputExpr(i);
+            const ResolvedType* targetType =
+                target ? lookupExprType(target) : nullptr;
+            if (!targetType ||
+                targetType->viewKind != "ref mut" ||
+                !typeContainsFnNominal(*targetType)) {
+                continue;
+            }
+            StoreForward forward;
+            forward.calleeIdentity = signature->identity;
+            forward.targetParam = i;
+            forward.inputs = inputs;
+            forward.inputLocalKeys = inputLocalKeys;
+            forward.node = call;
+            const IdentExpr* root = storeTargetRoot(target);
+            const auto symbol =
+                root ? lookupSymbol(root->name) : nullptr;
+            if (!symbol ||
+                symbol->kind != SymbolKind::Variable) {
+                continue;
+            }
+            if (symbol->isStatic) {
+                reportError(
+                    call,
+                    "This closure cannot be stored in static `" +
+                        root->name +
+                        "` through a call: it captures a "
+                        "borrowed value whose owner cannot be "
+                        "tracked for the whole program. Hint: "
+                        "capture the owning value with `move` "
+                        "instead of a view of it, or keep the "
+                        "closure in a local container.",
+                    "CAT0202");
+                continue;
+            }
+            if (symbol->origin == BindingOrigin::Parameter) {
+                if (symbol->viewSources.has_value() &&
+                    symbol->viewSources->params.size() == 1) {
+                    auto& equation = currentStoreEffectEquations
+                        [*symbol->viewSources->params.begin()];
+                    equation.forwards.push_back(std::move(forward));
+                    if (!equation.node) {
+                        equation.node = call;
+                    }
+                }
+            } else if (!symbol->backendBindingKey.empty()) {
+                currentLocalStoreForwards
+                    [symbol->backendBindingKey]
+                        .push_back(std::move(forward));
+            }
+        }
+        return;
+    }
+    // Unknown callee (closure call, contract dispatch, an
+    // unproven import, foreign): it may store any
+    // fn/carrier argument into any `ref mut` container
+    // argument, and may store its own captures there too.
+    // Record that conservatively; a proven callee above
+    // already returned with its exact effects.
+    std::vector<const Expr*> targets;
+    std::vector<const Expr*> values;
+    const auto classify = [&](const Expr* expr) {
+        const ResolvedType* type = lookupExprType(expr);
+        if (!type) {
+            return;
+        }
+        if (type->viewKind == "ref mut" &&
+            typeContainsFnNominal(*type)) {
+            targets.push_back(expr);
+        }
+        if (typeMayCarryFnProvenance(*type)) {
+            values.push_back(expr);
+        }
+    };
+    if (receiverExpr) {
+        classify(receiverExpr);
+    }
+    for (const auto& arg : call->args) {
+        classify(arg.get());
+    }
+    if (const auto* calleeIdent =
+            dynamic_cast<const IdentExpr*>(call->callee.get())) {
+        const auto calleeSymbol = lookupSymbol(calleeIdent->name);
+        if (calleeSymbol &&
+            calleeSymbol->kind == SymbolKind::Variable &&
+            typeContainsFnNominal(calleeSymbol->type)) {
+            values.push_back(call->callee.get());
+        }
+    }
+    for (const Expr* target : targets) {
+        for (const Expr* value : values) {
+            if (value != target) {
+                recordProvenanceStore(target, value, call);
+            }
+        }
+    }
+}
+
 void SemanticAnalyzer::recordViewReturnSources(const Expr* value,
                                                const AstNode* node) {
     if (!currentViewReturnNode) {
@@ -1322,9 +2083,19 @@ void SemanticAnalyzer::recordViewReturnSources(const Expr* value,
         // generic `T`) is not an escape in the definition:
         // `T` may be owned, and an unproven equation simply
         // keeps the conservative caller summary. Only a
-        // definite carrier return owes CAT0114 here.
-        if (!currentSignature ||
-            typeCarriesBorrow(currentSignature->returnType)) {
+        // definite carrier return owes CAT0114 here, and a
+        // definite fn-containing return owes CAT0202: its
+        // implicit provenance cannot be proven from a
+        // parameter source.
+        if (currentSignature &&
+            typeContainsFnNominal(currentSignature->returnType)) {
+            reportError(
+                node,
+                "This closure escapes its owner: it holds a view of a source the compiler cannot prove which parameter it borrows from, so its owner could be gone when it is called. Hint: capture the owning value itself with `move`, or derive the closure from one of this function's parameters.",
+                "CAT0202");
+        } else if (!currentSignature ||
+                   typeCarriesBorrow(
+                       currentSignature->returnType)) {
             reportError(
                 node,
                 "Returned ref value must come from one of the function's ref parameters. Hint: return a view derived from a ref parameter, or return an owned `String` copy (`view.to_string()`) instead.",
@@ -1337,10 +2108,19 @@ void SemanticAnalyzer::recordViewReturnSources(const Expr* value,
     currentViewReturnSources =
         unionViewSources(std::move(currentViewReturnSources), *sources);
     currentViewReturnSeen = true;
+    if (const auto* ident =
+            dynamic_cast<const IdentExpr*>(value)) {
+        if (const auto symbol = lookupSymbol(ident->name);
+            symbol && !symbol->backendBindingKey.empty()) {
+            currentReturnedLocalKeys.push_back(
+                symbol->backendBindingKey);
+        }
+    }
 }
 
 void SemanticAnalyzer::refineViewReturnSummaries() {
-    if (viewReturnEquations.empty()) {
+    if (viewReturnEquations.empty() &&
+        storeEffectEquations.empty()) {
         return;
     }
     // Attach each proven-shape equation to every recorded
@@ -1385,6 +2165,317 @@ void SemanticAnalyzer::refineViewReturnSummaries() {
              analysisResult.callFunctionSignatures) {
             (void)callee;
             attach(signature);
+        }
+    }
+    // Implicit fn provenance store effects: evaluate every
+    // recorded effect equation to its least fixpoint.
+    // Direct stores name parameter sources; forwarding
+    // stores compose the callee's effect for the target
+    // place over this body's input provenance; a callee
+    // with no proven summary (an unproven import) keeps
+    // the conservative every-may-carry-input set. Sets
+    // only grow, so iteration terminates.
+    struct EvaluatedStore {
+        std::set<size_t> sources;
+        std::set<std::string> staticClaims;
+        bool unknown = false;
+        bool proven = true;
+    };
+    std::map<std::string, std::map<size_t, EvaluatedStore>>
+        evaluatedEffects;
+    std::map<std::string,
+             std::unordered_map<std::string, EvaluatedStore>>
+        evaluatedLocals;
+    const auto declarationBindings =
+        [this](const std::string& identity) {
+            std::unordered_map<std::string, ResolvedType>
+                bindings;
+            std::vector<BoundInfo> bounds;
+            if (const FunctionSignature* declaration =
+                    findSignatureByIdentity(identity)) {
+                for (const auto& param :
+                     declaration->typeParams) {
+                    ResolvedType generic;
+                    generic.name = param;
+                    generic.category = TypeCategory::Owned;
+                    generic.isGeneric = true;
+                    bindings[param] = generic;
+                }
+                bounds = declaration->bounds;
+            }
+            return std::pair{bindings, bounds};
+        };
+    const auto evaluateInput =
+        [&](const std::string& identity,
+            const ViewSourceExpr& expr,
+            const std::string& localKey,
+            EvaluatedStore& out) {
+            const auto [bindings, bounds] =
+                declarationBindings(identity);
+            bool stable = true;
+            const auto evaluated = evaluateViewSourceEquation(
+                expr, bindings, bounds, {}, &stable);
+            if (!stable || !evaluated.has_value()) {
+                out.unknown = true;
+            } else {
+                out.sources.insert(evaluated->sources.begin(),
+                                   evaluated->sources.end());
+                out.staticClaims.insert(
+                    evaluated->staticClaims.begin(),
+                    evaluated->staticClaims.end());
+            }
+            if (!localKey.empty()) {
+                const auto& local =
+                    evaluatedLocals[identity][localKey];
+                out.sources.insert(local.sources.begin(),
+                                   local.sources.end());
+                out.staticClaims.insert(
+                    local.staticClaims.begin(),
+                    local.staticClaims.end());
+                out.unknown = out.unknown || local.unknown;
+            }
+        };
+    for (int round = 0; round < 256; ++round) {
+        bool changed = false;
+        const auto mergeInto =
+            [&](EvaluatedStore& target,
+                const EvaluatedStore& add) {
+                const size_t beforeSources =
+                    target.sources.size();
+                const size_t beforeClaims =
+                    target.staticClaims.size();
+                const bool beforeUnknown = target.unknown;
+                const bool beforeProven = target.proven;
+                target.sources.insert(add.sources.begin(),
+                                      add.sources.end());
+                target.staticClaims.insert(
+                    add.staticClaims.begin(),
+                    add.staticClaims.end());
+                target.unknown = target.unknown || add.unknown;
+                target.proven = target.proven && add.proven;
+                changed = changed ||
+                    target.sources.size() != beforeSources ||
+                    target.staticClaims.size() != beforeClaims ||
+                    target.unknown != beforeUnknown ||
+                    target.proven != beforeProven;
+            };
+        for (const auto& [identity, record] :
+             storeEffectEquations) {
+            const auto evalForward =
+                [&](const StoreForward& forward,
+                    EvaluatedStore& out) {
+                    const auto calleeRecord =
+                        storeEffectEquations.find(
+                            forward.calleeIdentity);
+                    if (calleeRecord ==
+                        storeEffectEquations.end()) {
+                        const FunctionSignature* callee =
+                            findSignatureByIdentity(
+                                forward.calleeIdentity);
+                        if (callee &&
+                            callee->storeEffectsProven) {
+                            const auto effect =
+                                callee->storeEffects.find(
+                                    forward.targetParam);
+                            if (effect !=
+                                callee->storeEffects.end()) {
+                                for (const size_t source :
+                                     effect->second.sources) {
+                                    if (source <
+                                        forward.inputs.size()) {
+                                        evaluateInput(
+                                            identity,
+                                            forward.inputs[source],
+                                            source <
+                                                    forward
+                                                        .inputLocalKeys
+                                                        .size()
+                                                ? forward
+                                                      .inputLocalKeys
+                                                          [source]
+                                                : std::string{},
+                                            out);
+                                    }
+                                }
+                                out.staticClaims.insert(
+                                    effect->second.staticClaims
+                                        .begin(),
+                                    effect->second.staticClaims
+                                        .end());
+                            }
+                            return;
+                        }
+                        // Unproven callee: it may store any
+                        // may-carry input into the target.
+                        out.proven = false;
+                        for (size_t i = 0;
+                             i < forward.inputs.size(); ++i) {
+                            if (!forward.inputs[i].unknown ||
+                                !forward.inputLocalKeys[i]
+                                     .empty()) {
+                                evaluateInput(
+                                    identity, forward.inputs[i],
+                                    forward.inputLocalKeys[i],
+                                    out);
+                            }
+                        }
+                        return;
+                    }
+                    const EvaluatedStore& calleeEffect =
+                        evaluatedEffects[forward.calleeIdentity]
+                                        [forward.targetParam];
+                    if (calleeEffect.unknown) {
+                        out.unknown = true;
+                    }
+                    out.proven =
+                        out.proven && calleeEffect.proven;
+                    for (const size_t source :
+                         calleeEffect.sources) {
+                        if (source < forward.inputs.size()) {
+                            evaluateInput(
+                                identity,
+                                forward.inputs[source],
+                                source <
+                                        forward.inputLocalKeys
+                                            .size()
+                                    ? forward.inputLocalKeys[source]
+                                    : std::string{},
+                                out);
+                        }
+                    }
+                    out.staticClaims.insert(
+                        calleeEffect.staticClaims.begin(),
+                        calleeEffect.staticClaims.end());
+                };
+            for (const auto& [key, sources] :
+                 record.localSources) {
+                EvaluatedStore add;
+                evaluateInput(identity, sources, "", add);
+                mergeInto(evaluatedLocals[identity][key], add);
+            }
+            for (const auto& [key, sourceKeys] :
+                 record.localSourceKeys) {
+                for (const std::string& sourceKey : sourceKeys) {
+                    mergeInto(
+                        evaluatedLocals[identity][key],
+                        evaluatedLocals[identity][sourceKey]);
+                }
+            }
+            for (const auto& [key, forwards] :
+                 record.localForwards) {
+                for (const StoreForward& forward : forwards) {
+                    EvaluatedStore add;
+                    evalForward(forward, add);
+                    mergeInto(evaluatedLocals[identity][key],
+                              add);
+                }
+            }
+            for (const auto& [place, equation] :
+                 record.effects) {
+                EvaluatedStore add;
+                evaluateInput(identity, equation.sources, "",
+                              add);
+                for (const std::string& key :
+                     equation.sourceLocalKeys) {
+                    mergeInto(
+                        add, evaluatedLocals[identity][key]);
+                }
+                for (const StoreForward& forward :
+                     equation.forwards) {
+                    evalForward(forward, add);
+                }
+                mergeInto(evaluatedEffects[identity][place],
+                          add);
+            }
+        }
+        if (!changed) {
+            break;
+        }
+    }
+    // A returned local container carries whatever was
+    // stored into it, including through a forwarding
+    // helper declared later: union its evaluated sources
+    // into the return equation before evaluation.
+    for (auto& [identity, equation] : viewReturnEquations) {
+        const auto record = storeEffectEquations.find(identity);
+        if (record == storeEffectEquations.end() ||
+            equation.sources.unknown) {
+            continue;
+        }
+        for (const std::string& key :
+             record->second.returnedLocalKeys) {
+            const EvaluatedStore& local =
+                evaluatedLocals[identity][key];
+            ViewSourceExpr stored;
+            stored.params = local.sources;
+            stored.staticClaims = local.staticClaims;
+            stored.unknown = local.unknown;
+            equation.sources = unionViewSources(
+                std::move(equation.sources), stored);
+        }
+        if (equation.sources.unknown) {
+            const FunctionSignature* declaration =
+                findSignatureByIdentity(identity);
+            if (declaration &&
+                typeContainsFnNominal(declaration->returnType)) {
+                reportError(
+                    equation.node,
+                    "This closure escapes its owner: it holds a view of a source the compiler cannot prove which parameter it borrows from, so its owner could be gone when it is called. Hint: capture the owning value itself with `move`, or derive the closure from one of this function's parameters.",
+                    "CAT0202");
+            }
+        }
+    }
+    // Attach the evaluated store effects to every recorded
+    // copy of each local declaration signature. A local
+    // declaration with no recorded effect is proven to
+    // store nothing through its parameters.
+    {
+        const auto attachEffects =
+            [&](FunctionSignature& signature) {
+                if (signature.identity.empty() ||
+                    !storeEffectEquations.contains(
+                        signature.identity)) {
+                    return;
+                }
+                signature.storeEffects.clear();
+                signature.storeEffectsProven = true;
+                for (const auto& [place, evaluated] :
+                     evaluatedEffects[signature.identity]) {
+                    FunctionSignature::StoreEffect effect;
+                    effect.sources = evaluated.sources;
+                    effect.staticClaims =
+                        evaluated.staticClaims;
+                    signature.storeEffects[place] =
+                        std::move(effect);
+                    signature.storeEffectsProven =
+                        signature.storeEffectsProven &&
+                        evaluated.proven && !evaluated.unknown;
+                }
+            };
+        for (auto& [fn, signature] :
+             analysisResult.functionSignatures) {
+            (void)fn;
+            attachEffects(signature);
+        }
+        for (auto& [name, signature] :
+             analysisResult.functionsByName) {
+            (void)name;
+            attachEffects(signature);
+        }
+        for (auto& [callee, method] :
+             analysisResult.callMethodSignatures) {
+            (void)callee;
+            attachEffects(method.function);
+        }
+        for (auto& [expr, signature] :
+             analysisResult.callOperatorSignatures) {
+            (void)expr;
+            attachEffects(signature);
+        }
+        for (auto& [callee, signature] :
+             analysisResult.callFunctionSignatures) {
+            (void)callee;
+            attachEffects(signature);
         }
     }
     // Evaluate each equation at its own declaration: type
@@ -1436,14 +2527,22 @@ void SemanticAnalyzer::refineViewReturnSummaries() {
                         pending.node == equation.node;
                 });
             if (!pendingHere && declaration &&
-                typeCarriesBorrow(declaration->returnType)) {
+                typeContainsFnNominal(declaration->returnType)) {
+                reportError(
+                    equation.node,
+                    "This closure escapes its owner: it holds a view of a source the compiler cannot prove which parameter it borrows from, so its owner could be gone when it is called. Hint: capture the owning value itself with `move`, or derive the closure from one of this function's parameters.",
+                    "CAT0202");
+            } else if (!pendingHere && declaration &&
+                       typeCarriesBorrow(
+                           declaration->returnType)) {
                 reportError(
                     equation.node,
                     "Returned ref value must come from one of the function's ref parameters. Hint: return a view derived from a ref parameter, or return an owned `String` copy (`view.to_string()`) instead.",
                     "CAT0114");
             }
             if (declaration &&
-                !typeCarriesBorrow(declaration->returnType)) {
+                !typeCarriesBorrow(declaration->returnType) &&
+                !typeContainsFnNominal(declaration->returnType)) {
                 // A may-carry return (`Set[T]`, `Maybe[T]`)
                 // whose equation is unproven keeps no summary:
                 // the conservative signature derivation would
@@ -1552,7 +2651,7 @@ void SemanticAnalyzer::specializeCallReturnSources() {
                const std::vector<BoundInfo>& enclosingBounds = {})
         -> std::optional<ViewSourceEvaluation> {
         if (!base.viewReturnSourceExpr.has_value() ||
-            !typeMayCarryBorrow(base.returnType)) {
+            !typeMayCarryFnProvenance(base.returnType)) {
             return std::nullopt;
         }
         std::vector<BoundInfo> assumedBounds = enclosingBounds;
@@ -1831,6 +2930,7 @@ bool isPlainCopyTypeInner(
     // tag, so neither borrows its parameter.
     if (isNumericTypeName(type.name) || type.name == "Bool" ||
         type.name == "Unit" || type.name == "ArenaError" ||
+        type.name == "CStrError" ||
         type.name == "Id") {
         return true;
     }

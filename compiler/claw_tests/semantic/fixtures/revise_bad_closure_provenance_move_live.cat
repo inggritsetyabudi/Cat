@@ -1,0 +1,15 @@
+// Moving the source owner while the returned closure is
+// still alive is CAT0202.
+fn make_len(text: ref String) -> fn() -> USize {
+    return move || text.len()
+}
+fn consume(text: String) -> USize {
+    return text.len()
+}
+fn main() -> Int32 {
+    val text = "abcd".to_string()
+    val f = make_len(ref text)
+    println(consume(text))
+    println(f())
+    return 0
+}

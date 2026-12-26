@@ -1,0 +1,66 @@
+// Implicit fn provenance (Setya, 2026-12-26): a `move`
+// closure capturing a carrier parameter may cross the
+// frame by return or by store through a parameter place.
+// The compiler tracks the source parameters with no
+// surface syntax: several sources union, containers and
+// fields hide the provenance without losing it, and the
+// caller may change a source only after the closure's
+// last use. No allocation or copy is inserted and no
+// lifetime appears on the surface.
+shape Holder {
+    f: fn() -> USize
+}
+
+fn make_len(text: ref String) -> fn() -> USize {
+    return move || text.len()
+}
+
+fn make_either(
+    first: ref String,
+    second: ref String,
+    pick_first: Bool
+) -> fn() -> USize {
+    if pick_first {
+        return move || first.len()
+    }
+    return move || second.len()
+}
+
+fn stash_len(text: ref String, box: ref mut Vec[fn() -> USize]) {
+    box.push(move || text.len())
+}
+
+fn make_holder(text: ref String) -> Holder {
+    return Holder { f: move || text.len() }
+}
+
+// P2-1: capturing a `ref mut` whose pointee is owned and
+// only reading through it (`len()`) is exact, not a
+// mutated-through-method rejection.
+fn make_len_mut(text: ref mut String) -> fn() -> USize {
+    return move || text.len()
+}
+
+fn main() -> Int32 {
+    var text = "abcd".to_string()
+    var other = "xy".to_string()
+    val direct = make_len(ref text)
+    println(direct())
+    val either = make_either(ref text, ref other, false)
+    println(either())
+    val holder = make_holder(ref other)
+    println(holder.f())
+    val via_mut = make_len_mut(ref mut text)
+    println(via_mut())
+    if true {
+        var box: Vec[fn() -> USize] = vec[]
+        stash_len(ref text, ref mut box)
+        println(box[0]())
+    }
+    // Every closure above has had its last use, so the
+    // sources may change again.
+    text = "z".to_string()
+    other = "w".to_string()
+    println(text.len() + other.len())
+    return 0
+}

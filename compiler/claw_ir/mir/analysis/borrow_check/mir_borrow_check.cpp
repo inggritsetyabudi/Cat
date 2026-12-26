@@ -537,7 +537,25 @@ MirBorrowCheckResult checkMirBorrows(
         }
         }
         if (creation.sources.empty()) {
-            if (isStaticLiteral(event.valueText)) {
+            if (event.fnCarrier && event.provenanceOnly &&
+                event.key.empty() && !isIdentifier(event.name) &&
+                byTemp.find(event.valueText) == byTemp.end()) {
+                // Implicit fn provenance store of a fresh
+                // owned temporary with no recorded creation
+                // (a plain aggregate literal stored by
+                // `alloc`/`push`, an empty container): the
+                // value owns its storage and borrows no
+                // outside owner, so it records static
+                // provenance instead of an anonymous
+                // temporary-borrow escape. A temporary that
+                // does carry provenance has a creation above
+                // and chains through it; a borrow-carrier
+                // event (not fnCarrier) keeps the escape.
+                creation.envKind = EnvKind::ProvenNoEnv;
+                addSource(creation,
+                          Source{staticRootKey, "static text",
+                                 MirPlaceKind::Ref, {}});
+            } else if (isStaticLiteral(event.valueText)) {
                 creation.envKind = EnvKind::ProvenNoEnv;
                 addSource(creation,
                           Source{staticRootKey, "static text",

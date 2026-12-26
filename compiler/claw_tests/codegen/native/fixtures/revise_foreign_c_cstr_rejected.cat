@@ -1,5 +1,6 @@
-// `raw CStr` in a signature is rejected by name in the
-// frontend at the declaration, used or not.
+// A `raw CStr` return is rejected by name in the frontend at
+// the declaration, used or not; the parameter direction from
+// as_c_str() is the proven one.
 foreign c {
     fn test_cstr_source() -> raw CStr
     fn strlen(text: raw CStr) -> USize

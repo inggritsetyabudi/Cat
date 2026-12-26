@@ -1,0 +1,33 @@
+// A helper mutating the owner through a ref mut
+// parameter inside a value branch conflicts with the
+// carrier the value is written through.
+fn wipe(pool: ref mut Pool[Maybe[String], 3]) {
+    pool.reset()
+}
+
+fn consume(cell: ref mut Maybe[String], value: Maybe[String]) -> Int32 {
+    pick cell {
+        Some(text) { println(text.len()) }
+        None { println("none") }
+    }
+    pick value {
+        Some(text) { println(text.len()) }
+        None { println("empty") }
+    }
+    return 0
+}
+
+fn main() -> Int32 {
+    var pool: Pool[Maybe[String], 3] = Pool[Maybe[String], 3].new()
+    val id = pool.alloc(Some("aa".to_string()))
+    val flag = pool.len() == 1
+    var cell = pool.get_mut(id)
+    cell = if flag {
+        wipe(ref mut pool)
+        None
+    } else {
+        Some("bb".to_string())
+    }
+    println(pool.len())
+    return 0
+}

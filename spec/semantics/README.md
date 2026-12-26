@@ -39,7 +39,7 @@ mengubah keduanya.
 | 3 | `Show`/`Default`/`Send`/`Sync` | `G2-PRD-22-BUILTIN-CONTRACTS` [diterima compiler] | Frontend + lowering native Show bawaan skalar/teks/Unit, `@derive(Show)` bentuk konstruksi (23 Des 2026), dan Default bawaan/kontainer/`@derive(Default)` shape; derive choice Default ditolak by design, Show kontainer/field tulisan tangan/`ArenaError` native bentuk konstruksi, `Set`/`Map`/`Queue` Show staged bernama ditolak di `check` `CAT0109` tutor `scan`/`len()`, threading sesudah v1 |
 | 4 | `Span[T]` | `G2-PRD-22-SPAN` [diterima compiler] | Frontend + native backend default elemen ter-resolve native; konflik `span()` terbuka |
 | 5 | Elemen koleksi bebas + borrow dataflow | `G2-PRD-22-COLLECTION-ELEMENTS` [diterima compiler] | Frontend + native `Array`/`Vec`/`Span`/`Set`/`Map`/`Queue` (24 Des 2026); checker dataflow penuh staged; `Unit` sah di semua posisi Set/Map/Queue lewat `Hash`+`Equal` builtin (keputusan Setya 24 Des 2026, butir 11 selesai) |
-| 6 | `foreign c` + `claw.toml` | `G2-PRD-22-FOREIGN` [diterima compiler] | Frontend + lowering native skalar ke libc default; kunci penautan/`raw CStr` staged bernama |
+| 6 | `foreign c` + `claw.toml` | `G2-PRD-22-FOREIGN` [diterima compiler] | Frontend + lowering native skalar ke libc default; `as_c_str` pinjaman `Result[raw CStr, CStrError]` + `[link] libraries` native (keputusan Setya 26 Des 2026), return CStr/callback/variadic/search path ditolak bernama |
 | 7 | Annotation `@` | `G2-PRD-22-ANNOTATION` [diputuskan] | Irisan `G2-PRD-6-KEPUTUSAN-FE1` [diterima compiler]; `@inline` konflik terbuka |
 | 8 | Payload `choice` posisional | (tanpa atom §22 sendiri) | Irisan `G2-PRD-6-KEPUTUSAN-FE1` [diterima compiler] |
 | 9 | Bitwise + `is` | `G2-PRD-22-BITWISE-IS` [diputuskan] | Irisan `G2-PRD-6-KEPUTUSAN-FE1` [diterima compiler]; varian shift eksplisit belum diputuskan |
@@ -237,30 +237,39 @@ dan
   kosong pada blok `foreign c` ditolak bernama.
 - Tipe signature dibatasi skalar yang sudah terbukti di admission
   (`Int32`/`Int64`/`UInt32`/`UInt64`/`USize`/`Float32`/`Float64`);
-  parameter/return `raw CStr` ditolak bernama di frontend pada
-  deklarasinya, dipakai atau tidak; bentuk lain ditolak bernama.
+  parameter `raw CStr` hanya dari payload `as_c_str()`
+  (keputusan Setya 26 Des 2026, di bawah); return `raw CStr`,
+  callback, variadic, dan bentuk lain ditolak bernama.
 
 Status: `G2-PRD-22-FOREIGN` **[diterima compiler]** untuk irisan frontend
-plus irisan skalar native: signature terparse dan terlacak sema/HIR/MIR/LIR
-sebagai external contract raw-only, dan panggilan skalar (parameter
+plus irisan skalar native dan irisan `as_c_str`/link 26 Des 2026:
+signature terparse dan terlacak sema/HIR/MIR/LIR sebagai external
+contract raw-only, panggilan skalar (parameter
 `Int32`/`Int64`/`UInt32`/`UInt64`/`USize`/`Float32`/`Float64`, return
-skalar/`Unit`) ter-lower native dan tertaut libc default lewat admission dan
-builder external contract. Kunci
-penautan `claw.toml` belum dipin, jadi library non-libc belum bisa ditautkan
-dan simbol float libc (libm) belum dieksekusi (kunci/section penautan tebakan
-seperti `[link]`/`libraries` ditolak bernama dengan batas itu, bukan error
-generik); parameter/return `raw CStr` ditolak bernama di frontend pada deklarasinya (dipakai atau tidak; admission tetap menolak sebagai pagar kedua), produksi nilainya
-(`as_c_str` atas `Str`/`String`, konversi implisit literal/teks, tipe katalog
-`CStr`/`OwnedCStr` di luar signature) ditolak bernama bertutor di sema, dan
-callback `fn(...)` serta variadic `...` ditolak bernama — contoh PRD §15
-belum meratifikasi jaminan NUL, interior NUL, kepemilikan/nullability hasil,
-mutabilitas, trampoline callback, ABI variadic, atau ejaan kunci penautan,
-jadi tidak ada irisan native CStr yang dikarang; entri berbentuk signature
-di `claw.toml` adalah error generik kunci config tak dikenal yang
-menutor `foreign c` di kode (dihapus 24 Des 2026, breaking). Bukti: fixture
-[`compiler/claw_tests/semantic/fixtures/foreign_c/revise_foreign_c_basic.cat`](../../compiler/claw_tests/semantic/fixtures/foreign_c/revise_foreign_c_basic.cat)
-dan
-[`compiler/claw_tests/codegen/native/fixtures/revise_foreign_c_scalar.cat`](../../compiler/claw_tests/codegen/native/fixtures/revise_foreign_c_scalar.cat).
+skalar/`Unit`) ter-lower native dan tertaut libc default. Keputusan
+Setya persis: "as_c_str pinjaman raw/foreign saja, interior NUL Result,
+return CStr ditolak, link libraries di claw.toml."
+`Str.as_c_str()`/`String.as_c_str()` ->
+`Result[raw CStr, CStrError]` must-use (`pick`/`try`): `Ok` adalah
+pinjaman tanpa alokasi/salinan ke byte sumber berterminator NUL dan
+tanpa NUL interior, hanya sah sebagai argumen parameter `raw CStr`
+foreign di dalam `raw { }` selagi owner tidak dimutasi/dipindah/drop
+(tidak disimpan kontainer/field/static, tidak dikembalikan, tidak
+ditangkap closure/generik, tidak dianotasi); `Fail(InteriorNul)` untuk
+NUL di dalam teks dan `Fail(NotTerminated)` untuk view `Str` yang byte
+sesudahnya bukan NUL, scan O(n) tanpa truncasi/panic. `[link]
+libraries = [...]` di `claw.toml` menautkan pustaka non-libc termasuk
+libm (`fabs`/`fabsf` exact debug+release) dengan nama polos
+tervalidasi anti-injeksi dan duplikat dibuang deterministik; search
+path belum diputuskan ditolak bernama staged. Return `raw CStr`,
+callback `fn(...)`, variadic `...`, konversi teks implisit, dan
+`OwnedCStr` tetap ditolak bernama bertutor (`CAT0115` untuk batas
+raw/foreign); entri berbentuk signature di `claw.toml` adalah error
+generik kunci config tak dikenal yang menutor `foreign c` di kode
+(dihapus 24 Des 2026, breaking). Bukti: fixture
+[`compiler/claw_tests/semantic/fixtures/foreign_c/revise_foreign_c_basic.cat`](../../compiler/claw_tests/semantic/fixtures/foreign_c/revise_foreign_c_basic.cat),
+[`compiler/claw_tests/codegen/native/fixtures/revise_foreign_c_cstr_native.cat`](../../compiler/claw_tests/codegen/native/fixtures/revise_foreign_c_cstr_native.cat),
+dan `revise_foreign_c_link_m/` di folder yang sama.
 
 ## 7. Annotation
 
@@ -836,10 +845,12 @@ Inventaris permukaan yang melacaknya:
 9. **[conflict] Katalog tipe raw/foreign.** Nama katalog seperti `Addr`,
    `RawPtr`, `RawMut`, dan `OwnedCStr` muncul di inventaris/PRD bagian 15
    tanpa semantik normatif di PRD bagian 22; satu-satunya tipe raw yang
-   disebut signature `foreign c` hari ini adalah `raw CStr`, dan ia
-   ditolak bernama di frontend pada deklarasi (keputusan
-   kepemilikan/nullability/interior-NUL/produksinya belum diambil;
-   `as_c_str` belum ada). `Fn`/`Tuple`/`Self` sudah
+   disebut signature `foreign c` hari ini adalah `raw CStr`: arah
+   parameter pinjaman dari `as_c_str()` ->
+   `Result[raw CStr, CStrError]` diputuskan Setya 26 Des 2026 dan
+   native terkurung raw/foreign, sedangkan return `raw CStr` dan
+   `OwnedCStr` tetap ditolak bernama (kepemilikan/nullability hasil
+   asing belum diputuskan). `Fn`/`Tuple`/`Self` sudah
    disegel di balik bentuk tertulisnya (`fn(A) -> R`, `(A, B)`, konteks
    contract/`implements`) pada 21 Des 2026 dan bukan nama tipe yang bisa
    ditulis pemakai.

@@ -1,0 +1,11 @@
+// Two live claims through an imported generic identity reject at check.
+import src.lib.{ make_grabber, identity }
+
+fn main() -> Int32 {
+    val grab = identity(make_grabber())
+    val a = grab()
+    val b = grab()
+    println(a.len())
+    println(b.len())
+    return 0
+}

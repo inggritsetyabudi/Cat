@@ -65,6 +65,26 @@ void emitDirectNativeObject(
     finishNativeModule(std::move(module), output, false);
 }
 
+void emitDirectNativeObjectFd(
+    const claw::frontend::LirProgram& program,
+    int outputFd,
+    bool optimize,
+    const std::map<std::string, std::string>& modulePaths) {
+    const auto monomorphized = direct::monomorphize_direct_program(program);
+    const direct::DirectProgram admitted = direct::admit_direct_program(
+        monomorphized, true, toModulePaths(modulePaths));
+    llvm::LLVMContext context;
+    auto module = direct::build_direct_module(admitted, context, optimize);
+    if (optimize) {
+        auto runtime = claw::native::runtime::buildRuntimeModule(
+            context, nativeTargetTriple());
+        finishWholeProgramModuleFd(
+            std::move(module), std::move(runtime), outputFd);
+        return;
+    }
+    finishNativeModuleFd(std::move(module), outputFd, false);
+}
+
 std::string emitDirectNativeIr(
     const claw::frontend::LirProgram& program,
     bool optimize,
