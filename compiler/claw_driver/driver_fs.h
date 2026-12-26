@@ -30,7 +30,7 @@
 //     -- a user sentinel moved there, a copy of a prior
 //     artifact, a planted file at a destination that was
 //     absent -- is refused instead of overwritten or
-//     deleted (integrasi32: the content-only validators
+//     deleted (integration batch 32: the content-only validators
 //     accepted any regular file for explicit output/fmt,
 //     and any marked copy for implicit paths).
 //
@@ -590,7 +590,7 @@ inline bool renameAt2(int parentFd, const char* from, const char* to,
 // build outputs, read time for fmt, guard time for
 // build-info): content shape alone accepts a swapped-in
 // sentinel for explicit/fmt destinations and a marked copy
-// for implicit ones (integrasi32 probes).
+// for implicit ones (integration batch 32 probes).
 using ValidateReplaceable = std::function<int(
     int parentFd, const char* name, FileIdentity& validated, int& err)>;
 

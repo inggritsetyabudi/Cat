@@ -1,0 +1,9 @@
+// Audit integrasi33 P3: a borrowed view itself cannot be
+// stored as a container payload. `Vec[fn() -> ref Pool]`
+// is legal (the signature hands the view out at call
+// time); `Vec[ref Pool]` stays CAT0114.
+fn main() -> Int32 {
+    var views: Vec[ref Pool[Int32, 4]] = vec[]
+    println(views.len())
+    return 0
+}

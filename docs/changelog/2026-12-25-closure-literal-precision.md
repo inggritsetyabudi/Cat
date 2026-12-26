@@ -1,6 +1,6 @@
 # Presisi closure per-literal: dua literal dalam fungsi/generik/bound yang sama tidak saling meracuni atau meloloskan — 25 Des 2026
 
-Di atas `6efc857` (Integrasi25). Tipe `fn(A) -> R` tidak
+Di atas `6efc857` (Batch integrasi 25). Tipe `fn(A) -> R` tidak
 membedakan tangkapan pinjam/milik, jadi nasib closure ditentukan
 literalnya: satu literal tangkap-pinjam yang hanya dipanggil dan
 satu literal `move` yang disimpan, dalam fungsi, generik,
@@ -202,7 +202,7 @@ tak terjangkau di MIR dan tidak dinilai (lihat residual).
   rejected (sentinel utuh), termasuk fixture baru exact
   `11 12 13 14 11 15 11 11 13 12 28 11 0 18` dua mode dan
   rebind-escape `CAT0202` di build. Suite native penuh
-  (181 admitted) tidak dijalankan slice ini.
+  (181 admitted) tidak dijalankan irisan ini.
 
 ## Residual jujur
 
@@ -222,7 +222,7 @@ tak terjangkau di MIR dan tidak dinilai (lihat residual).
   optimistis di `check`; program itu ditolak bernama
   monomorphization di build, bukan `CAT0202` yang tidak bisa
   dibuktikan ringkasan.
-- Build compiler lokal slice ini `-O1 -DNDEBUG` dengan clang++
+- Build compiler lokal irisan ini `-O1 -DNDEBUG` dengan clang++
   SDK LLVM 23.1.3 (bukan Release kanonis) karena rebuild
   berulang di VM bersama; mode debug/release yang exact adalah
   mode program Cat (`claw build` vs `claw build --release`).

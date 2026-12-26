@@ -1,6 +1,6 @@
 # Presisi dataflow MIR: rebind carrier dari call tak terbukti — 24 Des 2026
 
-Menutup residual integrasi21 di atas main `d7e21e1`
+Menutup residual batch integrasi 21 di atas main `d7e21e1`
 (PR #127): carrier hasil call yang provenance-nya tidak
 ter-stamp (sumber borrow tidak terbukti dari body) dianggap
 tak dikenal oleh gerbang MIR, jadi rebind dari call seperti
@@ -134,7 +134,7 @@ Hasil call foreign dan builtin tanpa stamp sumber tetap
 tak dikenal dan konservatif (rebind-nya mempertahankan root
 lama), begitu pula hasil tak terbukti tanpa input kandidat
 sama sekali; tidak ada bentuk sah yang terbukti untuk
-keduanya di slice ini. Merge carrier hasil call tak
+keduanya di irisan ini. Merge carrier hasil call tak
 terbukti dengan `None` dalam satu ekspresi tetap ditolak
 frontend (penjaga merge multi-owner), tidak diubah.
 Closure pengembali carrier tetap di luar subset native

@@ -62,7 +62,7 @@ tetap bug compiler.
 - Partial move tidak ada di level MIR; move whole-binding saja.
   Path indeks adalah wildcard (`*`), bukan indeks persis.
 - Lifetime analysis tetap staged; tidak ada label G2 yang naik
-  dari slice ini dan tidak ada perubahan sintaks (lampiran
+  dari irisan ini dan tidak ada perubahan sintaks (lampiran
   sintaks tidak berubah).
 
 ## Bukti

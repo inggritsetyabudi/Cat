@@ -1106,6 +1106,13 @@ struct EscapeAnalysis {
                                    std::string::npos))) ||
                             (receiverDerived &&
                              call->type.find("fn(") !=
+                                 std::string::npos &&
+                             // An `Id[fn]` result is an index
+                             // into the container, not the
+                             // closure: handing it back to
+                             // `try_get` does not forward the
+                             // derived value.
+                             call->type.find("Id[") ==
                                  std::string::npos);
                         setDerived(*call->result, resultDerived);
                     }
@@ -1431,6 +1438,16 @@ struct EscapeAnalysis {
                                 isLiteralBuiltinTag(tag)) {
                                 continue;
                             }
+                            if (carrierMode && !tag.empty() &&
+                                tag != "Generic.call" &&
+                                tag != "Generic.method" &&
+                                call->args[a].type.rfind(
+                                    "Id[", 0) == 0) {
+                                // An index into the local
+                                // container (`arena.try_get(id)`)
+                                // does not forward the closure.
+                                continue;
+                            }
                             if (carrierMode &&
                                 isStoringBuiltinTag(tag)) {
                                 // Storing into a local container
@@ -1749,7 +1766,7 @@ bool isCarrierCreation(
 }
 
 // Identities whose value may borrow from a parameter of
-// this function (implicit fn provenance, Setya
+// this function (implicit fn provenance, ratified design decision
 // 2026-12-26): parameters seed the set, and every
 // projection, payload, container store/extract, and
 // provenance-stamped call result propagates it. A carrier

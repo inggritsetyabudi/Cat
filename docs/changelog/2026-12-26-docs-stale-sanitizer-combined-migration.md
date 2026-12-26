@@ -1,11 +1,11 @@
 # Docs stale direkonsiliasi + seluruh relink sanitizer ke modul gabungan — 26 Des 2026
 
-Lane integrasi29 di atas main `ecb1fe60` (PR #134). Dua pekerjaan,
+Irisan batch integrasi 29 di atas main `ecb1fe60` (PR #134). Dua pekerjaan,
 tanpa perubahan semantik bahasa dan tanpa label G2 naik.
 
 ## Docs aktif yang terbukti basi, diperbaiki
 
-Setiap klaim diverifikasi ke kode/fixture/changelog integrasi28,
+Setiap klaim diverifikasi ke kode/fixture/changelog integration batch 28,
 bukan ditebak; changelog historis tidak ditulis ulang (catatan
 supersede bertanggal saja), keputusan tertunda tetap terbuka
 (CStr foreign + kunci link/libm, aritmetika/iterasi Char, generic
@@ -57,7 +57,7 @@ zero-size count-only menyusul).
 Relink `-fsanitize` atas IR program+runtime terpisah tidak
 menginstrumentasi akses memori apa pun (tidak ada
 `sanitize_address`; terukur 25 Des 2026). Suite yang masih begitu
-dimigrasi ke helper gabungan integrasi28
+dimigrasi ke helper gabungan integration batch 28
 (`claw-runtime-ir --whole-program-sanitizer`, modul
 whole-program release yang sama ditandai, relink satu modul
 `-O0`, set flag per situs dipertahankan):
@@ -92,7 +92,7 @@ cakupan. Bukti non-vacuous tetap ctest
 terdeteksi, kontrol negatif relink terpisah diam).
 
 Residual: sanitizer/coverage sebagai permukaan produk keputusan
-Setya; MIR gerbang kedua belum checker utama; Windows/macOS/
+penulis; MIR gerbang kedua belum checker utama; Windows/macOS/
 AArch64 belum terbukti.
 
 ## Temuan audit adversarial i29 (validasi mandiri, 26 Des 2026)
@@ -101,7 +101,7 @@ AArch64 belum terbukti.
   `CAT0201` bertutor bind lokal; kini tercatat sebagai batas
   staged bernama di baris pick lampiran sintaks (status entri
   tidak berubah). Mengangkatnya jadi native adalah pekerjaan
-  semantik tersendiri, bukan lane docs ini.
+  semantik tersendiri, bukan irisan docs ini.
 - Standalone `main.cat` tanpa `claw.toml` menulis
   `target/debug/main` (release `target/release/main`), sedangkan
   nama lain (`solo.cat`) menulis `build/solo`: terverifikasi,

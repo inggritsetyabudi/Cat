@@ -469,7 +469,7 @@ const auto bindingTypeIt = semantic->result().bindingTypes.find(bind);
                     isBorrowCarrierType(state.type) &&
                     (assign->op != "=" || writeThroughRefMut);
 
-                // Deferred `val` (Setya, 2026-12-22): the plain
+                // Deferred `val` (ratified design decision, 2026-12-22): the plain
                 // `=` assignment that initializes it is legal
                 // exactly when the binding is still uninitialized
                 // on every path reaching here. Already live (or

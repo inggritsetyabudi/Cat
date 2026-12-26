@@ -1,7 +1,7 @@
 # Paritas check/build: store cabang mati + claim static Pool — 25 Des 2026
 
 Menutup dua gap paritas yang terbukti di basis `01a75566`
-(integrasi27) dan mem-pin tiga residual lama yang ternyata
+(batch integrasi 27) dan mem-pin tiga residual lama yang ternyata
 sudah tertutup slice sebelumnya.
 
 ## Gap 1: store parameter di cabang konstan-mati

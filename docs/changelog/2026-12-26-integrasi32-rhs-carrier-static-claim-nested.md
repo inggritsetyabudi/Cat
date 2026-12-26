@@ -1,6 +1,6 @@
-# Integrasi32 lane P1: mutasi owner di cabang RHS carrier + claim static closure bersarang — 26 Des 2026
+# Batch integrasi 32 irisan P1: mutasi owner di cabang RHS carrier + claim static closure bersarang — 26 Des 2026
 
-Menutup dua false-accept P1 audit Koda yang tervalidasi
+Menutup dua false-accept P1 audit eksternal independen yang tervalidasi
 mandiri di basis `0663d229`: check/build lolos, run debug
 abort 134 double-free (release exit 0 pada jalur sama),
 dan claim static lewat closure bersarang lolos check/build
@@ -63,7 +63,7 @@ kedua mode, bukan error compile.
 ## Gate
 
 Build produk 0 warning. Frontend 1463 counted cases lulus.
-CTest 16/16 lulus (property/coverage fuzz di luar lane
+CTest 16/16 lulus (property/coverage fuzz di luar slice
 ini), termasuk native direct/matrix/sanitizer. Fixture
 frontend bad/legal untuk kedua akar, fixture native exact
 legal dan panic after-drop debug+release.
@@ -71,4 +71,4 @@ legal dan panic after-drop debug+release.
 Residual: maker impor (antar modul) belum membawa ringkasan
 claim bersarang di signature ekspor, jadi claim lewat maker
 impor tetap unknown; keputusan tertunda lain tidak
-diputuskan di lane ini.
+diputuskan di irisan ini.

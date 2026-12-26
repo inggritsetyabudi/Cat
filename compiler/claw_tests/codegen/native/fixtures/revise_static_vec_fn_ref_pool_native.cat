@@ -1,4 +1,4 @@
-// Static claim through a stored closure (integrasi32):
+// Static claim through a stored closure (integration batch 32):
 // `Vec[fn() -> ref mut Pool[T, N]]` inferred and annotated,
 // a direct closure binding, an if-merge of two claim
 // closures, and a Maybe payload all claim their static

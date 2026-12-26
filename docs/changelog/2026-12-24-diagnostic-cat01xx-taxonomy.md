@@ -1,6 +1,6 @@
 # Taksonomi diagnostik CAT01xx — 24 Des 2026
 
-Keputusan Setya 24 Des 2026: taksonomi diagnostik keluarga `CAT01xx`
+Keputusan desain teratifikasi 24 Des 2026: taksonomi diagnostik keluarga `CAT01xx`
 menggantikan ember semantik umum, mengikuti peta usulan audit
 diagnostik 23 Des (`2026-12-23-diagnostic-span-help-quality.md`).
 Semantik terima/tolak program tidak berubah; pesan, help tutor, dan
@@ -86,6 +86,6 @@ per kasus (`CAT0101`/`CAT0104`/`CAT0112`).
 Gate lokal (SDK LLVM 23.1.3, clang++ SDK; ninja portabel 1.12.1):
 build produk dan no-LLVM bersih 0 warning compiler, ctest produk
 dan no-LLVM, frontend counted cases, mir-check, inline-value, dan
-doc tests — angka persis di laporan lane. Probe satu kasus per
+doc tests — angka persis di laporan slice. Probe satu kasus per
 kategori `CAT0101`–`CAT0118` ke binary `check` cocok dengan peta
 di atas; grep ember lama di `compiler/` dan fixture aktif nol.

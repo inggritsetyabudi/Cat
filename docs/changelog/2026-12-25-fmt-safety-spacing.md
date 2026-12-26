@@ -1,11 +1,11 @@
 # fmt aman: validasi parse, traversal bersih, spacing rapi — 25 Des 2026
 
-Temuan audit adversarial CLI (basis integrasi27): `claw fmt`
+Temuan audit adversarial CLI (basis integration batch 27): `claw fmt`
 melaporkan sukses pada sumber tidak valid sambil tetap menulisnya,
 memformat pohon `target/` dan folder tersembunyi, dan hanya
 merapikan indentasi (`fn main( )->int32{`, `val x=1`,
 `println( x )` lolos apa adanya). Ketiganya terbukti ulang sebelum
-slice ini, lalu diperbaiki di akarnya.
+irisan ini, lalu diperbaiki di akarnya.
 
 ## Yang berubah
 
@@ -72,5 +72,5 @@ slice ini, lalu diperbaiki di akarnya.
   pertama 13/15 + 2 Not Run karena target tes belum dibuild,
   diulang penuh sesudah build semua target).
   Ledger G2 tidak berubah: atom fmt roadmap tetap `[diusulkan]`
-  sampai Setya meratifikasi; slice ini menutup perilaku berbahaya,
+  sampai diratifikasi; irisan ini menutup perilaku berbahaya,
   bukan mengklaim ratifikasi desain fmt.

@@ -64,7 +64,7 @@ override the current approved design or compiler evidence.
 - [Native LLVM migration notes](compiler/native-llvm-migration.md) and the
   [v0.1–v0.3 acceptance matrix](compiler/v0.1-v0.3-acceptance-matrix.md) —
   dated records; current status is the [status page](compiler/STATUS.md).
-- [Repository/agent rules](../AGENTS.md).
+- [Repository contributor rules](../AGENTS.md).
 
 Some older compiler notes describe the tested subset or toolchain as of
 their own update. Use the current [workflow](../.github/workflows/ci.yml),

@@ -1,4 +1,4 @@
-// Writable Span[fn] (integrasi29 audit P2-1), exact debug
+// Writable Span[fn] (integration batch 29 audit P2-1), exact debug
 // and release: a Span[fn] derived from a ref mut Vec[fn]
 // keeps its proven-mutable proof (including a copy and a
 // ref mut Span[fn] parameter), so replacing an element is

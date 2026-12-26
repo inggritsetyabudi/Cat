@@ -2,6 +2,33 @@
 
 Thank you for contributing to C@ and the Claw compiler. This repository is an active language and compiler project: a useful change is one whose design, implementation, tests, diagnostics, and documentation agree about the supported subset.
 
+## Authorship and AI-assisted development
+
+C@ is an author-led project. **Inggrit Setya Budi** is the author and
+maintainer: the language design, ratified decisions recorded in the
+PRD, supervision of the work, and final review are the author's.
+Implementation and audit work in this repository is AI-assisted under
+that supervision. That assistance is stated plainly here rather than
+hidden, and it changes nothing about the evidence bar:
+
+- Assisted output — code, tests, or documentation — is a proposal
+  until it passes the same gates as any other change: build, the
+  relevant frontend/native/CLI suites, fuzz and adversarial probes
+  where the slice touches ownership or diagnostics, documentation
+  guards, and Linux CI.
+- A feature is claimed as implemented only where code and tests prove
+  it; staged or unproven behavior stays labeled as such, whoever or
+  whatever produced the slice.
+- Material semantic or syntax changes need maintainer ratification
+  recorded as a design decision before implementation; proposals stay
+  marked as proposals until then.
+- External audit findings are validated independently (reproduced
+  before they are fixed, re-probed after) before they are credited.
+
+Contributors are welcome under the same rules, with or without AI
+assistance: disclose material assistance in the pull request, keep
+the change focused, and bring evidence, not assertions.
+
 ## Before you start
 
 Read the repository rules in [`AGENTS.md`](./AGENTS.md) first. The design authority is, in order of practical use:

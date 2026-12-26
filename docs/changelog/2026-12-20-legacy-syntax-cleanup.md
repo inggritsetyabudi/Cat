@@ -1,6 +1,6 @@
-# Pembersihan sintaks legacy (keputusan Setya 20 Des 2026)
+# Pembersihan sintaks legacy (keputusan desain teratifikasi 20 Des 2026)
 
-Tanggal: 2026-12-20. Acuan: perintah Setya memindai dan membereskan
+Tanggal: 2026-12-20. Acuan: keputusan desain teratifikasi memindai dan membereskan
 semua sintaks legacy, koreksi pengecualian `of`, PRD §22 butir 12,
 slogan Fast/Safe/Simple.
 
@@ -10,7 +10,7 @@ slogan Fast/Safe/Simple.
   `Str.first_byte`, `Str.last_byte`, `Str.find_byte`,
   `Str.count_byte`, `Str.contains_byte` ditolak sema bernama
   (`error[CAT0006]`, hint `scan byte over text`, view range byte,
-  `starts_with`/`ends_with`/`contains`). Alasan Setya: method itu
+  `starts_with`/`ends_with`/`contains`). Alasan desain: method itu
   memaksa pemakai berpikir dalam byte, bertentangan Simple dan
   butir 12 (posisi byte bukan posisi karakter). Cabang lowering
   dibuang dari admission/builder direct, klasifikasi bounds LIR,
@@ -24,15 +24,15 @@ slogan Fast/Safe/Simple.
   `canBorrowExprAsRefMut`, dan prefix teks tipe `look `/`edit ` tidak
   lagi diparse. Diagnostik pengguna tidak berubah (sudah `ref`/
   `ref mut` sebelumnya).
-- Generic `of` dikecualikan Setya (20 Des 2026 10:16 WIB): masih
+- Generic `of` dikecualikan oleh keputusan desain teratifikasi (20 Des 2026 10:16 WIB): masih
   boleh dipakai dengan pemakaian disesuaikan ke desain saat ini.
   Audit: tidak ada token/sintaks `of` di compiler dan fixture
   sumber; pemakaian nyata hanya render MIR golden
   (`Result of T, E`, representasi internal, dipertahankan) dan
   dokumen arsip historis. Suite tidak lagi memin `of` ditolak;
   heredoc disesuaikan ke bentuk generik berjalan `Box[T]`. Bentuk
-  permukaan penyesuaian `of` adalah keputusan terbuka Setya, tidak
-  dikarang di slice ini.
+  permukaan penyesuaian `of` adalah keputusan desain yang masih terbuka, tidak
+  dikarang di irisan ini.
 - Penamaan IR legacy `AIR`/`OIR` di dokumen aktif diganti
   `HIR`/`MIR` (ARCHITECTURE.md termasuk diagram dan path
   `hir.h`/`mir.h` yang benar, FEATURE-STATUS, PRD); nama field
@@ -71,8 +71,8 @@ replay apt belum selesai; gate resmi clang 18 adalah CI Linux.
 - Permukaan byte eksplisit yang tersisa: `scan byte over text`
   (menghasilkan `UInt8`) dan view range byte `Str[a..b]`/
   `get(range)`. Keduanya dinyatakan terang-terangan di PRD butir
-  12; menghapusnya adalah keputusan desain terpisah Setya, tidak
-  dilakukan diam-diam di slice ini. View bytes khusus untuk kerja
+  12; menghapusnya adalah keputusan desain terpisah, tidak
+  dilakukan diam-diam di irisan ini. View bytes khusus untuk kerja
   biner/protokol tidak dikarang.
 - Iterasi scalar yang menghasilkan `Char` belum diputuskan dan
   belum ada; hint penolakan byte menunjuk `scan byte` yang ada.

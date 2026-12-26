@@ -1,8 +1,8 @@
-// Str/String conversion pair (Setya, 2026-12-23): as_str
+// Str/String conversion pair (ratified design decision, 2026-12-23): as_str
 // borrows without allocating (on a Str it is the identity
 // borrow, bound to the same source), to_string copies the
 // viewed bytes into an owned String. String.from is staged
-// for non-Str sources only (Setya, 2026-12-23), so to_string
+// for non-Str sources only (ratified design decision, 2026-12-23), so to_string
 // is the one Str-to-String spelling. String has no to_string:
 // clone() is its owned copy.
 fn via_ref(text: ref Str) -> String {

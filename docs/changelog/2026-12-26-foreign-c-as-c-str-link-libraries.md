@@ -1,10 +1,10 @@
 # Foreign `as_c_str` pinjaman + `[link] libraries` — 26 Des 2026
 
-Lane foreign integrasi32 dari keputusan Setya 26 Des 2026
+Irisan foreign batch integrasi 32 dari keputusan desain teratifikasi 26 Des 2026
 persis: "as_c_str pinjaman raw/foreign saja, interior NUL
 Result, return CStr ditolak, link libraries di claw.toml."
 Basis `0663d229` (tree `ccf65e17`; main remote `936ecee0`
-merge integrasi31, tree sama). Label ledger tetap
+merge integration batch 31, tree sama). Label ledger tetap
 `G2-PRD-22-FOREIGN`, tanpa label baru.
 
 ## Probe RED sebelum (basis `0663d229`)
@@ -17,7 +17,7 @@ merge integrasi31, tree sama). Label ledger tetap
   ditambah pick branch mismatch karena hasil staged bukan
   `Result`.
 - Deklarasi return `raw CStr` ditolak `CAT0115` (kontrol:
-  harus tetap ditolak sesudah lane).
+  harus tetap ditolak sesudah irisan).
 - Workspace `[link] libraries = ["m"]` + `fabs`/`fabsf`
   ditolak `CAT0005`: linking keys belum dipin, hanya libc
   default, libm tidak bisa ditautkan.
@@ -73,7 +73,7 @@ fn length(text: ref Str) -> Result[USize, CStrError] {
 
 ## Bukti representasi terminator
 
-Sebelum lane, dari kode: literal `Str` utuh berterminator
+Sebelum irisan, dari kode: literal `Str` utuh berterminator
 (global `len + 1`, `ConstantDataArray::getString(..., true)`,
 slice `{ptr, len}`), tetapi `String` tidak terjamin —
 `to_string()`/`clone()` mengalokasi tepat `capacity`,
@@ -149,7 +149,7 @@ libraries = ["m"]
   dua N + tiga R, total 197 entri 126N/6C/63R/2?, basis
   `0663d229`; ledger G2 tetap 509 ID 101/284/124.
 
-Gate mentah lane: build produk LLVM SDK
+Gate mentah slice: build produk LLVM SDK
 `~/workspace/tools/LLVM-23.1.3-Linux-X64` rc 0, 0 warning;
 frontend 1453 counted cases rc 0; ctest
 syntax-form-inventory + frontend-inventory-audit +

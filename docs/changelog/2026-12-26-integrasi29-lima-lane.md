@@ -1,8 +1,8 @@
-# Integrasi29: lima lane di atas main integrasi28 — 26 Des 2026
+# Batch integrasi 29: lima irisan di atas main batch integrasi 28 — 26 Des 2026
 
-Basis `ecb1fe60` (main PR #134). Lima lane cherry-pick berurutan
+Basis `ecb1fe60` (main PR #134). Lima slice cherry-pick berurutan
 layout → cli → docs → parity → closure, konflik diselesaikan union
-tanpa membuang perilaku lane mana pun:
+tanpa membuang perilaku irisan mana pun:
 
 - **Layout**: instansiasi generik bersarang finite (`Wrap[Wrap]`
   sah), expanding generik ditolak bernama cap 128, lubang drop
@@ -14,7 +14,7 @@ tanpa membuang perilaku lane mana pun:
   `CAT0003`), parser `claw.yaml` dihapus total ditolak bernama,
   clean/init fd-pinned `openat`/`O_NOFOLLOW`/`O_EXCL` anti
   symlink-swap TOCTOU + unit test driver-fs, Hint tutor diagnostik
-  tanpa span diperbaiki. Docs lane yang masih menyebut standalone
+  tanpa span diperbaiki. Docs irisan yang masih menyebut standalone
   `main.cat` menulis `target/debug/main` kalah oleh perilaku CLI
   ini di README/BUILDING/CLI; perubahan clean docs (intermediate
   non-folder menolak semua mode) sudah tercakup implementasi
@@ -43,10 +43,10 @@ tanpa membuang perilaku lane mana pun:
   signature Span, signature fn bersarang) menjadi fixture native
   exact karena admission parity membuktikannya; escape move
   capture Span tetap `CAT0202` di check (probe integrasi).
-  Helper ABI closure duplikat lane closure dihapus, satu
+  Helper ABI closure duplikat slice closure dihapus, satu
   klasifikasi `fn_param_is_address`/`fn_return_is_indirect`
   parity yang dipakai; backstop admission tangkapan pinjam
-  `ref mut` carrier baca-saja lane closure dipertahankan.
+  `ref mut` carrier baca-saja slice closure dipertahankan.
 - **Fix integrasi**: klasifikasi alamat `ref mut` parity
   mengecualikan pointee view `Span`/`Str` — parameter
   `ref mut Span[T]`/`ref mut Str` mempertahankan ABI slice
@@ -57,7 +57,7 @@ tanpa membuang perilaku lane mana pun:
   alamat agar assignment ident/tangkapan mutasi persisten.
 
 Appendix: 194 entri 122N/6C/64R/2? (naik tiga dari 191 basis
-integrasi28: gabung teks R kelompok 4, pick temporary R kelompok
+integration batch 28: gabung teks R kelompok 4, pick temporary R kelompok
 5, residual closure R kelompok 8 sesudah baris signature naik
 R→N), basis header tree integrasi pra-commit-final. Ledger G2
 tetap 101/509.
@@ -84,7 +84,7 @@ mutasi bersarang staged admission, closure tangkapan `move` di
 field tuple `CAT0111` (aturan field tuple owned umum;
 non-capturing native), signature/tangkapan borrowed-storage
 di luar bukti frontend stamp tetap ditolak di check. Keputusan
-Setya yang belum diputuskan tidak diambil di integrasi ini:
+keputusan desain yang belum diputuskan tidak diambil di integrasi ini:
 CStr/link/libm, Char, `claw test`, generic `of`, field view,
 `get_mut`, tabel hash, Show Set/Map/Queue, JIT/PGO/target-CPU,
 argumen program `claw run`, signature `claw doc`, ekstensi file

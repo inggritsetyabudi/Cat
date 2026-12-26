@@ -1,4 +1,4 @@
-// Pool[T, N] (Arena revision, Setya 19 Dec 2026): inline
+// Pool[T, N] (Arena revision, ratified design decision 19 Dec 2026): inline
 // fixed-capacity storage, API identical to Arena[T]. Tracked by
 // the frontend and lowered natively on the default backend
 // (exact stdout pinned in run_llvm_direct_tests.py).

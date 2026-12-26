@@ -255,14 +255,14 @@ panic: arena id is out of bounds for this arena
   `free` per slot, dan alamat tetap lewat `static`. Lowering native
   inline-nya **terimplementasi** sejak 21 Des 2026 (G2-POOL-NATIVE),
   dan `static` Pool payload tanpa drop beserta `take()` sejak
-  keputusan Setya 21 Des 2026 (G2-STATIC-TAKE). Arena/pool
+  keputusan desain teratifikasi 21 Des 2026 (G2-STATIC-TAKE). Arena/pool
   campur tipe tidak ada, dan ref yang disimpan di dalam arena/pool
   tetap ditolak sebagai keputusan desain, bukan penundaan. `try_get_mut` ada
-  (ditegaskan Setya 19 Des 2026 19:13 WIB) sebagai cermin `try_get`:
+  (ditegaskan dalam keputusan desain 19 Des 2026 19:13 WIB) sebagai cermin `try_get`:
   tidak pernah panic, `Result[ref mut T, ArenaError]`, cek
   generasi+tag semua mode; `get_mut` panic pada id basi di debug
   karena pemanggil menjamin id valid.
-- `Pool[T, N]` (revisi Arena Setya, 19 Des 2026) adalah profil kedua
+- `Pool[T, N]` (revisi Arena penulis, 19 Des 2026) adalah profil kedua
   dengan API identik: `alloc`, `try_alloc`, `get`, `get_mut`,
   `try_get`, `try_get_mut`, `reset`, `len`. Penyimpanannya inline
   sebanyak `N` slot (konstanta compile-time positif, bagian dari tipe)
@@ -281,7 +281,7 @@ panic: arena id is out of bounds for this arena
   punya ukuran berhingga dan ditolak semantik; `Arena[T]` heap adalah
   indireksi dan tetap sah untuk rekursi. Alamat tetap lewat `static`
   adalah bagian kontrak revisi dan diterima compiler dalam bentuk
-  `take()` (keputusan Setya 21 Des 2026): `static pool: Pool[Node, 64]
+  `take()` (keputusan desain teratifikasi 21 Des 2026): `static pool: Pool[Node, 64]
   = Pool[Node, 64].new()` hanya bila payload `T` tidak butuh drop
   (kebutuhan drop mengikuti `T`; `Pool[String, N]` ditolak karena
   static tidak pernah di-drop), akses eksklusif hanya lewat

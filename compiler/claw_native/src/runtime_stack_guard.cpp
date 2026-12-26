@@ -11,7 +11,7 @@
 namespace claw::native::runtime::detail {
 namespace {
 
-// Stack-overflow guard (Setya, 2026-12-24): a SIGSEGV handler on an
+// Stack-overflow guard (ratified design decision, 2026-12-24): a SIGSEGV handler on an
 // alternate signal stack, installed once by the native entry
 // wrapper before user code runs, so main-thread stack exhaustion
 // ends in a named fatal instead of a silent SIGSEGV. Zero per-call

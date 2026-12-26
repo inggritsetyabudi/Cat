@@ -14,7 +14,7 @@ using namespace admission_detail;
 namespace {
 
 // `Id`/`Arena`/`Pool` have no `Show`/`Default` by design
-// (Setya, 2026-12-23), not as a staged lowering gap: `Id` is
+// (ratified design decision, 2026-12-23), not as a staged lowering gap: `Id` is
 // an opaque handle, and Arena/Pool have no construction
 // expression naming their elements, so no text form or
 // default container is invented for them. The diagnostic
@@ -1112,7 +1112,7 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         return;
     }
     if (tag == "Pool.take") {
-        // Static take (Setya decision): receiver must be a static
+        // Static take (ratified design decision): receiver must be a static
         // Pool declaration; result is the one exclusive ref mut
         // handle. A second take panics in the builder's atomic
         // flag claim, in every mode.
@@ -1377,7 +1377,7 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         require_result_type("USize");
         return;
     }
-    // Text conversion pair (Setya, 2026-12-23): String.as_str
+    // Text conversion pair (ratified design decision, 2026-12-23): String.as_str
     // borrows the owner, Str.as_str is the identity borrow of an
     // existing view, Str.to_string copies the view into an owned
     // String, String.clone copies the owner. The receiver family

@@ -14,7 +14,7 @@ namespace {
 // The one external boundary proven today (PRD section 22.6): a
 // `foreign c` signature declared in code and called inside
 // `raw { }`, whose parameters and return are FFI-stable scalars,
-// plus a borrowed `raw CStr` parameter (Setya, 2026-12-26) whose
+// plus a borrowed `raw CStr` parameter (ratified design decision, 2026-12-26) whose
 // only producer is `text.as_c_str()`. Untyped dependency calls
 // (opaque results; no signature exists for them anywhere) and
 // aggregates have no proven C ABI here and stay rejected by

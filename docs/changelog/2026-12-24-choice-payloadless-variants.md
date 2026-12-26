@@ -1,6 +1,6 @@
 # Varian payload-less choice pengguna: audit + expected type perbandingan — 24 Des 2026
 
-Lane integrasi22 di atas main `d7e21e1` (PR #127): `choice`
+Irisan batch integrasi 22 di atas main `d7e21e1` (PR #127): `choice`
 buatan pengguna dengan varian tanpa payload di luar
 `Maybe`/`Result` bawaan, semua payload-less maupun campuran
 payload/payload-less.
@@ -118,11 +118,11 @@ hijau.
   (`val b = a` memindah `a`, sama seperti shape berisi
   `Int32`); `pick`/`is` atas choice semua-less tidak
   mengonsumsi dan bisa diulang. Copy semantics tipe trivial
-  adalah keputusan desain, tidak dikarang di lane ini.
+  adalah keputusan desain, tidak dikarang di irisan ini.
 - `static` choice payload-less ditolak bernama `CAT0111`
   (daftar tipe static), tuple berisi choice ditolak bernama
   `CAT0111`, closure return choice staged bernama di backend
-  admission — ketiganya batas umum di luar lane ini.
+  admission — ketiganya batas umum di luar irisan ini.
 - Duplikat `CAT0114` "stores a borrowed view" per statement
   carrier sesudah akar anotasi tetap ada (binding + assign
   masing-masing satu); cascade undefined-nya yang hilang.

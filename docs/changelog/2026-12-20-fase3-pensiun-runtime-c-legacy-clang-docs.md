@@ -53,4 +53,4 @@ Entri ini slice dokumentasi saja; penghapusan kode driver/runtime dan
 konversi suite tes adalah slice Fase 3 lain pada worktree yang sama.
 Validator dokumen dapat gagal sampai slice tes mendarat (teks assertion
 atoms kini menunjuk runner tanpa flag). Indeks `docs/changelog/README.md`
-tidak digenerate ulang di slice ini.
+tidak digenerate ulang di irisan ini.

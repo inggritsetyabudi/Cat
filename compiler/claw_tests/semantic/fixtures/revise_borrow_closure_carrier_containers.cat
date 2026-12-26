@@ -1,4 +1,4 @@
-// Closure carrier containers (integrasi29), check-exact:
+// Closure carrier containers (integration batch 29), check-exact:
 // a move-capture closure over a Span stored in a shape
 // field, Vec[fn], and Maybe[fn] guards the owner until the
 // container/payload last use; owner mutation after that

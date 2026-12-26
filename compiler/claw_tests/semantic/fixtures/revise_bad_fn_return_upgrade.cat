@@ -1,0 +1,12 @@
+// Audit integrasi33 P3: the fn return downgrade only
+// weakens `ref mut` to `ref`. A shared-view closure never
+// stands where the exclusive-view signature is expected.
+static pool: Pool[Int32, 4] = Pool[Int32, 4].new()
+
+fn main() -> Int32 {
+    val shared: fn() -> ref Pool[Int32, 4] = || pool.take()
+    val exclusive: fn() -> ref mut Pool[Int32, 4] = shared
+    var claimed = exclusive()
+    println(claimed.len())
+    return 0
+}

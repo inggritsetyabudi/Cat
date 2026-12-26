@@ -1,6 +1,6 @@
 # Stamp carrier builtin/foreign + kandidat nol-input di gerbang MIR — 25 Des 2026
 
-Menutup residual integrasi22 di atas basis `d1d8089` (tree
+Menutup residual batch integrasi 22 di atas basis `d1d8089` (tree
 main `49d353d`, PR #128): hasil call foreign dan builtin
 tanpa stamp sumber borrow tetap tak dikenal konservatif di
 gerbang MIR, dan hasil tak terbukti tanpa input kandidat
@@ -59,7 +59,7 @@ MIR menolak `CAT0202` gaya MIR "'local' is changed while
   `typeCarriesBorrow` hanya mengakui `Maybe[ref Str]` dan
   `Maybe[Span[T]]`, padahal `Maybe[ref V]` adalah carrier
   borrow untuk semua `V` — `Map.get` mengembalikannya).
-  Stamp kandidat integrasi22 mencatat nol
+  Stamp kandidat integration batch 22 mencatat nol
   sumber untuk call seperti itu, jadi hasilnya terlihat tak
   dikenal dan root owner lama dipertahankan selamanya.
 
@@ -165,7 +165,7 @@ di atas); bila suatu hari `raw CStr`/payload carrier
 borrow diratifikasi, stamp-nya harus dirancang bersama
 semantiknya, bukan ditambah diam-diam di sini. Hasil
 kandidat yang meminjam statis/global diperlakukan statis
-seperti argumen integrasi22 (bukan owner lokal yang
+seperti argumen batch integrasi 22 (bukan owner lokal yang
 dimutasi). Varian payload-less choice buatan user di luar
 `Maybe`/`Result` carrier tetap konservatif seperti
 residual sebelumnya.

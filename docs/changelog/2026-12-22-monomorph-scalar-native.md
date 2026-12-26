@@ -1,6 +1,6 @@
 # Monomorphization slice 1: scalar generic functions native (22 Dec 2026)
 
-Lane 4 slice on PRD section 22 point 1 (Setya's decision:
+Slice 4 on PRD section 22 point 1 (the ratified design decision:
 `fn f[T]` with `with T: Contract`, checked at the definition,
 monomorphized, no specialization). Fast/Safe/Simple: one copy
 per concrete instantiation, no dynamic dispatch, and the
@@ -65,4 +65,4 @@ path a hand-written concrete function takes.
   `G2-MONOMORPH-SCALAR-NATIVE` `[diterima compiler]`
   (ledger 86/501 → 87/502); no other label rises.
 
-Gate numbers are recorded in the lane report for this slice.
+Gate numbers are recorded in the slice report for this slice.

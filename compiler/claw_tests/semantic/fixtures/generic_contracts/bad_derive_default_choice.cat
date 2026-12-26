@@ -1,5 +1,5 @@
 // `@derive(Default)` on a choice is rejected by name in the
-// frontend (Setya, 2026-12-23), even when `default()` is never
+// frontend (ratified design decision, 2026-12-23), even when `default()` is never
 // called: no variant is chosen for the programmer, not even the
 // first. Construct the variant, or write
 // `implements Color with Default { ... }` by hand.

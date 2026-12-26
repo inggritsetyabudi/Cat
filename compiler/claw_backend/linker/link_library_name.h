@@ -5,7 +5,7 @@
 namespace claw::native::link {
 
 // A `[link] libraries = [...]` entry is a bare library name,
-// never a flag, path or shell fragment (Setya, 2026-12-26).
+// never a flag, path or shell fragment (ratified design decision, 2026-12-26).
 // The linker forms exactly one argv entry, "-l" + name, for
 // LLD in-process; this validator is the shared fence used by
 // the claw.toml parser and re-checked by the linker itself,

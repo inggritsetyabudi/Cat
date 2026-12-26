@@ -51,7 +51,7 @@ nilai owned/lokal/`Anchor`, dan panggilan method bersarang sudah
 MATCH. Bentuknya Cat valid biasa (`check` lolos; suite owned-shape
 safety mem-pin stdout-nya di jalur legacy), jadi kedelapannya
 diklasifikasi **close-in-direct** untuk Fase 1; tidak ada yang
-reject-in-sema dan tidak ada yang butuh keputusan semantik Setya.
+reject-in-sema dan tidak ada yang butuh keputusan semantik baru.
 Daftar eksaknya (1 fixture korpus
 `compiler/claw_tests/codegen/native/owned_shape/ref_view_nested.cat` + 7 bentuk
 batas generated) ada di tabel STATUS.
@@ -64,7 +64,7 @@ aggregate/raw. REVERSE 0, RUN-MISMATCH 0.
 
 ## Inventaris bentuk sintaks (frontend-first)
 
-Arahan Setya 19 Des 2026 (frontend-first): kelengkapan berarti
+Arahan desain teratifikasi 19 Des 2026 (frontend-first): kelengkapan berarti
 setiap bentuk sintaks terhitung di sema/HIR/MIR/LIR — diterima dan
 tervalidasi, atau ditolak jujur dengan diagnostik berkode —
 sebelum produksi executable dituntut darinya. Probe yang sama
@@ -95,4 +95,4 @@ Build produk segar dari nol (`PATH=/usr/bin:$PATH`, clang++
 `ctest --test-dir build-product`: 11/11 lolos, termasuk ctest
 baru `native-text-direct-divergence` (probe di atas, 941 kasus).
 Tidak ada push; commit lokal saja di branch
-`work/cat-retire-fase0-20261219`.
+working branch.

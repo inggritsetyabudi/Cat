@@ -26,10 +26,10 @@
   project), dan ejaan manifest lama ditolak bernama (manifest
   hanya `claw.toml`; parser YAML dihapus, bukan soft-delete).
   File yang dinamai eksplisit tetap dimuat apa adanya apa pun
-  ekstensinya — perilaku integrasi28 (`claw build
+  ekstensinya — perilaku integration batch 28 (`claw build
   collide/foo.ll collide/foo` sukses, source utuh) tidak
   dibalik sepihak; mengetatkannya jadi khusus `.cat` adalah
-  keputusan permukaan Setya. `doc` tetap khusus `.cat` seperti
+  keputusan permukaan yang masih terbuka. `doc` tetap khusus `.cat` seperti
   terdokumentasi. File modul di dalam project (ancestor
   `claw.toml` terdekat menang, project bersarang root sendiri)
   dicek/diinspeksi dalam konteks project oleh
@@ -105,4 +105,4 @@
   `frontend-inventory-audit`/`diagnostic-quality` 5/5 dan
   `native-direct-lld-integration`/`public-examples-default`
   2/2; property-fuzz `--check-only` 922/922 (mode native penuh
-  dan ctest 17/17 tidak dijalankan di lane ini).
+  dan ctest 17/17 tidak dijalankan di irisan ini).

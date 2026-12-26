@@ -83,7 +83,7 @@ Hello, Cat!
 42
 ```
 
-Without an output argument, a standalone file writes `build/<name>` beside the file (a `claw.toml` project writes `target/debug/<name>` under the project root), with the target OS executable suffix: `.exe` on Windows, no extension on Linux/macOS. An explicit output path is used exactly as given, with no suffix appended, and may replace the regular file it names (a symlink there is followed to its target, link preserved) but never a source/input file; implicit artifact paths replace only a proven prior Claw artifact. A successful `check` is a frontend result, not a guarantee that every accepted construct has native lowering.
+Without an output argument, a standalone file writes `build/<name>` beside the file (a `claw.toml` project writes `target/debug/<name>` under the project root), with the target OS executable suffix: `.exe` on Windows, no extension on Linux/macOS. An explicit output path is used exactly as given, with no suffix appended, and may replace the regular file it names (a symlink there is followed to its target, link preserved) but never a source/input file; implicit artifact paths replace only a proven prior Claw artifact. Symlink output handling is proven on POSIX (GNU/Linux); Windows symlink behavior is not live-proven yet and no Windows claim is made for it. A successful `check` is a frontend result, not a guarantee that every accepted construct has native lowering.
 
 ## Language at a glance
 
@@ -145,7 +145,7 @@ Development is **Linux-first**: CI runs the Linux product LLVM backend and the e
 
 Implemented and merged slices include the only, zero-clang `llvm-direct-lld` backend path (no backend-selection flag), workspace checks, typed errors, tested ownership paths, `Vec` growth, the final `Arena[T]`/`Id[T]` design (heap arena, `alloc` returning `Id[T]`, `try_get`/`try_get_mut` returning `Result` with `ArenaError`, payloads dropped exactly once in reverse order), dead-code diagnostics (`CAT0301`: warning in debug, rejected in release), and the frontend syntax inventory. `Pool[T, N]` is the inline, no-heap parallel of `Arena[T]` with the identical API, lowered natively inside the owner value (pool-full as OOM); `static` Pool with a no-drop payload is admitted at a fixed address through `take()`, the one exclusive-access claim (a second `take()` panics); a drop payload such as `Pool[String, N]` stays rejected by name.
 
-Still incomplete, stated plainly: native lowering beyond the proven slices for generic functions with `with` constraints (scalar, owned/aggregate, generic-method, and closure-mentioning-a-type-parameter instantiations execute, including a `ref T` carrier capture and an owned closure signature at an owned type argument since integrasi29; unresolvable Float128/view/raw type arguments stay staged by name), generic `implements`, and derived `Show`; `foreign c` scalar signatures (Int32/Int64/UInt32/UInt64/USize/Float32/Float64, Unit return) declared in code and called inside `raw { }` lower natively and link against the default libc (`claw.toml` holds configuration and `[link] libraries` only — never signatures), a borrowed `raw CStr` parameter from `as_c_str()` -> `Result[raw CStr, CStrError]` (must-use; interior NUL / unterminated view as named failures, no allocation or copy, payload confined to the foreign argument in `raw { }`) and `[link] libraries = [...]` non-libc linking including libm are native since Setya's 2026-12-26 decision, while a `raw CStr` return, callback, variadic, and library search paths stay rejected by name; bounded `span(a, b)`/`try_span(a, b)` and owned `Vec`/`Span` elements lower natively on the only backend, plus general dataflow borrow checking and broad aggregate lowering. None of these is claimed as done. The [implementation status](docs/compiler/STATUS.md) and the [frontend syntax inventory](docs/compiler/frontend-syntax-inventory.md) record the boundaries and point to evidence. **The frontend is not yet declared ready for perfect production lowering.**
+Still incomplete, stated plainly: native lowering beyond the proven slices for generic functions with `with` constraints (scalar, owned/aggregate, generic-method, and closure-mentioning-a-type-parameter instantiations execute, including a `ref T` carrier capture and an owned closure signature at an owned type argument since integration batch 29; unresolvable Float128/view/raw type arguments stay staged by name), generic `implements`, and derived `Show`; `foreign c` scalar signatures (Int32/Int64/UInt32/UInt64/USize/Float32/Float64, Unit return) declared in code and called inside `raw { }` lower natively and link against the default libc (`claw.toml` holds configuration and `[link] libraries` only — never signatures), a borrowed `raw CStr` parameter from `as_c_str()` -> `Result[raw CStr, CStrError]` (must-use; interior NUL / unterminated view as named failures, no allocation or copy, payload confined to the foreign argument in `raw { }`) and `[link] libraries = [...]` non-libc linking including libm are native since the ratified design decision of 2026-12-26, while a `raw CStr` return, callback, variadic, and library search paths stay rejected by name; bounded `span(a, b)`/`try_span(a, b)` and owned `Vec`/`Span` elements lower natively on the only backend, plus general dataflow borrow checking and broad aggregate lowering. None of these is claimed as done. The [implementation status](docs/compiler/STATUS.md) and the [frontend syntax inventory](docs/compiler/frontend-syntax-inventory.md) record the boundaries and point to evidence. **The frontend is not yet declared ready for perfect production lowering.**
 
 ## Repository layout
 
@@ -161,7 +161,7 @@ docs/        Guides, CLI reference, compiler status, architecture,
 spec/        Language specification (spec/SPEC.md) and spec details
 ```
 
-Future folders are staged honestly; the standard library will be written in Cat itself as the 0.4 prerequisite for self-hosting, which starts at 0.5 (lexer/parser in Cat, then sema/ownership/backend) and is fully self-hosted toward 1.0 (Setya, 2026-12-23; [PRD decision](docs/design/prd/PRD.md#keputusan-self-hosting-23-des-2026-mulai-05-penuh-menuju-10)). LLVM/LLD remain foreign libraries, and the C++ Claw stays the bootstrap until stage2 is proven.
+Future folders are staged honestly; the standard library will be written in Cat itself as the 0.4 prerequisite for self-hosting, which starts at 0.5 (lexer/parser in Cat, then sema/ownership/backend) and is fully self-hosted toward 1.0 (ratified design decision, 2026-12-23; [PRD decision](docs/design/prd/PRD.md#keputusan-self-hosting-23-des-2026-mulai-05-penuh-menuju-10)). LLVM/LLD remain foreign libraries, and the C++ Claw stays the bootstrap until stage2 is proven.
 
 ## Documentation
 
@@ -188,6 +188,17 @@ bash compiler/claw_tests/run_all_tests.sh
 ```
 
 Contributions should follow the approved design, add positive and negative evidence for their supported slice, and include a separate Markdown file in `docs/changelog/` for every individual repository change. Start with [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
+
+## Authorship
+
+C@ is designed and led by its author, **Inggrit Setya Budi**, who owns
+the language design, ratified decisions, supervision, and final
+review. Implementation and audit work is AI-assisted under that
+supervision, and every claim in this README is bounded by the recorded
+test, fuzz, adversarial-audit, and CI evidence linked above — not by
+who or what produced the code. See
+[CONTRIBUTING.md](CONTRIBUTING.md#authorship-and-ai-assisted-development)
+for the contribution and evidence rules.
 
 ## Design authority and license
 

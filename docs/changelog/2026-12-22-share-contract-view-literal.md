@@ -1,6 +1,6 @@
 # `share contract` ekspor-impor dan literal view lintas modul
 
-Keputusan Setya, 22 Des 2026, menutup dua hal yang sebelumnya terbuka:
+Keputusan desain teratifikasi, 22 Des 2026, menutup dua hal yang sebelumnya terbuka:
 `share contract` diekspor-diimpor sebagai slice tersendiri, dan literal
 `view shape` lintas modul ditolak outright.
 
@@ -69,7 +69,7 @@ Ledger G2: `G2-PRD-1-SHAPE`, `G2-PRD-13-CONTRACT-LOCALITY`,
 
 - Pengecualian visibilitas field `view shape` (baca field
   non-`share` lintas modul) adalah permukaan terpisah dari literal
-  dan belum diputuskan Setya; tidak diubah slice ini.
+  dan belum diputuskan; tidak diubah irisan ini.
 - Re-export kontrak lewat modul perantara dan qualified type syntax
   tidak diklaim; kontrak diimpor dengan nama/alias dari modul
   pendefinisinya.

@@ -1,0 +1,16 @@
+// Stored by field assignment, source mutated, stored
+// closure called again.
+shape Holder {
+    f: fn() -> Int32
+}
+
+fn main() -> Int32 {
+    var a = vec[1, 2, 3]
+    val s = a.span()
+    var holder = Holder { f: || 7 }
+    holder.f = move || s[0]
+    println(holder.f())
+    a.push(4)
+    println(holder.f())
+    return 0
+}

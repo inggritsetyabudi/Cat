@@ -1,4 +1,4 @@
-// Static Pool + take (Setya decision, 2026-12-21): inline
+// Static Pool + take (ratified design decision, 2026-12-21): inline
 // storage at a fixed address, no heap, plain payload (no drop
 // effect, so the static drop rule holds). take() claims the
 // one exclusive ref mut handle through an atomic flag; after

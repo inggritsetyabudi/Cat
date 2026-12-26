@@ -1,8 +1,8 @@
 # Perluasan property/fuzz gate 2: Set/Map/Queue model, zero-size, bare-case sibling, carrier merge, closure bound — 25 Des 2026
 
 Di atas `1d6a88a` (bare-case elemen literal koleksi). Lokal di
-branch `work/cat-i25-fuzz-20261225`, belum push/PR/merge
-(koordinator yang integrasi). Inventaris gate 628 kasus
+branch kerja; saat catatan ditulis belum di-push/PR/merge
+(integrasi oleh maintainer). Inventaris gate 628 kasus
 menunjukkan keluarga yang mendarat sesudah perluasan
 24 Des 2026 belum punya cakupan generator: Set/Map/Queue,
 zero-size kontainer, bare case dari sibling koleksi, merge
@@ -77,7 +77,7 @@ Compiler tidak disentuh; ini murni generator + dokumen.
 - Gate produk penuh binary sendiri: 778/778 lolos 14,3 dtk
   jobs=4; `--check-only` binary no-LLVM sendiri 778/778
   2,3 dtk. Keluarga baru saja 150/150 dalam 12,0 dtk pada
-  jalan pertama di bawah load VM 11–23 dari lane paralel
+  jalan pertama di bawah load VM 11–23 dari pekerjaan paralel
   (gate penuh saat itu 112,3 dtk). Budget gate 540 dtk dan
   timeout ctest 600 dtk tidak terancam.
 - Berburu bug di luar seed gate: keluarga baru pada seed 777
@@ -107,7 +107,7 @@ Compiler tidak disentuh; ini murni generator + dokumen.
 - Bare case receiver method/scrutinee `pick`/isi closure
   tetap residual inferensi tercatat, bukan target generator
   (bentuk ditolaknya sudah di fixture frontend).
-- Merge carrier kandidat ambigu dibuka lane may-set
+- Merge carrier kandidat ambigu dibuka slice may-set
   frontend pada integrasi yang sama; generator reject
   disamakan saat integrasi: yang dipaku ditolak adalah
   mutasi salah satu kandidat selagi carrier hidup, bukan

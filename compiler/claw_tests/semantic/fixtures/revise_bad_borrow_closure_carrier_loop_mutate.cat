@@ -1,4 +1,4 @@
-// Dangerous pair (integrasi29): must stay rejected by name.
+// Dangerous pair (integration batch 29): must stay rejected by name.
 fn main() -> Int32 {
     var a = vec[1]
     val s = a.span()

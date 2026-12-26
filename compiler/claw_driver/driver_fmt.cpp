@@ -58,7 +58,7 @@ bool isHiddenName(const fs::path& path) {
 // identity, so a different regular file swapped onto the
 // name after reading -- a sentinel moved there -- is
 // refused instead of overwritten with the formatted text
-// of the file that was read (integrasi32).
+// of the file that was read (integration batch 32).
 struct FmtFile {
     fs::path path;
     bool explicitFile = false;
@@ -299,7 +299,7 @@ bool readFmtFile(FmtFile& file, std::string& content) {
 // planted symlink at the staging name is never written
 // through, and a destination swapped after reading is judged
 // again at publish time -- by identity, not merely by being
-// a regular file. Contract (Setya, 26 Dec 2026): an
+// a regular file. Contract (ratified design decision, 26 Dec 2026): an
 // explicitly named symlink file is followed -- its target is
 // formatted and the link preserved; an explicitly named
 // symlink folder is followed to its real target by the
@@ -541,11 +541,11 @@ int runFmtCommand(int argc, char** argv) {
     } else if (fs::is_regular_file(target, ec)) {
         // An explicitly named file is formatted as given,
         // whatever its extension -- the same explicit-file
-        // rule the project verbs use (integrasi28: a source
+        // rule the project verbs use (integration batch 28: a source
         // named foo.ll builds as given). Folder traversal
         // above still collects .cat files only. Tightening
         // explicit files to .cat-only is a surface decision
-        // for Setya, not a folder-rule alignment.
+        // for the author, not a folder-rule alignment.
         FmtFile file;
         file.path = target;
         file.explicitFile = true;

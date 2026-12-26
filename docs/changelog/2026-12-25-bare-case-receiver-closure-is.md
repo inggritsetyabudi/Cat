@@ -1,6 +1,6 @@
 # Inferensi bare case receiver method, isi/return closure, operand `is`, dan posisi konteks lain — 25 Des 2026
 
-Lane i27 di atas basis `d291d89` (integrasi26): residual
+Irisan batch integrasi 27 di atas basis `d291d89` (batch integrasi 26): residual
 bare-case sesudah sibling/generic, elemen koleksi, dan
 scrutinee `pick`/`try` — receiver method (`green.show()`),
 isi/return closure (`|| green`), dan operand kiri `is`
@@ -20,8 +20,8 @@ closure konkret yang tidak sepakat (`return 1` di samping
 
 89 probe satu program per kasus (receiver, `is`, closure,
 perbandingan/operator, `Show`, kondisi/unary/index/member/
-borrow/scan/range/`in`, binding, tuple) di binary lane
-integrasi26 sebagai pembanding basis: 25/89 sesuai harapan
+borrow/scan/range/`in`, binding, tuple) di binary slice
+batch integrasi 26 sebagai pembanding basis: 25/89 sesuai harapan
 (bentuk yang memang sudah lolos dan penolakan yang sudah
 tepat); sisanya `CAT0116` pada bentuk yang konteksnya
 menentukan unik, cascade dua `CAT0116` pada
@@ -159,7 +159,7 @@ Lampiran sintaks: entri `choice` diperluas, delta baru,
 total tetap 121/6/62/2 dari 191, basis dinaikkan ke
 `d291d89`; baris `CAT0116` di diagnostic-codes disamakan.
 Ledger G2 tanpa baris/label baru (label bare-case yang ada
-tetap mewakili slice ini).
+tetap mewakili irisan ini).
 
 ## Residual
 

@@ -1,7 +1,7 @@
 # Provenance fn implisit dari parameter sumber — 26 Des 2026
 
-Lane integrasi32 provenance di atas basis `0663d229`.
-Keputusan Setya: "Provenance fn implisit dari parameter
+Irisan batch integrasi 32 provenance di atas basis `0663d229`.
+Keputusan desain teratifikasi: "Provenance fn implisit dari parameter
 sumber, tanpa sintaks baru, compiler yang melacak."
 
 ## Aturan
@@ -45,8 +45,10 @@ dengan `len()` baca-saja kini exact debug+release, bukan
 lolos check lalu ditolak build sebagai mutated-through-
 method.
 
-Klaim escape static diperiksa: `Vec[fn() -> ref Pool]`
-tetap ditolak `CAT0114` (payload borrowed view),
+Klaim escape static diperiksa: `Vec[ref Pool]`
+tetap ditolak `CAT0114` (payload borrowed view;
+`Vec[fn() -> ref Pool]` sah, dikoreksi audit P3
+integrasi33 — return signature bukan storage),
 `Maybe[fn]` terjaga provenance sumbernya, dan store
 static closure parameter `CAT0202`; tidak ada lubang.
 

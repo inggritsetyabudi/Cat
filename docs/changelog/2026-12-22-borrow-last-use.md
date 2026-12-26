@@ -36,7 +36,7 @@ each other's token.
 Gate (local, Linux x86_64, LLVM SDK 23.1.3): frontend runner
 885 counted cases pass (881 before, +4 new); product ctest
 11/12 with `native-direct-integration` hitting its 240 s
-timeout under parallel-lane CPU contention and passing on a
+timeout under parallel-work CPU contention and passing on a
 direct rerun of the same script (rc=0); the new fixture runs
 exact on the default backend in debug and release, and
 `claw mir-check` on it reports definite=0 with 5 tracked

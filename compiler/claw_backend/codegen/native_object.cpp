@@ -223,7 +223,7 @@ void runOptimizationPipeline(llvm::Module& module, llvm::TargetMachine& machine,
 // `.claw.artifact` section holding this exact magic, so the
 // driver's implicit-artifact guard can tell a prior Claw
 // artifact from a user file that merely starts with a forged
-// ELF header (integrasi30: a 64-byte ET_REL header plus
+// ELF header (integration batch 30: a 64-byte ET_REL header plus
 // sentinel text was accepted as a prior .cat.o and silently
 // overwritten). The marker global is linkonce_odr so the
 // debug two-object link (program + runtime, each marked)
@@ -437,7 +437,7 @@ namespace {
 // a sanitizer relink that is ASan's handler, so foreign
 // SIGSEGV reporting is preserved, not swallowed.
 // The sanitizer helper never trusts a supplied runtime
-// definition (integrasi31 audit): a forged module defining
+// definition (integration batch 31 audit): a forged module defining
 // `claw.runtime.fake` plus declarations of real runtime
 // functions used to be taken for an already-merged
 // `claw llvm --release` module, marked as-is, and relinked

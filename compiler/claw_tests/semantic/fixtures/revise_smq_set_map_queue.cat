@@ -1,4 +1,4 @@
-// Set/Map/Queue frontend surface (Setya, 2026-12-24):
+// Set/Map/Queue frontend surface (ratified design decision, 2026-12-24):
 // insertion-ordered Set/Map with Hash+Equal keys, minimal
 // methods, FIFO Queue constructed empty with default().
 @derive(Hash, Equal)

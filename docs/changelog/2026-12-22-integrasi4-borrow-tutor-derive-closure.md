@@ -1,8 +1,8 @@
-# Integrasi 4 lane: borrow last-use, tutor, derive Default, closure owned (22 Des 2026)
+# Integrasi 4 irisan: borrow last-use, tutor, derive Default, closure owned (22 Des 2026)
 
 Empat slice paralel digabung ke basis main `e0976aa` (basis lokal
 ekuivalen `cff0d22`) sebagai empat commit berurutan, tanpa sintaks
-baru di luar yang masing-masing lane putuskan:
+baru di luar yang masing-masing irisan putuskan:
 
 - **Dataflow borrow** (`3f016f4`): borrow leksikal berakhir di
   pemakaian terakhir carrier-nya, bukan di akhir scope; mutasi
@@ -36,8 +36,8 @@ baru di luar yang masing-masing lane putuskan:
 
 Konflik integrasi hanya di dokumen dan runner bersama
 (`STATUS.md`, `TESTING.md`, `run_default_matrix_tests.py`):
-baris/kalimat tiap lane digabung, dan hitungan matrix dihitung
-ulang dari runner gabungan, bukan dijumlah dari klaim lane.
+baris/kalimat tiap irisan digabung, dan hitungan matrix dihitung
+ulang dari runner gabungan, bukan dijumlah dari klaim irisan.
 
 Gate lokal gabungan (Linux x86_64, LLVM SDK 23.1.3, clang 18):
 build product dan no-LLVM rc=0 tanpa warning; frontend 909

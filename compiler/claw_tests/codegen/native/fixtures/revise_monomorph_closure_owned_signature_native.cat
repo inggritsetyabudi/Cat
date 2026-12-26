@@ -1,5 +1,5 @@
 // A closure signature mentioning a type parameter
-// instantiates at owned type arguments too (integrasi29):
+// instantiates at owned type arguments too (integration batch 29):
 // `fn(T) -> T` at String is the owned closure signature
 // `fn(String) -> String`, lowering through the indirect
 // ABI exactly like the hand-written form, exact debug and

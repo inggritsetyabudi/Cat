@@ -2,7 +2,7 @@
 
 `G2-PRD-15-REWRITE` tetap **[diputuskan]**, khusus keberadaan/staging rewrite di v1.x, bukan v1. [PRD §15](../cat-northstar/PRD.md#15-foreign-c-annotation-dan-rewrite) menyatakan keputusan itu; [header ROADMAP](../cat-northstar/ROADMAP-v1-plus.md#roadmap-c-setelah-v1) secara eksplisit mengecualikannya dari status usulan umum. Kutipan indeks stage sekarang memuat seluruh pernyataan PRD §15 yang sebenarnya, bukan menyimpulkan keputusan dari rencana migrasi.
 
-S80 di [rencana perubahan §3](../cat-northstar/PRD-CHANGES-v0.1-to-v1.0.md#3-perubahan-per-bagian-prd) tetap verbatim: label usulan, pindah roadmap v1+, tanpa contoh `cat`. Itu provenance migrasi historis. Tidak bertentangan dengan ratifikasi staging Setya 11 Oktober: aturan rinci pada ROADMAP §4 dan target spesifik v1.3 tetap usulan. Tidak perlu meminta ulang keputusan staging atau mengubah PRD.
+S80 di [rencana perubahan §3](../cat-northstar/PRD-CHANGES-v0.1-to-v1.0.md#3-perubahan-per-bagian-prd) tetap verbatim: label usulan, pindah roadmap v1+, tanpa contoh `cat`. Itu provenance migrasi historis. Tidak bertentangan dengan ratifikasi staging desain 11 Oktober: aturan rinci pada ROADMAP §4 dan target spesifik v1.3 tetap usulan. Tidak perlu meminta ulang keputusan staging atau mengubah PRD.
 
 ## Satu owner untuk setiap aturan yang masih usulan
 

@@ -1,6 +1,6 @@
 # Audit Vec growth — 19 Desember 2026 (lokal)
 
-Pertanyaan slice ini: implementasi `push`/`pop` untuk `Vec[Int32]`/
+Pertanyaan irisan ini: implementasi `push`/`pop` untuk `Vec[Int32]`/
 `Vec[UInt8]`. Jawaban jujurnya: belum bisa, karena kontraknya belum
 diratifikasi. PRD kanonik (`docs/design/prd/PRD.md` §2) meratifikasi literal
 `vec[...]` dan representasi `{ptr, len, cap}`; PRD-CHANGES dan roadmap
@@ -9,9 +9,9 @@ tidak menyebut API growth. Nama+signatur `push(val: T)` /
 (`docs/design/archive/cat-language-design-summary_all.md`), yang menurut
 `AGENTS.md` tidak boleh mengoverride dokumen yang disetujui. Kapasitas
 sesudah growth (teramati lewat `capacity()`), perilaku pop kosong, dan
-kontrak destruksi elemen belum diputuskan. Jadi slice ini hardening
+kontrak destruksi elemen belum diputuskan. Jadi irisan ini hardening
 audit irisan Vec yang sudah ada, bukan fitur growth baru. Keputusan
-yang menunggu Setya: ratifikasi semantik push/pop (termasuk kebijakan
+yang menunggu keputusan desain: ratifikasi semantik push/pop (termasuk kebijakan
 kapasitas) sebelum implementasi.
 
 ## Bug terbukti yang diperbaiki

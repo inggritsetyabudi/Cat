@@ -35,7 +35,7 @@ MirModule MirEmitter::lowerModule(const ModuleDecl* module) const {
     outlinedClosures.clear();
     // Drop-flag stores are emitted at every owned binding,
     // assignment, and move-out, but only a binding that reaches
-    // a conditional drop needs its flag (Setya, 2026-12-22:
+    // a conditional drop needs its flag (ratified design decision, 2026-12-22:
     // definite code pays nothing). Remove the rest per function.
     for (MirDecl& decl : lowered.decls) {
         auto* fn = std::get_if<MirFunction>(&decl);
@@ -367,7 +367,7 @@ MirStatic MirEmitter::lowerStatic(const StaticDecl* stat, std::string_view modul
                call && dynamic_cast<MemberExpr*>(call->callee.get()) &&
                dynamic_cast<MemberExpr*>(call->callee.get())->member == "new" &&
                lowered.type.rfind("Pool[", 0) == 0) {
-        // Static Pool[T, N] (Setya decision): zeroed inline
+        // Static Pool[T, N] (ratified design decision): zeroed inline
         // storage at a fixed address; take() mints the tag.
         lowered.value = "Pool.new";
     } else if (auto* unary = dynamic_cast<UnaryExpr*>(stat->init.get());

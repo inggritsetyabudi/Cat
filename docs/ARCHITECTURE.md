@@ -133,7 +133,7 @@ The following boundaries are intentional and should remain visible in architectu
 - [`docs/compiler/frontend-safety-status.md`](compiler/frontend-safety-status.md) — safety verification notes.
 - [`docs/changelog/`](./changelog/) — dated implementation evidence and regressions.
 
-## Kontrak pembagian pemeriksaan ownership (Setya, 18 Des 2026)
+## Kontrak pembagian pemeriksaan ownership (keputusan desain teratifikasi, 18 Des 2026)
 
 - Pengecekan sederhana dan diagnostik awal ownership/borrow di semantic dan HIR (`compiler/claw_semantic/`, `compiler/claw_ir/hir/`).
 - Pemeriksaan utama yang butuh CFG, dataflow, dan analisis penggunaan variabel di MIR (`compiler/claw_ir/mir/analysis/{move_analysis,borrow_check,lifetime_analysis,drop_analysis}`).

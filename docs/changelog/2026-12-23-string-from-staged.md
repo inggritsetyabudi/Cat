@@ -1,6 +1,6 @@
 # `String.from` staged untuk sumber non-`Str` (23 Des 2026)
 
-Keputusan Setya 23 Des 2026 menyelesaikan konflik tumpang
+Keputusan desain teratifikasi 23 Des 2026 menyelesaikan konflik tumpang
 tindih `String.from` vs `Str.to_string()` yang dicatat di
 [changelog pasangan konversi](./2026-12-23-str-string-conversion.md):
 `String.from` diperluas ke sumber selain `Str` saja, dan
@@ -64,7 +64,7 @@ non-`Str` pertama diratifikasi.
   `G2-PRD-14-NO-STR-FROM`/`NO-TO-OWNED` diselaraskan —
   509 ID: 96 diterima / 289 diputuskan / 124 diusulkan.
 
-Sisa keputusan Setya: sumber non-`Str` pertama untuk
+Sisa keputusan desain teratifikasi: sumber non-`Str` pertama untuk
 `String.from` (mis. `Char`, byte, `Span[UInt8]`) beserta
 semantik validasi UTF-8 dan bentuk kegagalannya; sampai
 itu diratifikasi, `String.from` tidak menerima apa pun.

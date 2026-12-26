@@ -132,7 +132,7 @@ CASES = [
      '    } else {\n        "text"\n    }\n    println(selected)\n}\n', True,
      "Incompatible branch types in if expression: Int32 and Str.",
      (5, 9, 6), "every branch of a value if expression must produce the same type", None),
-    # No removed spelling is special-cased (Setya, 2026-12-23):
+    # No removed spelling is special-cased (ratified design decision, 2026-12-23):
     # a word outside the keyword vocabulary is an ordinary
     # identifier, so an undefined one gets the generic tutor, and
     # an unknown method on text/Vec gets the generic receiver
@@ -157,7 +157,7 @@ CASES = [
      "error[CAT0103]: Type 'Vec' does not provide method 'frobnicate'.",
      (3, 20, 10), "values.try_span(start, end)", "Cat has no"),
     # A bare case name with no expected type is a declared
-    # case, not an undefined variable (integrasi22): name the
+    # case, not an undefined variable (integration batch 22): name the
     # choice, tutor annotating the binding, and never cascade
     # into "Undefined variable" -- including when the expected
     # choice type itself was already rejected as a borrowed
@@ -190,7 +190,7 @@ CASES = [
      "error[CAT0114]: Type `W[Span[Int32]]` cannot store a borrowed view",
      None, "use `String` for owned text",
      "Undefined variable"),
-    # Bare-case sibling/generic inference (integrasi23): a
+    # Bare-case sibling/generic inference (integration batch 23): a
     # sibling-determined mismatch names both sides (CAT0101),
     # and a generic argument with no binder keeps the single
     # CAT0116 root error without a cannot-infer cascade.
@@ -215,7 +215,7 @@ CASES = [
      None, "annotate the binding, for example "
      "`val value: Color = identity(...)`",
      "CAT0117"),
-    # Integrasi28 diagnostic lane: typo tutors, println help,
+    # Integration batch 28 diagnostic slice: typo tutors, println help,
     # syntax tutors, precise spans, one-root-one-error, dead
     # code cascade suppression, and variant-use dead code.
     ("lenght_typo_str",
@@ -307,7 +307,7 @@ CASES = [
      "_ { println(9) } }\n    return 0\n}\n", False,
      "warning[CAT0301]: variant 'extra' of choice 'Signal' is never used",
      (1, 37, 5), "remove the variant", "variant 'ready'"),
-    # Koda r2: an unused parameter IS dead code (CAT0301,
+    # external review round 2: an unused parameter IS dead code (CAT0301,
     # release error); CLI.md once claimed otherwise. The only
     # discard spelling is exactly `_`.
     ("unused_parameter_reported",
@@ -329,7 +329,7 @@ CASES = [
      "fn helper(_: Int32, _: Int32) -> Int32 {\n    return 1\n}\n"
      "fn main() {\n    println(helper(1, 2))\n}\n", False,
      "Check passed", None, None, "CAT0301"),
-    # Koda r2: writing a slot through get_mut/try_get_mut is a
+    # external review round 2: writing a slot through get_mut/try_get_mut is a
     # use of the carrier, even with no read back through it.
     ("getmut_write_only_used",
      "fn main() {\n    var arena = Arena[Int32].new()\n"
@@ -363,7 +363,7 @@ CASES = [
      "    println(0)\n}\n", False,
      "warning[CAT0301]: unused variable 'x': its value is never read.",
      (2, 9, 1), "rename it to exactly '_'", None),
-    # Vec element mutation (integrasi28): the owner is `var`,
+    # Vec element mutation (integration batch 28): the owner is `var`,
     # so the diagnostic names the `.span()` element-borrow rule
     # and the mutable-span form, never "not `val`".
     ("vec_element_push_span_tutor",
@@ -375,7 +375,7 @@ CASES = [
      "for mutation; Vec elements are borrowed through `.span()` first.",
      (3, 5, 5), "var elements = owner.span(0, owner.len())",
      "not `val`"),
-    # Pool carrier payload (integrasi30): a pattern binding
+    # Pool carrier payload (integration batch 30): a pattern binding
     # over a borrowed payload has no var/ref mut spelling, so
     # the tutor names the bound-carrier replacement instead.
     ("pool_pattern_binding_tutor",
@@ -401,7 +401,7 @@ CASES = [
      "error[CAT0112]: Cannot assign directly to the result of `get_mut(...)`.",
      (4, 5, 4), "replace the whole payload with `cell = value`",
      "not supported"),
-    # Map.get_mut (Setya, 2026-12-26): Set has no get_mut
+    # Map.get_mut (ratified design decision, 2026-12-26): Set has no get_mut
     # because the element is the key; the tutor names the
     # hash reason, never a typo suggestion toward `get()`.
     ("set_get_mut_tutor",
@@ -440,7 +440,7 @@ CASES = [
 ]
 
 
-# Workspace cases (integrasi28): import/module-member spans and
+# Workspace cases (integration batch 28): import/module-member spans and
 # did-you-mean. name, files, header, (line, column, caret), help
 MATH = "share fn double(value: Int32) -> Int32 {\n    return value * 2\n}\n"
 MANIFEST = ('[project]\nname = "diagqual"\nversion = "0.1.0"\n'

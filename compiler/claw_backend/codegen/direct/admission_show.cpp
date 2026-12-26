@@ -59,7 +59,7 @@ std::string show_blocker(
     }
     switch (resolved->kind) {
     case DirectTypeKind::Anchor: {
-        // Construction form (Setya, 2026-12-23): `Anchor.new(
+        // Construction form (ratified design decision, 2026-12-23): `Anchor.new(
         // payload)` -- the payload recurses through its own
         // Show. `Id`/`Arena`/`Pool` stay blockers: `Id` is
         // opaque with no printing (PRD section 21 point 2) and
@@ -75,7 +75,7 @@ std::string show_blocker(
     case DirectTypeKind::Array:
     case DirectTypeKind::Span:
     case DirectTypeKind::Range: {
-        // Construction form (Setya, 2026-12-23): a collection
+        // Construction form (ratified design decision, 2026-12-23): a collection
         // prints as its literal `[element, ...]`, a range as
         // `start..end` / `start..=end`, elements recursing
         // through their own Show with no extra quoting.

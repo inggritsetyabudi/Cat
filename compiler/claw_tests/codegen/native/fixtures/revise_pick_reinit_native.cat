@@ -1,5 +1,5 @@
 // Pick reinitialization, including the wildcard form
-// (integrasi32): a `_` branch left with only payload-less
+// (integration batch 32): a `_` branch left with only payload-less
 // variants never moved the holder, exactly like spelling
 // `None`, so a write-back in the consuming branch makes
 // the holder readable again after the pick. A wildcard

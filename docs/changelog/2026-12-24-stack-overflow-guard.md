@@ -1,8 +1,8 @@
 # Guard stack overflow bernama (SIGSEGV + sigaltstack) — 24 Des 2026
 
 Di atas `c10df82` (main, PR #120). Lokal di branch
-`work/cat-stackguard-20261224`, belum push/PR/merge (koordinator
-yang integrasi). Keputusan Setya 24 Des 2026: guard stack rekursi
+branch kerja; saat catatan ditulis belum di-push/PR/merge
+(integrasi oleh maintainer). Keputusan desain teratifikasi 24 Des 2026: guard stack rekursi
 handler `SIGSEGV`+`sigaltstack`, nol overhead jalur sukses, pesan
 fatal bernama, hanya stack overflow yang ditangani.
 

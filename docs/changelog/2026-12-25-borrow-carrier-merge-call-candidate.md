@@ -1,6 +1,6 @@
 # Merge carrier call tak terbukti dengan sisi payload-less: kandidat tunggal — 25 Des 2026
 
-Menutup residual integrasi20/22 di atas basis `d1d8089`
+Menutup residual batch integrasi 20/22 di atas basis `d1d8089`
 (tree main `49d353d`, PR #128): merge carrier hasil call
 yang provenance-nya tidak ter-stamp dengan `None` dalam
 satu ekspresi (`if flag { make_view() } else { None }`,
@@ -37,7 +37,7 @@ lokal cabang. Call tanpa input borrow yang derivasi
 signature-nya membuktikan statis juga ditolak merge di
 basis. Closure pengembali carrier ditolak sema `CAT0114`
 di definisinya (capture maupun argumen borrow), jadi
-bentuk closure-call tidak terjangkau di slice ini.
+bentuk closure-call tidak terjangkau di irisan ini.
 
 ## Argumen keamanan dan perubahan
 
@@ -51,7 +51,7 @@ parameter/receiver bertipe borrow atau nilai statis —
 mengembalikan view dari receiver/argumen owned ditolak
 sema `CAT0114` di body pendefinisi — jadi hasil call hanya
 mungkin meminjam input bertipe borrow-nya, persis himpunan
-yang di-stamp gerbang MIR sejak integrasi22. Bila himpunan
+yang di-stamp gerbang MIR sejak batch integrasi 22. Bila himpunan
 itu menamai satu owner berbeda (identitas binding + access
 path; owner yang sama lewat dua input adalah satu
 kandidat, dua field satu owner tetap dua), merge sah dan
@@ -131,7 +131,7 @@ berbahaya ditolak `check` dan `build`.
 
 Merge call dengan kandidat ambigu (dua owner berbeda)
 tetap ditolak konservatif walau gerbang MIR bisa melacak
-may-set-nya, sesuai batas slice ini; begitu pula hasil
+may-set-nya, sesuai batas irisan ini; begitu pula hasil
 foreign, builtin tanpa sumber eksak, closure-call (sema
 menolak closure pengembali carrier `CAT0114` di definisi),
 dan call tak terbukti tanpa input borrow yang derivasi

@@ -6,7 +6,7 @@
 // merge of existing closure bindings) releases both
 // owners; the carrier token from the branch that did not
 // capture it must not stay lexical forever. Native exact
-// debug and release (integrasi29 borrowed-storage
+// debug and release (integration batch 29 borrowed-storage
 // capture parity). The dangerous pairs (mutating either
 // owner while the merged closure is still live) are the
 // revise_bad_borrow_closure_env_if_merge_carrier_*

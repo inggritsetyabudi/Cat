@@ -132,7 +132,7 @@ size_t scanFString(std::string_view source, size_t i) {
 }
 
 // `claw fmt` writes builtin type/contract names in their lowercase
-// surface form (Setya, 2026-12-23): any casing of a builtin name in
+// surface form (ratified design decision, 2026-12-23): any casing of a builtin name in
 // code (`Int32`, `INT32`, `Vec`, `Show`) becomes `int32` / `vec` /
 // `show`, and a numeric literal suffix follows (`255_UInt8` ->
 // `255_uint8`). Strings, char literals, f-strings, and comments are
@@ -144,7 +144,7 @@ std::string normalizeBuiltinTypeNames(const std::string& source) {
     out.reserve(source.size());
     size_t i = 0;
     // Import paths and imported names keep their case exactly
-    // (Setya, 2026-12-23: the capital-import rule does not change),
+    // (ratified design decision, 2026-12-23: the capital-import rule does not change),
     // so normalization pauses inside an import declaration: until
     // the end of the line, or the matching `}` of a brace import.
     bool inImport = false;

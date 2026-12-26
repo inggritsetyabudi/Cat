@@ -1,6 +1,6 @@
 # `@derive(Default)` shape and container Default native (22 Dec 2026)
 
-Lane B slice on PRD section 22 points 1-3 (generic/derive
+Slice B on PRD section 22 points 1-3 (generic/derive
 native), frontend-first and Simple: the one `Type.default()`
 way now executes for every type whose default value the
 frontend contract facts already pin, and nothing whose value

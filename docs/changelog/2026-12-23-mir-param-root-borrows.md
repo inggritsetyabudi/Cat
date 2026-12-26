@@ -2,7 +2,7 @@
 
 Slice MIR paralel sesudah argumen builtin/foreign + scrutinee
 terlacak (23 Des), digabung dengan slice provenance borrow
-(`2026-12-23-mir-borrow-provenance.md`) dan integrasi10: borrow
+(`2026-12-23-mir-borrow-provenance.md`) dan batch integrasi 10: borrow
 yang root-nya parameter fungsi kini terlacak gate MIR. Tanpa perubahan semantik bahasa; checker AST
 tetap yang utama dengan diagnostik tutor, temuan definite di MIR
 tetap bug compiler.
@@ -18,7 +18,7 @@ sebenarnya mencakup bentuk yang sangat biasa: `scan item over
 values` dengan `values: ref Vec[Int32]` / `Span[Int32]` /
 `holder.values` dari `holder: ref Holder`, dan reborrow
 `val view = ref values` dari parameter `ref`. Probe basis
-(binary integrasi9) atas fixture baru: `scan-borrows=0`,
+(binary batch integrasi 9) atas fixture baru: `scan-borrows=0`,
 `tracked-borrows=0`, `untracked-borrow-bindings=1`.
 
 ## Yang sekarang dicek di MIR
@@ -48,7 +48,7 @@ values` dengan `values: ref Vec[Int32]` / `Span[Int32]` /
 
 - Checker lexical AST tetap lebih ketat dan utama; gate MIR
   membuktikan properti level-liveness.
-- Provenance yang waktu slice ini ditulis masih untracked —
+- Provenance yang waktu irisan ini ditulis masih untracked —
   borrow hasil call yang belum diadopsi binding carrier, cabang
   yang menggabung pemilik berbeda, token warisan pick/try —
   ditutup slice provenance paralel di tree gabungan. Residual
@@ -61,14 +61,14 @@ values` dengan `values: ref Vec[Int32]` / `Span[Int32]` /
   lokal), jadi lonjakan hitungan sweep sebagian adalah root
   parameter yang sebelumnya tak terlihat, bukan hanya item
   scan baru.
-- Temuan probe sampingan, TIDAK diubah slice ini: rebinding
+- Temuan probe sampingan, TIDAK diubah irisan ini: rebinding
   carrier lokal di dalam scan (`var view = a.span(); scan item
   over view { view = b.span(); println(item) }`) diterima
   checker AST tetapi gate MIR basis melaporkan definite
   `mutate-while-borrowed` — false definite yang sudah ada
-  sebelum slice ini, perlu slice tersendiri.
+  sebelum irisan ini, perlu slice tersendiri.
 - Lifetime analysis tetap staged; tidak ada label G2 yang naik
-  dari slice ini dan tidak ada perubahan sintaks (baris MIR
+  dari irisan ini dan tidak ada perubahan sintaks (baris MIR
   gate di lampiran sintaks diselaraskan ke keadaan untracked
   terkini, status tetap C).
 
@@ -92,7 +92,7 @@ values` dengan `values: ref Vec[Int32]` / `Span[Int32]` /
   binding borrow untracked 0, argumen call/receiver untracked
   0, move terinfer 182, scrutinee mengonsumsi 52, definite = 1
   (true positive escape closure dari slice provenance). Angka
-  slice ini sendiri sebelum gabungan: 463 mencapai MIR,
+  irisan ini sendiri sebelum gabungan: 463 mencapai MIR,
   `scan-borrows` 72 -> 92, terlacak 201 -> 552, untracked
   119 -> 114.
 - Gate tree gabungan: build produk (LLVM 23.1.3, clang SDK) dan

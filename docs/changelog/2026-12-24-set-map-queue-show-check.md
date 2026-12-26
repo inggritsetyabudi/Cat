@@ -1,7 +1,7 @@
 # Show Set/Map/Queue ditolak di `claw check`, bukan admission — 24 Des 2026
 
 `Set`/`Map`/`Queue` belum punya bentuk teks yang diputuskan
-Setya, jadi `Show` kontainer ini tetap staged/ditolak bernama
+penulis, jadi `Show` kontainer ini tetap staged/ditolak bernama
 dan **tidak** diimplementasikan di irisan ini. Yang berubah
 hanya titik penolakannya: sebelumnya sema menyatakan
 `Set[T]`/`Map[K, V]`/`Queue[T]` memenuhi `Show` bila
@@ -44,7 +44,7 @@ Yang tidak berubah:
   Set/Map/Queue (kini R yang bersih: ditolak bernama di
   check, bukan lolos check lalu ditolak admission); tidak
   ada label G2 yang naik dan bentuk teksnya tetap keputusan
-  permukaan Setya yang belum diambil.
+  permukaan penulis yang belum diambil.
 - `Id`/`Arena`/`Pool` tetap tidak `Show` by design
   (keputusan 23 Des 2026) dengan tutor elemen `get(id)`;
   tutor bersarang yang sama kini juga menamai mereka di
@@ -63,5 +63,5 @@ dan tanpa kata admission/subset/native-backend, dipin di
 ketiganya + Show `Vec`/`Maybe`/derive) wajib lolos check.
 Probe paritas `check`/`build`/`build --release` dan gate
 dijalankan pada binary hasil build irisan ini; hasilnya
-dicatat di laporan lane, bukan diklaim di sini sebelum
+dicatat di laporan irisan, bukan diklaim di sini sebelum
 terbukti.

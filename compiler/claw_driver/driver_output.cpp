@@ -48,7 +48,7 @@ bool streamColorEnabled(bool toStderr) {
     return false;
 #else
     // TERM must name a color-capable terminal: unset, empty,
-    // and "dumb" are all plain (integrasi30: unset/empty used
+    // and "dumb" are all plain (integration batch 30: unset/empty used
     // to color, contradicting the help/docs contract).
     const char* term = std::getenv("TERM");
     return term != nullptr && std::string_view(term) != "" &&

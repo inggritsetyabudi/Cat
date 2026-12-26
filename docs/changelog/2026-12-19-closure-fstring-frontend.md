@@ -1,6 +1,6 @@
 # Closure and f-string frontend tracking (PRD section 22, points 10-11)
 
-Setya's final decisions of 19 Dec 2026: closures `|x| x * 2` and
+the final ratified design decisions of 19 Dec 2026: closures `|x| x * 2` and
 `|x, y| -> { ... }` capture by borrow by default, `move |x| ...`
 takes ownership of captures, an escaping closure must be `move`,
 `return` leaves the closure, and the function type for parameters

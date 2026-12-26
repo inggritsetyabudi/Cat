@@ -1,4 +1,4 @@
-// as_c_str native exact (Setya, 2026-12-26): borrowed raw CStr
+// as_c_str native exact (ratified design decision, 2026-12-26): borrowed raw CStr
 // into libc strlen/puts, interior NUL and unterminated views as
 // named Result failures, never truncation or a silent copy.
 foreign c {

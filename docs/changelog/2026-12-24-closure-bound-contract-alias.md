@@ -36,7 +36,7 @@ alias (`stash.run(...)` tanpa bound) sudah paritas di basis:
 melainkan paritas: yang berbahaya tidak ditolak `CAT0202`
 di `check`, dan yang sah tidak jalan native.
 
-Sesudah slice ini: kelima bentuk berbahaya di atas
+Sesudah irisan ini: kelima bentuk berbahaya di atas
 `check=1 build=1 build --release=1` `error[CAT0202]` yang
 sama dengan dispatch tanpa alias (span kreasi + help
 `move`); pasangan sah call-only kedua arah dan `move` ke

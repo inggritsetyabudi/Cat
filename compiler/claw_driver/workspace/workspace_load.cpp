@@ -18,6 +18,23 @@ size_t ProjectLoader::loadUnitRecursive(const std::filesystem::path& sourcePath)
     if (loadStack.find(key) != loadStack.end()) {
         throwDiagnostic(normalized, "module", "Cyclic module dependency detected.");
     }
+    // Import chains load recursively (each unit resolves its
+    // imports before returning), so chain depth is compiler
+    // stack depth. Bound it with a named diagnostic like the
+    // parser nesting guard: a chain this deep is a layering
+    // problem, not a program the compiler should segfault on
+    // in a Debug build. The limit is on chain depth, not on
+    // module count -- a wide project is unaffected.
+    if (loadStack.size() >= 512) {
+        throwDiagnostic(
+            normalized, "module",
+            "Module import chain is too deep (limit 512); the "
+            "modules import each other in a chain longer than "
+            "the compiler loads recursively. Hint: flatten the "
+            "chain -- import shared items directly from the "
+            "module that defines them instead of through a "
+            "long sequence of forwarding modules.");
+    }
     const auto existing = unitIndexByPath.find(key);
     if (existing != unitIndexByPath.end()) {
         return existing->second;
@@ -247,7 +264,7 @@ LoadedProject ProjectLoader::load(const std::filesystem::path& inputPath) {
     }
 
     // An explicitly named regular file is loaded as Cat
-    // source as given, whatever its extension: integrasi28
+    // source as given, whatever its extension: integration batch 28
     // ratified `claw build collide/foo.ll collide/foo`
     // succeeding with the source byte-identical (no sibling
     // .ll is ever written), so tightening this to .cat-only

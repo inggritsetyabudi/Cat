@@ -1,9 +1,9 @@
-# 2026-12-26 — Integrasi31 CLI/robustness: bukti build-info persis, sanitizer tanpa definisi tempaan, rantai symlink dangling, sumber UTF-8
+# 2026-12-26 — Batch integrasi 31 CLI/robustness: bukti build-info persis, sanitizer tanpa definisi tempaan, rantai symlink dangling, sumber UTF-8
 
-Keputusan Setya tetap: output eksplisit boleh menimpa file
+Ratified design decision tetap: output eksplisit boleh menimpa file
 biasa yang ditunjuk user, tidak pernah source/input; symlink
 root eksplisit init/fmt sah ke target asli dan dinyatakan di
-help. Empat temuan audit integrasi31 direpro RED dulu, lalu
+help. Empat temuan audit integration batch 31 direpro RED dulu, lalu
 ditutup di akarnya.
 
 - **Build-info implisit.** Bentuk yang hanya mirip bukan lagi
@@ -67,7 +67,7 @@ ditutup di akarnya.
   tidak mengubah file invalid. Komentar UTF-8 valid tetap
   diterima.
 
-Gate lane (LLVM SDK 23.1.3, 0 warning): build product penuh,
+Slice gate (LLVM SDK 23.1.3, 0 warning): build product penuh,
 CLI status, build UX, diagnostic format, frontend 1405 kasus,
 ctest driver-fs + native-object-api +
 native-whole-program-sanitizer + diagnostic-quality +

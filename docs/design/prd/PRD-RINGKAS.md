@@ -81,7 +81,7 @@ Satu file menjadi modul dan folder namespace; share mengatur visibilitas, import
 
 ## 18. Rencana milestone
 
-Milestone v0.1–0.3 mematangkan bahasa dan lowering, 0.4 menyiapkan prasyarat stdlib Cat/IO/Set-Map/foreign, self-hosting dimulai pada 0.5 (lexer/parser dalam Cat) dan self-hosted penuh menuju 1.0 lewat sema/ownership/backend (keputusan Setya 23 Des 2026 di akhir dokumen); `rewrite` tetap v1.x, dan tabel lama di bawah dipertahankan sebagai arsip urutan awal.
+Milestone v0.1–0.3 mematangkan bahasa dan lowering, 0.4 menyiapkan prasyarat stdlib Cat/IO/Set-Map/foreign, self-hosting dimulai pada 0.5 (lexer/parser dalam Cat) dan self-hosted penuh menuju 1.0 lewat sema/ownership/backend (keputusan desain teratifikasi 23 Des 2026 di akhir dokumen); `rewrite` tetap v1.x, dan tabel lama di bawah dipertahankan sebagai arsip urutan awal.
 
 ## 19. Keputusan dari celah di luar proposal
 
@@ -97,7 +97,7 @@ Arena final bertipe homogen `Arena[T]`; `alloc` (receiver `ref mut`, abort saat 
 
 ## 22. Keputusan final 19 Desember 2026: 13 keputusan dan revisi Arena
 
-Tiga belas keputusan final Setya (19 Des 2026) dan revisi Arena menetapkan generic fn/implements, kontrak bawaan, Span, elemen koleksi bebas, foreign c, annotation, payload posisional, bitwise/is, closure, f-string tanpa format-spec, Char/Unit, overflow panic semua mode, serta Pool[T, N] sejajar Arena[T]; keputusan bukan bukti implementasi.
+Tiga belas keputusan desain final teratifikasi (19 Des 2026) dan revisi Arena menetapkan generic fn/implements, kontrak bawaan, Span, elemen koleksi bebas, foreign c, annotation, payload posisional, bitwise/is, closure, f-string tanpa format-spec, Char/Unit, overflow panic semua mode, serta Pool[T, N] sejajar Arena[T]; keputusan bukan bukti implementasi.
 
 ## Keputusan modul 22 Des 2026: `share contract` dan literal view
 
@@ -121,12 +121,12 @@ Self-hosting Cat dimulai pada 0.5 (lexer/parser ditulis dalam Cat sesudah prasya
 
 ## Keputusan Set/Map/Queue 24 Des 2026: `Hash` + `Equal`, urutan insertion, permukaan minimal
 
-Setya menyetujui rekomendasi pada 24 Des 2026 — kunci `Set`/`Map` memakai dua kontrak builtin `Hash` dan `Equal` (bukan satu kontrak gabungan), iterasi mengikuti urutan insertion secara deterministik, permukaan method minimal `insert`/`get`/`contains`/`remove`/`len`/`is_empty` plus `scan`, `Queue` mencerminkan `Vec` (`push`/`try_push`/`pop`), literal `set(...)`/`map{...}` adalah konstruksi `Set`/`Map`, dan literal `Queue` staged (`Queue[T].default()` + `push` adalah satu-satunya cara hari ini).
+Disetujui dalam keputusan desain rekomendasi pada 24 Des 2026 — kunci `Set`/`Map` memakai dua kontrak builtin `Hash` dan `Equal` (bukan satu kontrak gabungan), iterasi mengikuti urutan insertion secara deterministik, permukaan method minimal `insert`/`get`/`contains`/`remove`/`len`/`is_empty` plus `scan`, `Queue` mencerminkan `Vec` (`push`/`try_push`/`pop`), literal `set(...)`/`map{...}` adalah konstruksi `Set`/`Map`, dan literal `Queue` staged (`Queue[T].default()` + `push` adalah satu-satunya cara hari ini).
 
 ## Keputusan zero-size 25 Des 2026: semantik dulu, slot dummy, optimasi menyusul
 
-Setya memutuskan 25 Des 2026 — "Tetap dummy dulu, buktikan semantik, optimasi tanpa alokasi menyusul." Tipe zero-size sah di semua kontainer dan generik; representasi awalnya slot dummy internal satu byte; optimasi count-only tanpa alokasi menyusul tanpa mengubah semantik.
+Keputusan desain menetapkan 25 Des 2026 — "Tetap dummy dulu, buktikan semantik, optimasi tanpa alokasi menyusul." Tipe zero-size sah di semua kontainer dan generik; representasi awalnya slot dummy internal satu byte; optimasi count-only tanpa alokasi menyusul tanpa mengubah semantik.
 
 ## Keputusan `Map.get_mut` 26 Des 2026: cermin `get`, `Set` tetap tanpa
 
-Setya menyetujui 26 Des 2026 `Map.get_mut(ref K) -> Maybe[ref mut V]` pada receiver `ref mut` sebagai cermin `get`, kunci read-only, borrow value eksklusif terikat owner, absent `None` must-use; `Set` tetap tanpa `get_mut` karena elemennya adalah kunci, dan assignment langsung `get_mut(...) = value` tetap keputusan tertunda terpisah.
+Disetujui dalam keputusan desain 26 Des 2026 `Map.get_mut(ref K) -> Maybe[ref mut V]` pada receiver `ref mut` sebagai cermin `get`, kunci read-only, borrow value eksklusif terikat owner, absent `None` must-use; `Set` tetap tanpa `get_mut` karena elemennya adalah kunci, dan assignment langsung `get_mut(...) = value` tetap keputusan tertunda terpisah.

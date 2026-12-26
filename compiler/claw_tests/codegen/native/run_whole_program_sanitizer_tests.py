@@ -259,7 +259,7 @@ def main() -> int:
                   "preserve-list + sanitize_address, __asan_report_* in "
                   "object, exact stdout, no leak", flush=True)
 
-        # Already-merged input (integrasi30): `claw llvm
+        # Already-merged input (integration batch 30): `claw llvm
         # --release` output is the exact merged whole-program
         # module. Feeding it to the sanitizer helper must mark
         # it as-is -- not merge the runtime a second time into
@@ -293,7 +293,7 @@ def main() -> int:
               "exact stdout, no multiply-defined error", flush=True)
 
         # Forged runtime definitions are never trusted
-        # (integrasi31): an unknown runtime name, defined or
+        # (integration batch 31): an unknown runtime name, defined or
         # merely declared, is rejected by name instead of
         # relinking undefined; a real runtime name with a
         # wrong body is stripped and replaced by the real

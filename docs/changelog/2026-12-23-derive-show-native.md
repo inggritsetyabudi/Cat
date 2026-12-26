@@ -1,6 +1,6 @@
 # `@derive(Show)` construction-form native (23 Dec 2026)
 
-PRD section 22 point 3, format decided by Setya on
+PRD section 22 point 3, format decided by ratified design decision on
 2026-12-23: a derived `Show` prints exactly its construction
 form. No format is invented beyond that decision, and the
 forms outside the slice stay rejected by name.

@@ -2,7 +2,7 @@
 
 ## Keputusan
 
-Menggunakan otorisasi Setya pada 18 Oktober 2026 untuk keputusan teknis/desain yang menjaga sintaks dan tujuan Fast, Safe, Simple, PRD §6 kini menetapkan defect runtime tidak dapat dipulihkan untuk builtin integer `/`, `%`, `/=`, dan `%=` dengan pembagi nol pada debug/release. Ini mencakup literal dan ekspresi konstan yang sah dalam konteksnya, bukan penolakan kompilasi khusus konstanta. Cabang/short-circuit yang tidak dievaluasi tidak menimbulkan defect. Pembatasan initializer static tidak berubah.
+Menggunakan otorisasi maintainer pada 18 Oktober 2026 untuk keputusan teknis/desain yang menjaga sintaks dan tujuan Fast, Safe, Simple, PRD §6 kini menetapkan defect runtime tidak dapat dipulihkan untuk builtin integer `/`, `%`, `/=`, dan `%=` dengan pembagi nol pada debug/release. Ini mencakup literal dan ekspresi konstan yang sah dalam konteksnya, bukan penolakan kompilasi khusus konstanta. Cabang/short-circuit yang tidak dievaluasi tidak menimbulkan defect. Pembatasan initializer static tidak berubah.
 
 Defect menghentikan proses dengan diagnostik stderr dan status nonzero, tanpa janji unwind/destructor cleanup; nomor exit/signal tidak dinormalkan antarplatform. Operasi float tetap IEEE-754. Signed MIN/-1 tetap tunduk pada aturan overflow lama, bukan aturan pembagi nol baru.
 

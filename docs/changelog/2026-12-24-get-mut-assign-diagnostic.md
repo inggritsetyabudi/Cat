@@ -88,7 +88,7 @@ keduanya benar, tetapi dua error untuk satu kesalahan.
 Penggantian payload utuh (shape/`String`/owned) tetap tidak ada
 bentuk sahnya hari ini, lewat carrier ter-bind sekalipun.
 
-## Keputusan yang menunggu Setya
+## Keputusan desain yang masih terbuka
 
 Apakah assignment langsung ke hasil `get_mut(...)` menjadi place
 yang sah? Pilihan:
@@ -103,7 +103,7 @@ yang sah? Pilihan:
 3. **Tetap ditolak**: bind carrier adalah satu-satunya cara;
    keadaan sesudah irisan ini adalah bentuk finalnya.
 
-Rekomendasi: pilihan 2 sebagai irisan pertama bila Setya mau
+Rekomendasi: pilihan 2 sebagai irisan pertama bila diputuskan kemudian
 bentuk langsungnya, karena menutup asimetri yang terasa (field
 sah, skalar tidak) tanpa semantik drop baru; pilihan 1 hanya
 dengan keputusan drop/urutan evaluasi yang eksplisit. Dinilai

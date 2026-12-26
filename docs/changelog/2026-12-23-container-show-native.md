@@ -1,6 +1,6 @@
 # Container, hand-written, and ArenaError `Show` native (23 Dec 2026)
 
-PRD section 22 point 3, construction form decided by Setya on
+PRD section 22 point 3, construction form decided by ratified design decision on
 2026-12-23. No format is invented beyond that decision: a
 collection prints as its literal, a hand-written `Show`
 dispatches to its method, and `ArenaError` prints its variant

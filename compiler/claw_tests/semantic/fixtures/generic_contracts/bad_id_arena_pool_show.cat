@@ -1,4 +1,4 @@
-// Decision (Setya, 2026-12-23): `Id[T]`/`Arena[T]`/`Pool[T, N]`
+// Decision (ratified design decision, 2026-12-23): `Id[T]`/`Arena[T]`/`Pool[T, N]`
 // have no `Show` at all. The diagnostic tutors taking the
 // element through `get` and showing that element, never the
 // handle or container itself, and never an `implements` block

@@ -1,9 +1,9 @@
-# Rekonsiliasi header lampiran sintaks ke basis integrasi23+bare-case — 25 Des 2026
+# Rekonsiliasi header lampiran sintaks ke basis batch integrasi 23+bare-case — 25 Des 2026
 
 Slice dokumentasi di atas `1d6a88a` (bare-case elemen literal
-koleksi, di atas integrasi23): header
+koleksi, di atas batch integrasi 23): header
 `docs/language/syntax-appendix.md` masih menyebut basis PR #121
-(`941f1e1`) padahal isi entrinya sudah sampai integrasi23 +
+(`941f1e1`) padahal isi entrinya sudah sampai batch integrasi 23 +
 bare-case, dan paragraf hitungannya masih menyebut rantai basis
 lama. Tidak ada perubahan semantik, entri, status, atau hitungan:
 total tetap 191 entri (121N/6C/62R/2?) sebelum dan sesudah.
@@ -29,7 +29,7 @@ total tetap 191 entri (121N/6C/62R/2?) sebelum dan sesudah.
   factory lintas modul tetap lolos `claw check` (kontras field
   non-`share` shape biasa ditolak `CAT0110`); `val of = 41` tetap
   lolos dan bentuk generic `of` tetap parse error generik
-  `CAT0002`. Ratifikasi keduanya tetap keputusan Setya.
+  `CAT0002`. Ratifikasi keduanya tetap keputusan desain teratifikasi.
 - Enam `C` tetap `C`: deklarasi `contract` (dispatch native
   exact, MIR hanya tag `contract=`), doc comment `///`
   (`claw doc` Markdown), `Send`/`Sync` turunan (bound lolos,

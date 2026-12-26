@@ -1,6 +1,6 @@
 # Kelengkapan HIR — 23 Des 2026
 
-Di atas `b222095` (integrasi11). Lokal, belum push.
+Di atas `b222095` (batch integrasi 11). Dikerjakan lokal; saat catatan ditulis belum di-push.
 
 ## Audit
 
@@ -58,5 +58,5 @@ bertipe `span` dari sema (juga di MIR) — konflik permukaan
   `run_frontend_tests.sh` (2 kasus terhitung baru); golden
   `revise_choice_resolution.hir.golden` dan assert try/closure
   lama diperbarui ke render bertipe yang kini lengkap.
-- Gate: lihat laporan lane (build produk + no-LLVM 0 warning,
+- Gate: lihat laporan slice (build produk + no-LLVM 0 warning,
   frontend, ctest).

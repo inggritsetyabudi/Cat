@@ -1,6 +1,6 @@
 # Pasangan konversi `Str.as_str` / `Str.to_string` (23 Des 2026)
 
-Keputusan Setya 23 Des 2026: `String.from` tetap dipakai pada
+Keputusan desain teratifikasi 23 Des 2026: `String.from` tetap dipakai pada
 kondisi tertentu, dan sekarang juga bisa `"".as_str()` ataupun
 `"".to_string()`. Pasangan efeknya disetujui: `as_str`
 meminjam tanpa alokasi, `to_string` menyalin jadi owned
@@ -67,7 +67,7 @@ is still borrowed` dengan help tanpa kata lifetime.
   sama), jadi ia tumpang tindih persis dengan
   `Str.to_string()` untuk semua input yang ada dan tidak
   ada sumber non-`Str`. Pembeda, pembatasan, atau
-  penghapusan salah satu ejaan menunggu keputusan Setya;
+  penghapusan salah satu ejaan menunggu keputusan desain;
   tidak ada deprekasi sepihak. Dicatat di PRD §12/§14,
   SPEC, lampiran sintaks, dan ledger.
 - **Dokumen/ledger.** PRD §12 (keputusan + konflik) dan §14,
@@ -89,7 +89,7 @@ pinned / 32 sanitizer dengan fixture konversi di subset
 sanitizer), ctest no-LLVM 4/4.
 
 > Catatan sesudahnya (23 Des 2026): konflik `String.from`
-> di atas diselesaikan keputusan Setya — `String.from`
+> di atas diselesaikan keputusan desain teratifikasi — `String.from`
 > diperluas ke sumber selain `Str` saja dan staged bernama
 > sampai sumber itu diratifikasi; lihat
 > [`2026-12-23-string-from-staged.md`](./2026-12-23-string-from-staged.md).

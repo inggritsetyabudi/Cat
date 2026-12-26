@@ -27,7 +27,7 @@ view:
   `ref mut` owner yang sama, dan closure yang men-capture
   span-nya. `Arena.get`/`try_get`, span field
   `holder.fs`, generic identity, dan scan sudah tertolak
-  sebelum slice ini (state owner-nya tidak kosong atau
+  sebelum irisan ini (state owner-nya tidak kosong atau
   jalur token langsung) dan sekarang dipin fixture.
 - Gerbang MIR (forward provenance): event provenance dari
   receiver `fs` mengikuti state fn-carrier owner yang
@@ -102,7 +102,7 @@ view:
   relevan: mir-analysis, syntax-form-inventory,
   frontend-inventory-audit, diagnostic-quality pass;
   native-direct-integration timeout 240 dtk di ctest di
-  bawah kontensi CPU lane paralel, lalu runner yang sama
+  bawah kontensi CPU pekerjaan paralel, lalu runner yang sama
   dijalankan langsung tanpa timeout ctest: rc=0, 904
   invokasi tercatat, `span-fn-borrow` exact debug+release
   di dalamnya.

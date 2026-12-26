@@ -2,7 +2,7 @@
 """Execute the overshift defect contract end to end.
 
 A shift count that is negative or at least the integer width is a
-runtime defect in every mode (Setya, 2026-12-19): the process stops
+runtime defect in every mode (ratified design decision, 2026-12-19): the process stops
 with the fatal diagnostic instead of reaching an LLVM shift. Valid
 shifts, arithmetic `>>` on signed types, and logical `>>` on
 unsigned types run normally. Cases run on the no-flag default

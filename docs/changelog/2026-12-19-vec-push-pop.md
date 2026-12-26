@@ -1,6 +1,6 @@
 # Vec push/pop/try_push — 19 Desember 2026 (lokal)
 
-Paket pertumbuhan `Vec` diratifikasi Setya 19 Des 2026 ("Ratifikasi
+Paket pertumbuhan `Vec` diratifikasi desain 19 Des 2026 ("Ratifikasi
 paket push/pop Vec sesuai rekomendasi, langsung implementasikan") dan
 diimplementasikan end-to-end. Kontrak tertulis di PRD §2 dan SPEC.md;
 label G2 baru tepat satu: `G2-PRD-2-VEC-GROWTH` `[diterima compiler]`
@@ -69,4 +69,4 @@ label G2 baru tepat satu: `G2-PRD-2-VEC-GROWTH` `[diterima compiler]`
   fault injection alokasi (sama seperti `Arena.try_alloc`, yang
   fixture-nya hanya jalur sukses). Tidak dipalsukan.
 - Elemen owned/borrowed/generic/agregat/nested/Float128 tetap staged;
-  slice ini tidak membuka tipe elemen baru.
+  irisan ini tidak membuka tipe elemen baru.

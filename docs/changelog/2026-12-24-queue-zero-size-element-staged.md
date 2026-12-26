@@ -1,9 +1,9 @@
 # Elemen zero-size non-`Unit` di koleksi: penolakan bernama dirapikan, layout belum diratifikasi — 24 Des 2026
 
-Lane integrasi22 di atas main `d7e21e1` (PR #127). Pertanyaannya:
+Irisan batch integrasi 22 di atas main `d7e21e1` (PR #127). Pertanyaannya:
 apakah `Queue[Empty]` (`shape Empty {}`) boleh dibuka admission-nya
 karena semantik layout zero-size sudah teratifikasi? Jawabannya
-belum, jadi lane ini **tidak** mengimplementasikan semantik baru.
+belum, jadi irisan ini **tidak** mengimplementasikan semantik baru.
 Yang dikerjakan: probe semua koleksi, lalu merapikan penolakan
 admission yang sebelumnya generik dan menyesatkan menjadi
 penolakan bernama bertutor, dipin fixture.
@@ -22,7 +22,7 @@ penolakan bernama bertutor, dipin fixture.
   bernama di admission — batas keadaan saat ini, bukan ratifikasi
   layout untuk shape kosong.
 - Konflik `Unit` di Set/Map/Queue (PRD L1009, spec/semantics
-  konflik terbuka 11) tidak disentuh lane ini.
+  konflik terbuka 11) tidak disentuh irisan ini.
 
 ## Probe sebelum (binary basis `d7e21e1`)
 
@@ -45,7 +45,7 @@ buffer koleksi + Pool menolak lewat batas yang sama
 Pool L894), hanya Arena yang menerima — asimetri yang belum
 diratifikasi, bukan pola untuk diperluas diam-diam ke Queue saja
 (itu membuat Queue vs Vec asimetris dan mendahului keputusan
-Setya).
+the author).
 
 ## Perubahan
 
@@ -72,7 +72,7 @@ jalan. Fixture penolakan baru dipin di runner direct:
 `revise_shape_field_zero_size_queue_rejected.cat`.
 Lampiran sintaks tidak berubah (status tidak berubah).
 
-## Keputusan yang dibutuhkan Setya (decision-ready)
+## Keputusan desain yang masih dibutuhkan (decision-ready)
 
 Layout elemen zero-size non-`Unit` di koleksi:
 
@@ -86,7 +86,7 @@ Layout elemen zero-size non-`Unit` di koleksi:
   tanpa cabang khusus per operasi. Safe: pola yang sama sudah
   terbukti untuk `Unit` dan `Arena[Empty]`; yang perlu dibuktikan
   ulang hanya hash/equality `Empty` untuk Set/Map dan pasangan
-  Map. Rekomendasi lane ini.
+  Map. Rekomendasi irisan ini.
 - **(b) Ratifikasi stride 0 sejati** — buffer tidak mengalokasi
   byte elemen, semua elemen beralamat sama. Fastest di memori,
   tetapi `ref Empty` hasil scan/get tidak bisa membedakan elemen,
@@ -100,7 +100,7 @@ Layout elemen zero-size non-`Unit` di koleksi:
 Sampai dipilih, perilaku dipin apa adanya; fixture hanya memin
 penolakan bernama, bukan ratifikasi.
 
-## Gate lane
+## Slice gate
 
 Build produk (SDK LLVM 23.1.3 clang++ + ninja lokal) rc=0,
 0 warning, sebelum dan sesudah perubahan. Probe sesudah:
@@ -113,6 +113,6 @@ dan `Queue[Unit]` tetap jalan (output `3`/`1`),
 `CAT0114` borrowed di check, `Arena[Empty]` tetap exact
 debug+release (`2/ok/ok/202/0/fail/some/1`). ctest
 `diagnostic-quality` + `syntax-form-inventory` 2/2 hijau.
-Suite direct penuh tidak dijalankan di lane ini (runner tanpa
-filter, CPU dibagi lane paralel); koordinator menjalankan gate
+Suite direct penuh tidak dijalankan di irisan ini (runner tanpa
+filter, CPU dibagi parallel work); maintainer menjalankan gate
 integrasi penuh.

@@ -1,6 +1,6 @@
 # Auto-deref, no `*` operator (22 Dec 2026)
 
-Decision slice. Setya approved the recommendation on 22 Dec 2026:
+Decision slice. the recommendation was approved in the design decision on 22 Dec 2026:
 Cat has no deref operator; `ref`/`ref mut` dereference
 automatically, one way only (Simple). Recorded in PRD
 ("Keputusan deref 22 Des 2026") and `spec/SPEC.md`.

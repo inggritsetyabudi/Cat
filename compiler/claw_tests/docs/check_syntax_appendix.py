@@ -89,7 +89,7 @@ def check_basis(root: Path, text: str, basis: str) -> list[str]:
               f"{basis}..HEAD", "--", APPENDIX) or ""
     # Newest first. A commit that sets the Basis line to the current
     # header basis (an integration reconciliation) covers every older
-    # appendix change in the range: lane commits cherry-picked onto a
+    # appendix change in the range: slice commits cherry-picked onto a
     # squash-merged main cannot name that main as their basis before
     # it exists. Changes newer than that covering commit must bump.
     for sha in log.split():

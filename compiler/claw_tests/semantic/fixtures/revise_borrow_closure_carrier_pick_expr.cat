@@ -1,4 +1,4 @@
-// Pick-expression payload closure (integrasi29), check-exact:
+// Pick-expression payload closure (integration batch 29), check-exact:
 // calling the Maybe[fn] payload inside the branch ends the
 // guard, so the captured Span owner may mutate after the
 // pick. Storing the payload outward is the bad pair.

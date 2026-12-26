@@ -70,7 +70,7 @@ class TestRoadmapInventory(unittest.TestCase):
         # + 1 Vec growth (G2-PRD-2-VEC-GROWTH, ratified 2026-12-19).
         # Keputusan-final integration 2026-12-19/20 reconciles the
         # ledger at 509 ID: 95 accepted, 290 decided, 124 proposed
-        # after integrasi12 (builtin-case + Str/String pair)
+        # after integration batch 12 (builtin-case + Str/String pair)
         # (Str/String conversion pair
         # G2-PRD-12-STR-STRING-CONVERSION 2026-12-23)
         # (generic shape literal native

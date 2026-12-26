@@ -1,6 +1,6 @@
 # MIR pick: scrutinee Id/Span handle tidak dikonsumsi — 23 Desember 2026 (lokal)
 
-Fix integrasi lane closure-koleksi + lane MIR scrutinee-consume:
+Fix integrasi slice closure-koleksi + slice MIR scrutinee-consume:
 gate gabungan gagal `drop-after-move` untuk `pool_full`/`pool_tried`
 di `revise_closure_collection_native.cat`.
 

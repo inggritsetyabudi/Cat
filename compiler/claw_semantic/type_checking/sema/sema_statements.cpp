@@ -175,7 +175,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             copyFnCategories(finalType, valueType);
         }
 
-        // Definite assignment (Setya, 2026-12-22): both `var` and
+        // Definite assignment (ratified design decision, 2026-12-22): both `var` and
         // `val` may be declared without an initializer. A `val`
         // must then be assigned exactly once on every path before
         // any use and is immutable afterwards; the ownership
@@ -627,7 +627,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
         // Map access calls (`table.get_mut(ref key) = value`)
         // are likewise not assignment targets: direct
         // assignment through a call result is a separate
-        // undecided surface (Setya, 2026-12-26), so name the
+        // undecided surface (ratified design decision, 2026-12-26), so name the
         // rejection and tutor the legal forms -- bind the
         // `Maybe[ref mut V]` (or pick it directly) and write
         // through the `Some(cell)` binding, which replaces the
@@ -702,7 +702,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                     sym->type, valueType,
                     rhsBorrow && rhsBorrow->isMutable);
             // A binding declared without an initializer (`val x: T`
-            // or `var x: T`, Setya 2026-12-22) is initialized by a
+            // or `var x: T`, ratified design decision 2026-12-22) is initialized by a
             // plain `=` assignment; for `val` that assignment must
             // happen exactly once on every path, which the
             // ownership dataflow proves. Compound assignment reads
@@ -1618,7 +1618,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
         // Scan whitelist: Range, Str, and the collections
         // Array[T, N] / Vec[T] / Span[T] / Set[T] / Map[K, V] /
         // Queue[T] with unrestricted element types (PRD section
-        // 22 point 5; Set/Map/Queue insertion order, Setya
+        // 22 point 5; Set/Map/Queue insertion order, ratified design decision
         // 2026-12-24). A parameterized type is not iterable
         // merely because it has a first type argument; Maybe,
         // Result, Anchor and shapes are rejected here with a
@@ -1672,7 +1672,7 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             // owned element binds as `ref T`, never as a moved-out
             // copy that would drop twice. Plain Vec/Array/Span
             // elements keep binding by value, as before; Set and
-            // Queue items are always `ref T` (Setya, 2026-12-24),
+            // Queue items are always `ref T` (ratified design decision, 2026-12-24),
             // plain elements included, so the scan never copies
             // an element out of its storage.
             if ((itemType.isOwned() &&

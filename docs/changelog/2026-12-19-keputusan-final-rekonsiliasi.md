@@ -2,7 +2,7 @@
 
 Dokumen saja; tidak ada perubahan perilaku compiler pada irisan ini.
 
-- Baru: PRD §22 mencatat 13 keputusan final Setya (19 Des 2026) dan
+- Baru: PRD §22 mencatat 13 keputusan desain final teratifikasi (19 Des 2026) dan
   revisi Arena dalam sintaks Cat sebenarnya: generic fn
   `fn f[T](...) with T: Contract` (cek saat definisi,
   monomorphization, argumen tipe eksplisit), `implements` generik +
@@ -23,7 +23,7 @@ Dokumen saja; tidak ada perubahan perilaku compiler pada irisan ini.
   dan `Pool[T, N]` inline tanpa heap sejajar `Arena[T]` (API identik,
   pool penuh semantik OOM, tanpa `free` per slot, alamat tetap lewat
   `static`; bump campur tipe dan ref tersimpan ditolak tetap).
-- `try_get_mut` ditegaskan ada oleh Setya 19 Des 2026 19:13 WIB:
+- `try_get_mut` ditegaskan ada oleh keputusan desain teratifikasi 19 Des 2026 19:13 WIB:
   cermin `try_get`, tidak pernah panic,
   `Result[ref mut T, ArenaError]`, cek generasi+tag semua mode;
   `get_mut` panic id basi di debug. Alasan: pola `x`/`try_x` seragam,

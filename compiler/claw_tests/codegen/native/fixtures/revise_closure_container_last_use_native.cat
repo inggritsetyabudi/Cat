@@ -1,0 +1,137 @@
+// Integrasi33 residual: a closure stored into a container
+// after the container binding exists (`push`, field/index
+// assignment, a helper's store-effect target, a user
+// method's `self` store) guards its source exactly while
+// the container may still be called. Mutating the source
+// after the container's last call is legal without
+// dropping or rebinding the container first; calling the
+// stored closure after the mutation stays CAT0202 (bad
+// fixtures). Exact debug and release.
+shape Holder {
+    f: fn() -> Int32
+}
+
+shape Bag {
+    fs: Vec[fn() -> Int32]
+}
+
+implements Holder {
+    fn stash(self: ref mut, f: fn() -> Int32) {
+        self.f = f
+    }
+
+    fn call_it(self: ref) -> Int32 {
+        return self.f()
+    }
+}
+
+fn stash_len(text: ref String, box: ref mut Vec[fn() -> USize]) {
+    box.push(move || text.len())
+}
+
+fn extract(
+    box: ref mut Vec[fn() -> USize],
+    out: ref mut Vec[fn() -> USize]
+) {
+    val popped = box.pop()
+    pick popped {
+        Some(f) { out.push(f) }
+        None { println(0) }
+    }
+}
+
+fn main() -> Int32 {
+    // Vec push, then a second stash into the same box.
+    var a = vec[1, 2, 3]
+    val s = a.span()
+    var fs: Vec[fn() -> Int32] = vec[]
+    fs.push(move || s[0])
+    println(fs[0]())
+    a.push(4)
+    println(a[3])
+
+    // Field assignment.
+    val s2 = a.span()
+    var holder = Holder { f: || 7 }
+    holder.f = move || s2[1]
+    println(holder.f())
+    a.push(5)
+    println(a[4])
+
+    // Index assignment.
+    val s3 = a.span()
+    var fs2: Vec[fn() -> Int32] = vec[|| 7]
+    fs2[0] = move || s3[2]
+    println(fs2[0]())
+    a.push(6)
+    println(a[5])
+
+    // Nested container push.
+    val s4 = a.span()
+    var bag = Bag { fs: vec[] }
+    bag.fs.push(move || s4[3])
+    println(bag.fs[0]())
+    a.push(7)
+    println(a[6])
+
+    // User method storing into `self`.
+    val s5 = a.span()
+    var holder2 = Holder { f: || 7 }
+    holder2.stash(move || s5[4])
+    println(holder2.call_it())
+    a.push(8)
+    println(a[7])
+
+    // Arena alloc.
+    val s6 = a.span()
+    var arena: Arena[fn() -> Int32] = Arena[fn() -> Int32].new()
+    val id = arena.alloc(move || s6[5])
+    pick arena.try_get(id) {
+        Ok(f) { println(f()) }
+        Fail(_) { println(0) }
+    }
+    a.push(9)
+    println(a[8])
+
+    // Helper store-effect target, stashed twice into the
+    // same box, extracted into a second box: the source
+    // changes only after every successor's last call.
+    var text = "abcd".to_string()
+    var box: Vec[fn() -> USize] = vec[]
+    stash_len(ref text, ref mut box)
+    stash_len(ref text, ref mut box)
+    println(box[0]() + box[1]())
+    var out: Vec[fn() -> USize] = vec[]
+    extract(ref mut box, ref mut out)
+    println(out[0]())
+    text = "z".to_string()
+    println(text.len())
+
+    // Branch: the mutation sits in the branch after the
+    // last call; the other branch only calls.
+    var b = vec[10, 20]
+    val sb = b.span()
+    var gs: Vec[fn() -> Int32] = vec[]
+    gs.push(move || sb[0])
+    if b.len() > 1 {
+        println(gs[0]())
+        b.push(30)
+    } else {
+        println(gs[0]())
+    }
+    println(b.len())
+
+    // Loop calls, mutation after the loop.
+    var c = vec[40, 50]
+    val sc = c.span()
+    var hs: Vec[fn() -> Int32] = vec[]
+    hs.push(move || sc[1])
+    var i = 0
+    loop i < 2 {
+        println(hs[0]())
+        i = i + 1
+    }
+    c.push(60)
+    println(c[2])
+    return 0
+}

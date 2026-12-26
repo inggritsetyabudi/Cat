@@ -1,6 +1,6 @@
 # Set/Map/Queue diputuskan: `Hash` + `Equal`, urutan insertion, permukaan minimal — 24 Des 2026
 
-Setya menyetujui rekomendasi
+Approved in the design decision rekomendasi
 Set/Map/Queue pada 24 Des 2026; semantik bekunya dicatat normatif di
 bagian akhir [`docs/design/prd/PRD.md`](../design/prd/PRD.md),
 [`spec/semantics/README.md`](../../spec/semantics/README.md) butir 15
@@ -66,9 +66,9 @@ naik `[diterima compiler]` (509 ID, 101/284/124; lampiran sintaks
 121/6/62/2 dari 191). Hasil gate dan batas jujurnya di bagian
 "Gate integrasi" di akhir catatan ini.
 
-## Usulan baris ledger untuk koordinator finalisasi
+## Usulan baris ledger untuk maintainer finalisasi
 
-Baris usulan awal lane dokumen (historis): koordinator tidak menambah
+Baris usulan awal irisan dokumen (historis): maintainer tidak menambah
 atom baru; lima atom yang sudah ada di `FEATURE-STATUS.md` yang naik
 label sesudah gate, dengan manifest/source-index bergerak bersama:
 
@@ -83,7 +83,7 @@ label sesudah gate, dengan manifest/source-index bergerak bersama:
 
 Probe ditulis sebagai kewajiban gate integrasi, bukan hasil: belum ada
 yang dijalankan terhadap implementasi karena implementasinya belum
-ada di lane ini. Setiap probe positif menuntut output exact
+ada di irisan ini. Setiap probe positif menuntut output exact
 debug+release dan bersih sanitizer; probe negatif menuntut penolakan
 di `check` (bukan lolos check lalu gagal admission/backend) dengan
 diagnostik berkode bertutor bentuk sahnya.
@@ -191,7 +191,7 @@ diagnostik berkode bertutor bentuk sahnya.
 21. `Queue.try_push` saat alokasi gagal: `Some(value)` kembali,
     antrean tidak berubah (`len` dan scan sama), value yang kembali
     bisa dipakai/di-drop tepat sekali.
-22. Pin yang harus diputuskan koordinator sebelum probe diassert:
+22. Pin yang harus diputuskan maintainer sebelum probe diassert:
     insert duplikat Set/Map saat storage penuh — apakah wajib sukses
     tanpa alokasi (`false`/`Some(value_lama)`) atau boleh abort
     seperti insert biasa; `contains`/`get`/`remove` tidak boleh
@@ -224,21 +224,21 @@ diagnostik berkode bertutor bentuk sahnya.
 
 ## Gate integrasi (24 Des 2026)
 
-Empat lane paralel (frontend Hash/Equal+derive, backend storage
-native, Queue+scan/borrow, docs) digabung koordinator; celah yang
+Empat parallel work (frontend Hash/Equal+derive, backend storage
+native, Queue+scan/borrow, docs) digabung maintainer; celah yang
 ditemukan dan ditutup saat integrasi: `Queue.try_push` belum ada
 (ditambah cermin Vec di sema/MIR/admission/builder), layout
 frontend Set/Map/Queue masih handle opak 8 byte sehingga field
 shape ditolak admission (disamakan buffer 24 byte), `scan`
 Set/Map/Queue belum diadmission backend (ditambah, item wajib
 `ref T`/`ref (K, V)`, indeks kontainer ini tetap ditolak), fixture
-borrow `Map.get` lane queue cacat (ditulis ulang, `CAT0202` terbukti),
+borrow `Map.get` slice queue cacat (ditulis ulang, `CAT0202` terbukti),
 contoh bound PRD `with K: Hash, K: Equal` salah ditolak doc-checker
 G4 (checker kini mengenal parameter generik di klausa bound), dan
 pesan abort OOM bersama diganti `fatal: collection allocation
 failed.` (sebelumnya menyebut Vec untuk semua kontainer buffer).
 
-Bukti yang dijalankan koordinator pada tree integrasi:
+Bukti yang dijalankan maintainer pada tree integrasi:
 `revise_set_map_queue_native.cat` exact debug+release identik
 (73 baris: collision Hash konstan manual, Equal beda struktural,
 duplikat literal/insert, remove/reinsert urutan, scan Set/Map/Queue,

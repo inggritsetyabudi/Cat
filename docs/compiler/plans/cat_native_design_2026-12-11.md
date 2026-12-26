@@ -1,9 +1,9 @@
-# Desain beku identitas native Cat — untuk Setya, 11 Des 2026
+# Desain beku identitas native Cat — 11 Des 2026
 
 > **Banner (diperbarui 24 Des 2026):** dokumen rencana bertanggal ini historis. Runtime C dan jalur legacy `--native-backend=clang` sudah pensiun (flag ditolak sebagai opsi build tak dikenal generik, backend satu-satunya `llvm-direct-lld`); varian tanpa LLVM frontend-only; Fase 4 selesai 20 Des 2026: token `llvm-object`/`llvm-direct`, emitter teks, dan alias perintah IR lama pensiun (sejak 23 Des 2026 opsi/perintah tak dikenal generik), tanpa link `clang` eksternal. Sebutan legacy/runtime C di bawah dibaca sebagai keadaan saat rencana ditulis, bukan kontrak saat ini — lihat `docs/compiler/STATUS.md` dan `docs/getting_started/CLI.md`.
 
 
-Status: BEKU untuk irisan pertama. Acuan: ide + PRD Setya
+Status: BEKU untuk irisan pertama. Acuan: ide + PRD penulis
 (`docs/design/prd/PRD.md`, `PRD-CHANGES-v0.1-to-v1.0.md`, `ROADMAP-v1-plus.md`),
 lalu `SPEC.md`, `docs/compiler/native-llvm-migration.md`, matriks v0.1–v0.3.
 Baseline Fase A (HEAD 830f4b3) tercatat di `~/workspace/cat-e2e-20261211/`:
@@ -24,7 +24,7 @@ cleanup direkonstruksi emitter dari string tipe, bindingKey opsional dengan
 fallback nama, parameter tanpa bindingKey. Karena itu admission eksplisit
 adalah inti desain, bukan tambahan.
 
-Struktur baru (folder nyata per tanggung jawab, standar libwk Setya):
+Struktur baru (folder nyata per tanggung jawab, ratified structure standard):
 
 - `compiler/claw_backend/codegen/llvm_direct.h` — API publik tanpa tipe LLVM:
   `emitDirectNativeObject(const LirProgram&, output, optimize) -> std::string`
@@ -83,7 +83,7 @@ Struktur baru (folder nyata per tanggung jawab, standar libwk Setya):
 
 Urutan perluasan berikutnya: (a) agregat+choice+try+drop sebagai satu
 irisan ownership, (b) iterasi/index/Str-range/bounds, (c) builtin,
-(d) external/foreign setelah kontrak raw Setya jelas.
+(d) external/foreign setelah kontrak raw the author jelas.
 
 ### Gate ekuivalensi per fixture admitted (O0 dan O2)
 1. IR kanonis: parse .ll teks dan IR direct, samakan triple/DataLayout,
@@ -114,7 +114,7 @@ Keputusan urutan (bukan opsi termudah):
   versi runtime) dan penolakan keras saat mismatch. Jembatan terukur,
   disebut jujur sebagai transisi, bukan self-hosting.
 - (c) Port runtime ke Cat/IR langsung, bertahap fungsi demi fungsi,
-  menggantikan object C sampai bisa dihapus. Identitas akhir Setya.
+  menggantikan object C sampai bisa dihapus. Identitas akhir the author.
   Biaya jujur: FFI libc tetap dipakai (wajar), format float round-trip
   adalah pekerjaan serius, bootstrap subset bahasa harus matang.
 - (b) Kompilasi in-process via library clang DITOLAK sebagai keadaan
@@ -150,7 +150,7 @@ identik byte-output vs baseline; readelf NEEDED/interpreter diperiksa;
 kegagalan link sengaja bersih; klaim dibatasi persis yang teruji
 (mis. "Linux x86_64 glibc"), bukan umum.
 
-## 4. Perapian struktur/nama (Setya, standar libwk)
+## 4. Perapian struktur/nama (ratified design decision, ratified structure standard)
 
 Fakta terverifikasi ulang: compiler 46 file, 24.145 baris, folder
 analysis/ast/codegen/diagnostics/driver/ir/lexer/parser/workspace.
@@ -167,13 +167,13 @@ default+object+suite relevan vs baseline, diff perapian terpisah dari
 diff fitur. Split sema.cpp 5.077 baris TIDAK digabung irisan native
 pertama: slice perapian tersendiri dengan rencana/gate sendiri
 (lihat laporan akhir), karena mencampurnya membuat diff tidak bisa
-direview Setya. Utang nama internal LirRealm/look/edit: rename adalah
+direview maintainer. Utang nama internal LirRealm/look/edit: rename adalah
 diff perapian terpisah; diagnostik direct tidak mengekspos "realm".
 Artefak tes di tree (backend .ll, native .ll/.exe) adalah perilaku
 yang disengaja menurut AGENTS.md untuk inspeksi/debugging, bukan bug:
 baseline ini mengubah 55 file artefak tracked + 195 untracked, dan
 sudah dibersihkan kembali ke keadaan awal setelah baseline tercatat.
-Konsekuensinya untuk Setya: git status kotor setelah suite adalah
+Konsekuensinya untuk maintainer: git status kotor setelah suite adalah
 normal di repo ini dan harus dibedakan dari diff fitur/perapian.
 
 ## 5. Yang tetap celah setelah irisan pertama
@@ -183,11 +183,11 @@ Windows/macOS/AArch64/cross nol bukti; sanitizer compiler/target belum
 dijalankan pada SHA ini; koleksi/Arena/f-string/closure/bitwise/as-is/
 anotasi/rewrite tetap belum lengkap; gate v0.1-v0.3 belum lengkap,
 v0.4 NOT PASSED; merge tetap menunggu review independen + suite
-Release/sanitizer + Linux+Windows SHA sama + ketukan Setya.
+Release/sanitizer + Linux+Windows SHA sama + maintainer approval.
 
 ## 6. Addendum Fase 2 ownership direct — 11 Des 2026 malam
 
-Atas urutan Setya "perapian sampai selesai, lalu ownership", admission
+Atas urutan the author "perapian sampai selesai, lalu ownership", admission
 direct diperluas sebagai satu kesatuan: agregat shape/tuple + choice
 (termasuk Result/Maybe generik) + try + drop-owned, dengan ABI
 indirect (return slot/param ptr) dan borrow (ptr hanya shape/choice,
@@ -203,11 +203,11 @@ menurunkannya menjadi blok fail eksplisit agar cleanup ownership jalan,
 jadi jalur sintetis emitter tidak direplikasi. Tipe rekursif by-value
 (termasuk lewat Anchor/choice) ditolak karena ekspansi drop emitter
 tidak terbatas di sana. Default tetap clang, tanpa fallback, tanpa
-push/PR/merge sebelum ketukan Setya.
+push/PR/merge sebelum persetujuan maintainer.
 
 ## 7. Addendum iterasi/index/bounds direct — 11 Des 2026 malam
 
-Atas keputusan Setya 23:45 WIB, admission direct diperluas sebagai satu
+Atas keputusan desain teratifikasi 23:45 WIB, admission direct diperluas sebagai satu
 kesatuan iterasi/index/bounds: scan `Range[T]` semua T integer
 Int8..Int128/UInt8..UInt128/USize/Char (plain + indexed USize,
 inclusive-max tanpa overflow, lompat surrogate Char, nested/shadowing,
@@ -244,11 +244,11 @@ Vec/Set/Map/Queue, Arena, view shape/`ref[s]`, builtin lain termasuk
 sesudah bounds check untuk Span.slice, celah PRD/SPEC dinyatakan),
 foreign/external/unsafe/raw, Array elemen selain Int32/UInt8, try
 auto-propagate, borrowed field, static non-skalar. Default tetap
-clang, tanpa fallback, tanpa push/PR/merge sebelum ketukan Setya.
+clang, tanpa fallback, tanpa push/PR/merge sebelum persetujuan maintainer.
 
 ## 8. Addendum builtin direct — 12 Des 2026
 
-Atas keputusan Setya 08:00 WIB, admission direct diperluas hanya ke
+Atas keputusan desain teratifikasi 08:00 WIB, admission direct diperluas hanya ke
 keluarga builtin yang terbukti native di jalur teks: `Str.len/is_empty`,
 `String.len/is_empty/capacity`, `Span.len/is_empty` (eksekusi Span
 lewat main tetap tidak diklaim), dan `Str.starts_with/ends_with/
@@ -275,8 +275,8 @@ label G2 tidak naik karena irisan direct ini.
 
 ## 9. Addendum foreign direct — 12 Des 2026
 
-Atas keputusan Setya 10:09 WIB, audit dulu, bukan mengarang sintaks.
-Hasil audit untuk Setya: sintaks resmi PRD `foreign c { fn strlen(s:
+Atas keputusan desain teratifikasi 10:09 WIB, audit dulu, bukan mengarang sintaks.
+Hasil audit untuk maintainer: sintaks resmi PRD `foreign c { fn strlen(s:
 raw CStr) -> USize }` dengan panggilan hanya di `raw { }` dibungkus
 fungsi safe adalah [diputuskan] K v0.6 (G2-PRD-15-FFI/-CONTRACT/
 -RAW/-SAFE-WRAPPER, G2-PRD-15-CONFIG-LINK/-DUPLICATE,
@@ -295,7 +295,7 @@ raw-only/opaque; panggilan opaque tanpa deklarasi ditolak sema;
 `fabs` gagal link karena driver tidak punya opsi link `-lm`
 (konfigurasi link PRD belum ada). Ini bertentangan dengan PRD final
 yang melarang signature di claw.toml — [conflict] legacy vs PRD,
-keputusan migrasi milik Setya.
+keputusan migrasi milik penulis.
 
 Admission direct irisan ini hanya keluarga terbukti itu: external
 call safe (bukan rawOnly/opaque, safety proven-safe), linkage name
@@ -309,7 +309,7 @@ tuple/choice/Range/Array/Anchor/ref/view, Float128, CStr/pointer.
 Label G2 foreign tidak naik: ini paritas direct untuk legacy safe
 contract, bukan penerimaan `foreign c`.
 
-Eskalasi untuk Setya sebelum foreign penuh: (1) irisan K v0.6
+Eskalasi untuk maintainer sebelum foreign penuh: (1) irisan K v0.6
 pertama sekecil apa; (2) kontrak CStr/as_c_str (borrowed/owned,
 NUL tertanam, pembebasan); (3) operasi apa saja sah di raw {};
 (4) penegakan safe wrapper oleh compiler; (5) tipe/ABI/target
@@ -325,7 +325,7 @@ fixture positif link pustaka C kecil + suite negatif FFI.
 
 ## 10. Addendum runtime embed + LLD ELF — 12 Des 2026
 
-Atas keputusan Setya 19:54 WIB, langkah (a) Bagian 2 dan Bagian 3
+Atas keputusan desain teratifikasi 19:54 WIB, langkah (a) Bagian 2 dan Bagian 3
 diimplementasikan sebagai backend opt-in `--native-backend=llvm-direct-lld`
 (default tetap clang, tanpa fallback): LIR -> LLVM API direct (admission
 sama persis llvm-direct) -> object -> runtime object ter-embed -> LLD ELF
@@ -352,11 +352,11 @@ discovery. Link ke staging + rename hanya saat sukses; kegagalan link dan
 penolakan admission meninggalkan executable lama byte-identik, diagnostik
 LLD diteruskan dengan konteks Cat. Scope terbukti hanya ELF Linux x86_64
 glibc; COFF/MachO/Windows/macOS/AArch64 dirancang tidak diklaim. Default
-switch, sanitizer, dan port runtime adalah keputusan Setya berikutnya.
+switch, sanitizer, dan port runtime adalah keputusan desain teratifikasi berikutnya.
 
 ## 11. Addendum slim X86-only + runtime IR — 13 Des 2026
 
-Atas perintah Setya 13 Des 14:10 WIB (lanjut rekomendasi stub, jangan
+Atas keputusan desain teratifikasi 13 Des 14:10 WIB (lanjut rekomendasi stub, jangan
 tunda capability Cat compile kodenya ke mesin dengan LLVM, C runtime
 tidak guna lagi, identitas Cat, urut tidak terburu-buru):
 
@@ -378,17 +378,17 @@ llvm-direct/llvm-object memakai object IR yang sama sebagai input link
 clang legacy. Tidak ada compile C saat build Claw, tidak ada embed
 object hasil compile C, tidak ada locate native_runtime.c di jalur
 LLVM. Jalur default clang (claw tanpa LLVM) tetap legacy memakai
-native_runtime.c sampai keputusan default/merge Setya; klaim pensiun
+native_runtime.c sampai keputusan default/merge penulis; klaim pensiun
 C runtime dibatasi jalur LLVM dan dinyatakan begitu. Hardening
 disengaja vs C lama hanya pada input tidak valid: slice negatif/null
 pada str.eq tidak mencapai memcmp, overflow arena_alloc fatal bersih.
 Default switch tidak dilakukan di irisan ini; rekomendasi dilaporkan
-dengan angka REJECTED tersisa untuk keputusan Setya.
+dengan angka REJECTED tersisa untuk keputusan desain teratifikasi.
 
 ## 12. Addendum tutup REJECTED murah — 13 Des 2026
 
-Atas keputusan Setya 13 Des 15:35 WIB, lima fixture REJECTED murah
-ditutup; Arena/view shape/ref[s] tetap ditolak menunggu desain Setya.
+Atas keputusan desain teratifikasi 13 Des 15:35 WIB, lima fixture REJECTED murah
+ditutup; Arena/view shape/ref[s] tetap ditolak menunggu desain the author.
 
 Duplicate binding: akar di sema, bukan admission. backendBindingKey
 hanya diberikan bila binding men-shadow nama yang sedang terlihat,
@@ -410,8 +410,8 @@ identitas dan mutasinya bukan salinan by-value.
 
 ## 13. Addendum view shape + ref[s] — 13 Des 2026
 
-Atas keputusan Setya 13 Des 16:18 WIB, view shape dan ref[s] admitted
-sebagai kesatuan; Arena tetap ditolak (self-reference ditunda Setya).
+Atas keputusan desain teratifikasi 13 Des 16:18 WIB, view shape dan ref[s] admitted
+sebagai kesatuan; Arena tetap ditolak (self-reference ditunda penulis).
 
 ABI dibuktikan emitter teks/LIR, bukan ditebak: ref[s] Str adalah slice
 {ptr, i64} by value identik Str; ref[s] skalar adalah nilai skalar
@@ -437,11 +437,11 @@ men-drop field owned; borrow tidak pernah di-drop.
 
 ## 14. Addendum Arena heap polos — 14 Des 2026
 
-Atas keputusan Setya 14 Des 05:40 WIB (rekomendasi terbaik audit Arena
+Atas keputusan desain teratifikasi 14 Des 05:40 WIB (rekomendasi terbaik audit Arena
 13 Des): Arena profil heap-tumbuh historis diratifikasi sebagai irisan
 admission pertama, dinyatakan eksperimental. Fixed-pool v1.6
 (buffer pemakai, `ref[a]`, pool penuh `Maybe`) dan self-reference
-(`Maybe[ref Node]`) tetap keputusan terpisah Setya, tidak dikerjakan;
+(`Maybe[ref Node]`) tetap keputusan terpisah penulis, tidak dikerjakan;
 fixture negatif membuktikan keduanya tetap ditolak.
 
 Kontrak terkunci: `Arena.new()` tanpa argumen; `alloc(ref Arena,

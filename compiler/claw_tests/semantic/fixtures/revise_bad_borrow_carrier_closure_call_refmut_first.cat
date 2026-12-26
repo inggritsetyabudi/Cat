@@ -1,7 +1,7 @@
 // Guard: argument order does not matter for a closure call:
 // a `ref mut` argument evaluated first is still held when
 // the carrier merge naming its owner is evaluated, because
-// the callee receives both at once (audit i26).
+// the callee receives both at once (adversarial audit (integration batch 26)).
 fn read_maybe(m: Maybe[Span[Int32]]) -> Int32 {
     pick m {
         Some(s) { return s[0] }

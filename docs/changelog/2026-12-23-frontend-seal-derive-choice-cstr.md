@@ -7,7 +7,7 @@ happened to see them:
 - `@derive(Default)` on a choice passed `claw check` and
   `claw build` when `default()` was never called, and failed
   only at native admission (no `CATxxxx` code) when it was.
-  Setya's decision of 2026-12-23 is that it is rejected by name
+  the ratified design decision of 2026-12-23 is that it is rejected by name
   with a manual-implementation tutor: the compiler chooses no
   variant, not even the first. `registerDerives` now reports
   that rejection at the annotation and registers no derived

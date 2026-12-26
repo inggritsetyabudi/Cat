@@ -1,4 +1,4 @@
-// Bare-case sibling/generic inference (integrasi23): a bare
+// Bare-case sibling/generic inference (integration batch 23): a bare
 // case in a branch tail takes its expected type from the
 // sibling branch that already determines it, and a bare case
 // generic argument from the binding the other arguments or

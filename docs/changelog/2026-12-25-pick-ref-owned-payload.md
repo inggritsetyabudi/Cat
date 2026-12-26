@@ -1,6 +1,6 @@
 # Pick atas scrutinee borrowed mengikat payload owned sebagai `ref payload` (25 Des 2026)
 
-Lane eqchoice integrasi28. Akar: `pick` atas `ref Key` menolak
+Irisan eqchoice batch integrasi 28. Akar: `pick` atas `ref Key` menolak
 binding payload owned secara blanket (`CAT0201: Cannot pick an
 owned payload out of a borrowed ...`), termasuk wildcard dan
 binding copy saja di varian yang sama. Akibatnya `implements
@@ -31,7 +31,7 @@ mengembalikan `Maybe[ref V]`.
   `check`. Sesudah pick owner utuh dan bisa dimutasi lagi.
 - `pick` atas owned tetap move/consume seperti sebelumnya.
 - `try` atas borrowed berpayload owned tetap ditolak bernama
-  (di luar scope lane ini): `try` memindahkan payload ke binding
+  (di luar scope irisan ini): `try` memindahkan payload ke binding
   owned, bentuknya beda dari binding pola.
 
 Implementasi: tipe binding satu sumber di sema
@@ -52,7 +52,7 @@ owner); tiga fixture frontend lama yang mengunci penolakan kini
 pass dengan nama baru; fixture negatif move/return/store/mutasi
 binding/mutasi owner/escape/exhaustiveness ditolak bertutor.
 
-Gate lane (basis `01a75566`, gate penuh di integrasi): build
+Slice gate (basis `01a75566`, gate penuh di integrasi): build
 produk Release LLVM SDK 23.1.3 `claw` rc=0, 0 warning compiler
 (satu-satunya baris warning di log adalah ninja build-log version
 sesudah restart runtime mengganti ninja/clang++ symlink; compiler
@@ -73,6 +73,6 @@ Residual: `try` borrowed owned tetap ditolak bernama; derive
 Hash/Equal choice tetap staged bernama; capture closure atas
 binding `ref payload` mengikuti batas admission lama yang sama
 untuk semua capture `ref String` (staged bernama di backend,
-bukan regresi lane ini — capture owner-nya yang jalan native);
+bukan regresi irisan ini — capture owner-nya yang jalan native);
 perbandingan `==` langsung atas binding `ref String` ditolak
 seperti `ref` biasa, bandingkan `as_str()`.

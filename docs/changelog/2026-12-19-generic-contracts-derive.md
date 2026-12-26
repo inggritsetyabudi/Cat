@@ -1,10 +1,10 @@
 # Fungsi generik, implements generik, Show/Default/@derive, Send/Sync — 19 Des 2026
 
-Irisan frontend-first keputusan final Setya 19 Des 2026 poin 1–3
+Irisan frontend-first keputusan desain final teratifikasi 19 Des 2026 poin 1–3
 (PRD §22), di atas `23bf8e4`. Label: **G2-PRD-22-GENERIC-FN**,
 **G2-PRD-22-GENERIC-IMPLEMENTS**, **G2-PRD-22-BUILTIN-CONTRACTS**
 [diterima compiler] untuk irisan frontend; lowering native masih
-staged. Lokal, belum push.
+staged. Dikerjakan lokal; saat catatan ditulis belum di-push.
 
 ## Yang berubah
 
@@ -58,7 +58,7 @@ staged. Lokal, belum push.
   lowering-nya staged, bukan setengah jalan diam-diam. Metode
   kontrak tulisan tangan pada tipe konkret tetap lowering biasa.
 
-## Pin implementasi (belum ratifikasi eksplisit Setya)
+## Pin implementasi (belum ratifikasi desain eksplisit)
 
 - Ejaan implements dua `with` di atas (PRD §22 poin 2 memang meminta
   ejaan dipin sebelum parser; pin ini yang dipilih).

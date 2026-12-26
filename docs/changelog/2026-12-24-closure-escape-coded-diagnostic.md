@@ -1,7 +1,7 @@
 # Escape closure pinjam berkode CAT: store langsung ditolak `check`, lewat parameter `CAT0202` di admission — 24 Des 2026
 
 Di atas `81ed9e9` (main, PR #123). Residual tercatat laporan
-integrasi18 / perluasan fuzz gate: tiga keluarga escape closure
+integration batch 18 / perluasan fuzz gate: tiga keluarga escape closure
 tangkap-pinjam hanya tertolak di admission native dengan
 diagnostik bernama tanpa kode CAT — simpan di `Vec` satu scope,
 simpan lewat parameter, simpan di `Arena`. Probe basis
@@ -84,7 +84,7 @@ semantik teratifikasi (wajib `move`), bukan lowering staged.
   (`closure-reject=20`, `closure-reject-build=2`).
 - ctest produk 14/15 pada run paralel `-j2` dengan
   `native-direct-integration` timeout 240 dtk di bawah kontensi
-  CPU lane paralel; suite itu lolos standalone sesudahnya
+  CPU pekerjaan paralel; suite itu lolos standalone sesudahnya
   (191 dtk, rc 0) — efektif 15/15, timeout-nya kontensi, bukan
   perubahan ini. Di dalamnya `native-default-matrix` hijau
   dengan pin `CAT0202` baru.
@@ -114,7 +114,7 @@ semantik teratifikasi (wajib `move`), bukan lowering staged.
   ringkasan tersendiri, bukan disembunyikan di sini.
 - Penolakan admission lain (signature staged, Set/Map, dan
   sebagainya) tetap bernama tanpa kode CAT; yang berkode di
-  slice ini hanya escape closure pinjam, karena itu aturan
+  irisan ini hanya escape closure pinjam, karena itu aturan
   semantik, bukan batas subset backend.
 - Label ledger tidak berubah (`G2-CLOSURE-NATIVE` tetap
   `[diterima compiler]`); residual ledger/STATUS/lampiran

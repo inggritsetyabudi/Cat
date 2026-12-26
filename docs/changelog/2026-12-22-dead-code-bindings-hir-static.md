@@ -18,7 +18,7 @@ inventory audit:
   genuinely unread were renamed to `_`; the tuple-destructuring
   fixture instead reads its named bindings so its drop-timing
   coverage is unchanged. No design decision is taken here beyond
-  completing Setya's dead-code rule (19 Dec) to these binding
+  completing the ratified dead-code rule (19 Dec) to these binding
   forms; unused imports/shapes/choices/statics/methods remain
   unreported and recorded as gaps.
 - **HIR declarations.** `static` declarations were dropped

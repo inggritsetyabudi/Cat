@@ -1,6 +1,6 @@
 # Provenance transfer Fn/kontainer Fn — 25 Des 2026
 
-Regresi integrasi27: fixture lama
+Regresi integration batch 27: fixture lama
 `revise_closure_collection_native.cat` ditolak gerbang MIR
 `CAT0201: 'fs' is moved while 'owned' still borrows it` pada
 `var owned = fs` di `take_pop(fs: Vec[fn(Int32) -> Int32])`,
@@ -89,5 +89,5 @@ frontend (`CAT0202`) walau bentuk transfer langsungnya
 sah — false-reject frontend yang sudah ada sebelum slice
 ini, bukan gerbang MIR. `Span[fn(..)]` atas `Vec[fn(..)]`
 yang di-push selagi span hidup juga lolos `check` sebelum
-slice ini (span `Vec[Int32]` ditolak); tidak diubah di
+irisan ini (span `Vec[Int32]` ditolak); tidak diubah di
 sini dan perlu slice audit tersendiri.

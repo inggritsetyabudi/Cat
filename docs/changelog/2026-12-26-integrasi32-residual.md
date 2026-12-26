@@ -1,7 +1,7 @@
-# Integrasi32 residual: guard legacy, wording move-carrier, pick wildcard, claim static Vec[fn], audit P2/P3 — 26 Des 2026
+# Batch integrasi 32 residual: guard legacy, wording move-carrier, pick wildcard, claim static Vec[fn], audit P2/P3 — 26 Des 2026
 
-Lane residual integrasi32 di atas integrasi31 (`0663d229`),
-termasuk residual audit Koda integrasi30 dan audit i32
+Irisan residual batch integrasi 32 di atas batch integrasi 31 (`0663d229`),
+termasuk residual audit eksternal independen batch integrasi 30 dan audit adversarial batch integrasi 32
 (P2-2, P3-1..3), semua probe RED dulu lalu fix akar, tanpa
 keputusan semantik baru dan tanpa menyentuh provenance `fn`
 lintas frame.
@@ -29,7 +29,7 @@ sendirian ditolak byte-identical, file bermarker berdiri
 sendiri. Ini tetap guard anti-clobber tak-sengaja, bukan
 tanda tangan: format bermarker persis atau trio legacy
 utuh yang ditempa sengaja di luar cakupan, dinyatakan di
-CLI/BUILDING. Kontrak Setya utuh: output eksplisit boleh
+CLI/BUILDING. Kontrak desain teratifikasi utuh: output eksplisit boleh
 menimpa file biasa yang ditunjuk (symlink diikuti ke
 target), tidak pernah source/input; symlink root eksplisit
 init/fmt sah ke target asli dan dinyatakan di help.
@@ -111,7 +111,7 @@ sudah exact di basis.
   "symlink loop" padahal batas 40 hop. Loop sejati dan
   rantai melebihi 40 hop kini dibedakan pesannya di
   output build dan init; rantai dangling dua tingkat
-  tetap membuat target akhir (sudah tertutup integrasi31,
+  tetap membuat target akhir (sudah tertutup batch integrasi 31,
   terverifikasi ulang).
 
 ## Clean home guard dan Windows symlink
@@ -126,7 +126,7 @@ Symlink output/init/fmt dinyatakan jujur di help dan
 docs: terbukti POSIX (GNU/Linux), Windows belum
 live-proven, tanpa klaim Windows.
 
-## Gate lane
+## Slice gate
 
 Build produk penuh 0 warning (LLVM SDK 23.1.3). Frontend
 1444 kasus pass. CLI status, build UX, diagnostic-format
@@ -141,7 +141,7 @@ debug+release lewat native-direct-integration.
 Residual jujur: guard legacy tetap bukan tanda tangan
 (format persis utuh yang ditempa sengaja di luar
 cakupan); Windows symlink output belum live; keputusan
-tertunda Setya tidak disentuh (get_mut assignment,
+tertunda penulis tidak disentuh (get_mut assignment,
 CStr/link, Char, claw test, generic of, field view,
 re-export, hash table, Show koleksi, JIT/PGO,
 CAT0110/0103, hapus .cat.o, stack protector, alias

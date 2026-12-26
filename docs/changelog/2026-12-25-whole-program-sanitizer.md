@@ -1,6 +1,6 @@
 # Sanitizer menginstrumentasi modul gabungan whole-program — 25 Des 2026
 
-Residual integrasi27 ditutup dengan temuan yang lebih tajam dari
+Residual batch integrasi 27 ditutup dengan temuan yang lebih tajam dari
 catatan awalnya. Relink sanitizer lama (`clang
 -fsanitize=address,undefined,leak` atas IR program + IR runtime
 terpisah) ternyata tidak menginstrumentasi akses memori apa pun:

@@ -1,4 +1,4 @@
-// Decision (Setya, 2026-12-23): a `Pool` field does not
+// Decision (ratified design decision, 2026-12-23): a `Pool` field does not
 // satisfy `@derive(Show)`; show an element taken through
 // `get(id)` instead of the container itself.
 @derive(Show)

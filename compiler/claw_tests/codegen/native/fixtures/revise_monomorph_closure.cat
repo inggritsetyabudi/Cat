@@ -13,7 +13,7 @@
 // admission/builder path a hand-written concrete closure
 // takes. A closure capturing a `ref T` carrier and an owned
 // signature instantiated at an owned type lower natively
-// since integrasi29 (revise_monomorph_ref_carrier_native.cat,
+// since integration batch 29 (revise_monomorph_ref_carrier_native.cat,
 // revise_monomorph_ref_capture_native.cat,
 // revise_monomorph_closure_owned_signature_native.cat).
 shape Box[T] {

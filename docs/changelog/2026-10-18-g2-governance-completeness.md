@@ -38,7 +38,7 @@ Validator diperluas secara terbatas untuk `PLAN:S<n>`: nomor baris sumber, headi
 
 ## Discrepancy yang tidak diselesaikan
 
-[S80](../cat-northstar/PRD-CHANGES-v0.1-to-v1.0.md#3-perubahan-per-bagian-prd) menyatakan persis **«Label `[diusulkan]`, dipindah ke dokumen roadmap v1+»** untuk `rewrite`. Baris `G2-PRD-15-REWRITE` saat ini berlabel **`[diputuskan]`**. S80 dan baris tersebut tidak diubah atau direklasifikasi. Coordinator perlu merekonsiliasi perbedaan ini dengan keputusan yang diratifikasi, bukan menyimpulkan ratifikasi hanya dari label historis atau staging.
+[S80](../cat-northstar/PRD-CHANGES-v0.1-to-v1.0.md#3-perubahan-per-bagian-prd) menyatakan persis **«Label `[diusulkan]`, dipindah ke dokumen roadmap v1+»** untuk `rewrite`. Baris `G2-PRD-15-REWRITE` saat ini berlabel **`[diputuskan]`**. S80 dan baris tersebut tidak diubah atau direklasifikasi. maintainer perlu merekonsiliasi perbedaan ini dengan keputusan yang diratifikasi, bukan menyimpulkan ratifikasi hanya dari label historis atau staging.
 
 ## Validasi
 

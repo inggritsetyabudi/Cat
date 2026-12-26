@@ -1,6 +1,6 @@
 # Fase 4 slices 2-4 — emitter retirement (20 Dec 2026)
 
-Setya ratified the Fase 4 package on 2026-12-20; slice 1 migrated
+ratified design decision the Fase 4 package on 2026-12-20; slice 1 migrated
 test expectations to the no-flag default. This change completes
 slices 2-4:
 

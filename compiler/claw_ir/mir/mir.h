@@ -217,7 +217,7 @@ struct MirDropInst {
     std::string type;
     std::string bindingKey;
     // The binding holds a value on some paths only (definite
-    // assignment, Setya 2026-12-22): drop only when its hidden
+    // assignment, ratified design decision 2026-12-22): drop only when its hidden
     // drop flag is set. Definite drops are unconditional.
     bool conditional = false;
     // Disposal drop of a scrutinee a consuming pick already took
@@ -478,7 +478,7 @@ struct MirCallInst {
     std::vector<MirPlaceKind> argParamKinds;
     // Same stamp for the builtin receiver position.
     MirPlaceKind receiverParamKind = MirPlaceKind::Unknown;
-    // Implicit fn provenance store effects (Setya,
+    // Implicit fn provenance store effects (ratified design decision,
     // 2026-12-26), stamped at lowering from the callee
     // signature: input `target`'s place may receive a
     // closure/carrier value borrowing from the `sources`

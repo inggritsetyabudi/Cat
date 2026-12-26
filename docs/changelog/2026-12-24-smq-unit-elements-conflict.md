@@ -1,6 +1,6 @@
 # Rekonsiliasi `Unit` di Set/Map/Queue: perilaku dipin, konflik dicatat — 24 Des 2026
 
-Lane dokumentasi di atas main `6faad5f` (PR #126). Tidak ada
+Irisan dokumentasi di atas main `6faad5f` (PR #126). Tidak ada
 perubahan semantik/compiler: yang dikerjakan memprobe perilaku
 aktual posisi `Unit` di `Set`/`Map`/`Queue`, meminnya dengan
 fixture, menyamakan teks dokumen yang jelas basi, dan menandai
@@ -28,7 +28,7 @@ dibatasi) dan butir 12 (`Unit` nilai tersimpan); posisi kunci
 tersaring gerbang `Hash`/`Equal` di katalog tipe, dan `Unit`
 tidak ada di daftar implementasi builtin kontrak itu.
 
-## Konflik yang tersisa (keputusan Setya)
+## Konflik yang tersisa (keputusan desain teratifikasi)
 
 Teks staged/ditolak `Unit` di permukaan `Set`/`Map`/`Queue`
 (PRD bagian akhir; spec/semantics butir 15) dipertahankan apa
@@ -40,7 +40,7 @@ terbuka 11. Pilihannya: (a) ratifikasi perilaku aktual
 di `Queue`/value `Map`, atau (c) beri `Unit` `Hash`/`Equal`
 builtin sehingga `Set[Unit]`/`Map[Unit, V]` ikut sah.
 Fixture di bawah memin perilaku aktual, bukan ratifikasi;
-bila Setya memilih (b)/(c), fixture dan teks berubah bersama
+bila Keputusan desain memilih (b)/(c), fixture dan teks berubah bersama
 irisannya.
 
 ## Teks basi yang disamakan

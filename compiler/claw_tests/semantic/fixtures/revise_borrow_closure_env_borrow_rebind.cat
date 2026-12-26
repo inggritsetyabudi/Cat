@@ -2,7 +2,7 @@
 // not the closure environment: rebinding the closure slot
 // under the live result is legal, and the owner may change
 // once the result is done. Native exact debug and
-// release (integrasi29 closure signature/capture parity).
+// release (integration batch 29 closure signature/capture parity).
 fn main() -> Int32 {
     var owner = "borrowed".to_string()
     var h = || owner.as_str()

@@ -67,7 +67,7 @@ dan escape borrow scan/`get` ditolak; kunci batas
 (`Int64` min, `UInt64`/`USize` max, `Int128`, `Bool`,
 `Char` non-ASCII, `String` kosong/Unicode/NUL) ketemu lagi.
 
-Residual yang dicatat, tidak diputuskan di lane ini:
+Residual yang dicatat, tidak diputuskan di irisan ini:
 `Show` Set/Map/Queue lolos `check` lalu ditolak bernama di
 admission build (bukan di `check`); elemen shape kosong
 (zero-size) ditolak admission untuk semua kontainer
@@ -90,4 +90,4 @@ syntax-form-inventory, frontend-inventory-audit,
 diagnostic-quality, dan native-alloc-fault 5/5 hijau.
 Pencarian tetap linear
 terfilter hash atas urutan insertion — benchmark dan tabel
-hash adalah lane terpisah, tidak diubah di sini.
+hash adalah irisan terpisah, tidak diubah di sini.

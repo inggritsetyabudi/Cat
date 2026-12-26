@@ -374,7 +374,7 @@ std::unique_ptr<Expr> Parser::parseExpression(int minBindingPower) {
         case TokenKind::KwIn:
         case TokenKind::KwIs: return 30;
         // Bitwise binds tighter than comparison (PRD section 6, and
-        // Setya 2026-12-19): `a & b == c` is `(a & b) == c`, unlike
+        // ratified design decision 2026-12-19): `a & b == c` is `(a & b) == c`, unlike
         // C. Order high to low: << >>, &, ^, |, comparison.
         case TokenKind::Pipe: return 32;
         case TokenKind::Caret: return 34;
@@ -425,7 +425,7 @@ std::unique_ptr<Expr> Parser::parseExpression(int minBindingPower) {
         const Token opToken = advance();
         if (kind == TokenKind::KwIs) {
             // `value is variant` tests a choice variant and yields
-            // Bool (Setya, 2026-12-19). The right side is a bare
+            // Bool (ratified design decision, 2026-12-19). The right side is a bare
             // variant tag: a payload binding form is rejected here
             // by name, and semantic analysis checks that the left
             // side is a choice declaring the variant.
@@ -601,9 +601,9 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
                 (*headCanonical == "Set" || *headCanonical == "Map" ||
                  *headCanonical == "Queue") &&
                 check(TokenKind::LBracket)) {
-                // Queue literal (lane QUEUE+SCAN/BORROW, small
+                // Queue literal (slice QUEUE+SCAN/BORROW, small
                 // marked parser edit; set/map literals are the
-                // frontend lane's): a bracket group after a Queue
+                // frontend slice's): a bracket group after a Queue
                 // head that does not scan as type arguments is
                 // the staged `queue[...]` literal, named here
                 // with its one construction path instead of a
@@ -681,7 +681,7 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
                     ident->name.front() >= 'a' && ident->name.front() <= 'z';
                 // A bracket group holding a builtin type name in
                 // any casing (`f[int32](x)`, `vec[int32].default()`)
-                // is type arguments too (Setya, 2026-12-23). A
+                // is type arguments too (ratified design decision, 2026-12-23). A
                 // lowercase builtin name alone is a weaker signal
                 // than an uppercase type: `values[int32]` may index
                 // by a variable named `int32`, so without a
@@ -1087,7 +1087,7 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
             consume(TokenKind::RBracket, "Expected ']' after vec literal.");
             return vec;
         }
-        // `set(...)` / `map{k: v, ...}` literals (Setya,
+        // `set(...)` / `map{k: v, ...}` literals (ratified design decision,
         // 2026-12-24): insertion-ordered, duplicates keep the
         // first set element / replace the map value at its first
         // position. There is no Queue literal; a queue starts
@@ -1184,7 +1184,7 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
     }
 
     if (check(TokenKind::Star)) {
-        // No deref operator (Setya, 2026-12-22): `ref`/`ref mut`
+        // No deref operator (ratified design decision, 2026-12-22): `ref`/`ref mut`
         // dereference automatically, so `*value` is never needed.
         failAtCurrent(
             "Cat has no `*` deref operator. Hint: `ref` and `ref mut` "

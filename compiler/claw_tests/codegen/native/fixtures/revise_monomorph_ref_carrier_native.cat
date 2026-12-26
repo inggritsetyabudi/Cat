@@ -1,5 +1,5 @@
 // Capturing a `ref T` carrier lowers natively
-// (integrasi29), exactly like capturing a concrete
+// (integration batch 29), exactly like capturing a concrete
 // `ref Int32`: the environment slot holds a copy of the
 // viewed bits and the outlined body receives them by
 // value, while the frontend guard keeps the owner alive

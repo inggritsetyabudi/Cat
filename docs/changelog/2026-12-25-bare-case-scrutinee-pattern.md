@@ -1,6 +1,6 @@
 # Inferensi bare case scrutinee `pick` dari pattern dan operand `try` — 25 Des 2026
 
-Lane i26 di atas basis main `6efc857` (integrasi25): residual
+Irisan batch integrasi 26 di atas basis main `6efc857` (batch integrasi 25): residual
 bare-case collection sibling — scrutinee `pick` bare case
 (`pick green { green { ... } red { ... } blue { ... } }`)
 tetap butuh anotasi dan ditolak bertutor `CAT0116`, padahal
@@ -107,7 +107,7 @@ payload `CAT0114`, dua `try`), terdaftar di runner
 frontend. Native workspace
 `revise_bare_case_scrutinee_workspace` (termasuk choice
 `share` lintas modul dan alias impor) exact stdout
-debug+release. Gate: build produk Release (clang 18.1.3 + LLVM SDK 23.1.3) selesai 0 warning teramati; frontend suite 1198 counted cases lolos (+11 kasus slice ini); ctest produk `mir-analysis`, `syntax-form-inventory`, `frontend-inventory-audit`, `diagnostic-quality`, `property-fuzz-gate` (778 kasus) dan `native-direct-integration` lolos; workspace native exact 19 baris stdout identik debug dan release. Catatan: fuzz gate pada build frontend Debug lokal segfault di mutate-117 (rantai unary minus 128, di bawah limit nesting 256) karena frame -O0; binary produk Release lolos kasus yang sama dan seluruh 778, jalur unary/parser tidak disentuh slice ini.
+debug+release. Gate: build produk Release (clang 18.1.3 + LLVM SDK 23.1.3) selesai 0 warning teramati; frontend suite 1198 counted cases lolos (+11 kasus irisan ini); ctest produk `mir-analysis`, `syntax-form-inventory`, `frontend-inventory-audit`, `diagnostic-quality`, `property-fuzz-gate` (778 kasus) dan `native-direct-integration` lolos; workspace native exact 19 baris stdout identik debug dan release. Catatan: fuzz gate pada build frontend Debug lokal segfault di mutate-117 (rantai unary minus 128, di bawah limit nesting 256) karena frame -O0; binary produk Release lolos kasus yang sama dan seluruh 778, jalur unary/parser tidak disentuh irisan ini.
 
 ## Residual
 
@@ -115,7 +115,7 @@ Receiver method bare case (`green.show()`) dan isi closure
 (`|| green`) tetap butuh anotasi/posisi expected dan
 ditolak `CAT0116` bertutor; keduanya tidak punya penentu
 selain keunikan nama, jadi keputusan inferensi tersendiri.
-Scrutinee `is` (`green is green`) sama, di luar lane ini.
+Scrutinee `is` (`green is green`) sama, di luar irisan ini.
 Binding payload owned dari scrutinee temporary tetap
 `CAT0201` aturan ownership lama untuk konstruktor bare
 maupun call (`pick on("x".to_string()) { on(v) ... }`,

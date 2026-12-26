@@ -1,6 +1,6 @@
 # Penghapusan signature `claw.toml` — breaking (24 Des 2026)
 
-Keputusan Setya 24 Des 2026, mengeksekusi PRD §22 butir 6
+Keputusan desain teratifikasi 24 Des 2026, mengeksekusi PRD §22 butir 6
 (19 Des 2026): signature foreign hanya di kode, dalam blok
 `foreign c { ... }`; `claw.toml` hanya konfigurasi
 proyek/dependensi dan penautan.

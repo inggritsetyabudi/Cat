@@ -6,7 +6,7 @@ name — is closed the same way hand-written `Show` dispatch
 was: the method the programmer wrote is the type's `Default`,
 reached from every construction context, not only a direct
 call. No value is invented and no decision changes: derived
-choice `Default` still rejects by design (Setya, 2026-12-23:
+choice `Default` still rejects by design (ratified design decision, 2026-12-23:
 no variant is chosen for the programmer).
 
 - **What lowers.** On the default backend, a hand-written
@@ -67,7 +67,7 @@ no variant is chosen for the programmer).
   (507 ID, 92 accepted); syntax appendix entry
   derive-shape-over-hand-written-`Default` R→N
   (113 N / 8 C / 65 R / 2 ? of 188 for this slice alone;
-  combined integrasi10 + MIR provenance tree: 114 N / 8 C /
+  combined integration batch 10 + MIR provenance tree: 114 N / 8 C /
   64 R / 2 ? of 188, ledger 507 ID = 92 / 291 / 124). No other
   label rises.
 

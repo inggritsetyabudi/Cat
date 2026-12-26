@@ -13,7 +13,7 @@ namespace claw::frontend {
 using namespace lir_detail;
 
 LirProgram buildLirProgram(const MirProgram& program) {
-    // Pipeline gate (Setya contract: main ownership checks belong in
+    // Pipeline gate (ratified design decision contract: main ownership checks belong in
     // MIR): structural validation + drop-state dataflow over the CFG
     // run on every program that reaches lowering. Definite findings
     // are compiler bugs and stop the build here; notes never block.

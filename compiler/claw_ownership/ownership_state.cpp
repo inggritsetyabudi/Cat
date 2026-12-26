@@ -76,7 +76,7 @@ bool OwnershipChecker::shouldScheduleConditionalDrop(const TrackedVar& state) co
     // assigned, or already moved) on others. Dropping
     // unconditionally would drop uninitialized/moved storage;
     // dropping never would leak on the paths that assigned.
-    // The hidden drop flag decides at runtime (Setya,
+    // The hidden drop flag decides at runtime (ratified design decision,
     // 2026-12-22); reads still need no runtime check because
     // definite assignment proves them statically.
     return isTrackedOwned(state.type) &&

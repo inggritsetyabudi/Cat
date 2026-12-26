@@ -1,11 +1,11 @@
-# Diagnostik integrasi28: varian pick/is adalah pemakaian, tutor typo/println/sintaks, span presisi, anti-cascade — 25 Des 2026
+# Diagnostik batch integrasi 28: varian pick/is adalah pemakaian, tutor typo/println/sintaks, span presisi, anti-cascade — 25 Des 2026
 
-Lane dari laporan adversarial CLI i27
+Irisan dari laporan adversarial CLI batch integrasi 27
 (`cat-adversarial-20261225/cli/REPORT.md`), basis main
 `01a75566`. Setiap butir divalidasi ulang dengan probe minimal
 sebelum diperbaiki; kode error tidak berubah (termasuk
 CAT0110 vs CAT0103 untuk method impor yang masih keputusan
-terbuka Setya — tidak disentuh), tidak ada kata "lifetime",
+terbuka penulis — tidak disentuh), tidak ada kata "lifetime",
 dan method byte yang sudah dihapus total tidak dihidupkan.
 
 ## Dead code: varian yang ditangani bukan dead code
@@ -83,10 +83,10 @@ tak disebut tetap dilaporkan; SPEC dan STATUS diselaraskan.
   tidak berubah — itu string protokol tipe MIR/LIR yang
   dicocokkan backend, dan golden HIR/MIR tetap `ref Str`.
 
-## Penyelarasan Koda r2: parameter unused, `_other`, slot tulis-saja
+## Penyelarasan external review round 2: parameter unused, `_other`, slot tulis-saja
 
 - Parameter unused tetap `CAT0301` (warning check/debug,
-  error release) sesuai aturan dead-code Setya dan SPEC;
+  error release) sesuai aturan dead-code teratifikasi dan SPEC;
   yang salah adalah `docs/getting_started/CLI.md` yang
   mengklaim parameter dan binding pattern/scan/try tidak
   dilaporkan. CLI.md diselaraskan dengan perilaku/SPEC.

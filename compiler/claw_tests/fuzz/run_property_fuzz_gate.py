@@ -10,8 +10,8 @@ a CI job. The original families keep their exact case stream; the
 2026-12-24 and 2026-12-25 extension families draw from their own
 seeded streams appended after them (628 cases before the
 2026-12-25 extension, 778 after it, 850 after the constant-hash
-shape-key lane and 922 after the choice/generic constant-hash
-key lane the same day, at scale 1; the first 850 stay
+shape-key slice and 922 after the choice/generic constant-hash
+key slice the same day, at scale 1; the first 850 stay
 byte-identical). The coverage-guided complement is
 run_coverage_fuzz_gate.py (libFuzzer harness, fixed seed and run
 count, seed corpus generated from this gate's valid sources);
@@ -173,7 +173,7 @@ this gate stays the structured exact-oracle half. Families:
            beta(k) coexist and a duplicate alpha keeps the stored
            tag code; the owned-payload form alpha(String) uses
            the writable variant-only Equal (kept as a generator-
-           coverage choice; pick-ref since integrasi28 binds an
+           coverage choice; pick-ref since integration batch 28 binds an
            owned payload as `ref payload`, so a discriminating
            Equal is writable too) --
            with the derived Show scan pinning the kept payload)
@@ -206,7 +206,7 @@ this gate stays the structured exact-oracle half. Families:
 
 Malformed-input *robustness* extremes (multi-thousand else-if
 chains, 100k-digit literals, diagnostic floods on megabyte lines)
-are the sibling lane's run_robustness_tests.py cases; this gate
+are the sibling slice's run_robustness_tests.py cases; this gate
 keeps mutation sizes moderate so it stays fast and does not
 duplicate that suite.
 
@@ -2809,7 +2809,7 @@ def gen_closure_bound_reject(rng, i):
 
 
 # ------------------------------------------------------------------
-# Extension generators (2026-12-25, second lane): shape keys with a
+# Extension generators (2026-12-25, second slice): shape keys with a
 # hand-written constant Hash (total collision: every key lands in
 # the same hash slot, so only the hand-written Equal discriminates)
 # in Set/Map, modelled op-by-op in Python. Own seeded stream
@@ -3632,15 +3632,15 @@ implements Key with Equal {
 
 
 # ------------------------------------------------------------------
-# Extension generators (2026-12-25, third lane): constant-hash
+# Extension generators (2026-12-25, third slice): constant-hash
 # choice keys and generic Wrap[T] keys in Set/Map. The shape-key
-# lane recorded these as residual: a choice derives neither Hash
+# slice recorded these as residual: a choice derives neither Hash
 # nor Equal, so both are hand-written and Equal must discriminate
 # variant first and payload subset second (alpha(1, tag) and
 # beta(1) share a hash and an id yet are distinct keys; a duplicate
 # alpha carries a different tag code and the stored one is kept).
 # The owned-payload form alpha(String) can be picked through a
-# ref since integrasi28 (pick-ref binds the owned payload as a
+# ref since integration batch 28 (pick-ref binds the owned payload as a
 # read-only `ref payload`), so a discriminating Equal over its
 # payload is writable; that family keeps the variant-only Equal
 # via `is` as a generator-coverage choice and pins the kept
@@ -3745,7 +3745,7 @@ def gen_choice_hash_key_valid(rng, i):
     payload outside Equal, so a duplicate alpha proves the stored
     key is kept, while alpha(k) and beta(k) prove variant
     discrimination under total collision. The fourth family is
-    the owned-payload form (alpha(String)): pick-ref (integrasi28)
+    the owned-payload form (alpha(String)): pick-ref (integration batch 28)
     binds its owned payload as `ref payload`, so a discriminating
     Equal is writable; the family keeps the variant-only form as
     a coverage choice and the derived Show scan pins which owned
@@ -3978,7 +3978,7 @@ def gen_choice_hash_key_valid(rng, i):
         lines.append("    println(values.len())")
         out.append(str(len(model)))
     else:  # owned String payload key, variant-only Equal
-        # Pick-ref (integrasi28) binds an owned payload through a
+        # Pick-ref (integration batch 28) binds an owned payload through a
         # `ref` scrutinee as a read-only `ref payload`, so a
         # discriminating Equal over the payload is writable; this
         # family keeps variant-only Equal via `is` as a generator-
@@ -5064,7 +5064,7 @@ def build_cases(seed, scale):
     # (unconditional generic Hash/Equal, only the id
     # discriminates) in Set/Map, modelled op-by-op. Every
     # valid/trap case also runs as an exact --release twin, as in
-    # the shape-key lane: the property is identical collision
+    # the shape-key slice: the property is identical collision
     # semantics and named traps in both modes.
     choice_generic_bases = []
     for gen, stream in ((gen_choice_hash_key_valid, 0xC401CE),

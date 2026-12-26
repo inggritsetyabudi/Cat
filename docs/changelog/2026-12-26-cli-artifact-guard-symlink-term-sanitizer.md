@@ -1,10 +1,10 @@
 # 2026-12-26 — Guard artefak implisit anti header ELF palsu, kontrak symlink eksplisit, TERM, sanitizer IR gabungan
 
-Keputusan Setya 26 Des 2026: "Output eksplisit boleh menimpa file
+Keputusan desain teratifikasi 26 Des 2026: "Output eksplisit boleh menimpa file
 biasa yang ditunjuk user, tidak pernah source/input; symlink root
 eksplisit init/fmt sah ke target asli dan dinyatakan di help."
-Temuan audit Koda atas `ecb1fe60` divalidasi mandiri (repro RED
-dulu) dan ditutup di lane CLI integrasi30, basis lokal integrasi29
+Temuan audit eksternal independen atas `ecb1fe60` divalidasi mandiri (repro RED
+dulu) dan ditutup di irisan CLI batch integrasi 30, basis lokal batch integrasi 29
 `3d1db962`.
 
 - **Guard implisit diperkuat.** Sebelumnya artefak implisit

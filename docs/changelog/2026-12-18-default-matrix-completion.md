@@ -34,7 +34,7 @@ bug-free claim.
 ## Honest gaps that stay gaps
 
 - Section 36 index compound-assignment eval-once was a gap when this
-  lane started; the integrated Span-reborrow fixture now executes it
+  slice started; the integrated Span-reborrow fixture now executes it
   from `main` on the default.
 - Float128 and f-string: staged, with no pinned default rejection yet.
 - Casing (G4) and initialization (section 24) rows are frontend

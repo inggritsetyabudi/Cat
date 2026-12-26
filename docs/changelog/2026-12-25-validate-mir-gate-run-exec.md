@@ -1,6 +1,6 @@
 # `claw validate` menjalankan gerbang MIR; `claw run` exec tanpa shell — 25 Des 2026
 
-Dua P1 driver di atas main `01a75566` (integrasi27).
+Dua P1 driver di atas main `01a75566` (batch integrasi 27).
 
 ## Probe sebelum perubahan (basis `01a75566`)
 
@@ -62,9 +62,9 @@ Dua P1 driver di atas main `01a75566` (integrasi27).
 - Frontend counted: dua kasus validate baru (escape gagal
   `CAT0202`, pasangan sah lolos) memakai fixture IR yang sama,
   jalan juga di varian frontend-only.
-- Gate lane: build produk LLVM SDK 23.1.3 0 warning; CLI
+- Slice gate: build produk LLVM SDK 23.1.3 0 warning; CLI
   build-ux lulus; frontend 1291 counted cases. Ctest penuh
-  dijalankan sekali di tree integrasi, bukan per lane.
+  dijalankan sekali di tree integrasi, bukan per slice.
 
 Residual jujur: `claw mir` tetap inspeksi yang mencetak MIR
 rc 0 untuk program escape (bukan gerbang; `mir-check` yang

@@ -136,7 +136,7 @@ bool SemanticAnalyzer::typeNeedsDrop(
     if (type.isUnknown() || type.isGeneric) {
         return true;
     }
-    // Pool[T, N] follows its payload (Setya static decision):
+    // Pool[T, N] follows its payload (ratified design decision static decision):
     // classification follows the API, not the inline storage.
     // Array/Maybe/Result/Tuple likewise follow their elements.
     if (type.name == "Pool" || type.name == "Array" ||
@@ -263,7 +263,7 @@ void SemanticAnalyzer::declareTopLevel(const ModuleDecl* module) {
             typeCatalog.registerNominalIdentity(shape->name, nominalTypeIdentity(module->name, shape->name));
             // View shapes are local types too: their literals and
             // implementations belong to this module exactly like
-            // an ordinary shape's (Setya, 2026-12-22: no view
+            // an ordinary shape's (ratified design decision, 2026-12-22: no view
             // exemption from literal locality).
             analysisResult.localTypeNames.insert(shape->name);
             if (shape->isShared) {
@@ -395,7 +395,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                 if (sym->type.name == "Array") {
                     reportError(stat, "Global fixed Array values are out of scope; Array is supported only as a local or function value.", "CAT0111");
                 } else if (sym->type.name == "Pool" && sym->type.viewKind.empty()) {
-                    // Static Pool (Setya decision, 2026-12-21): a
+                    // Static Pool (ratified design decision, 2026-12-21): a
                     // fixed address with no heap. The drop rule for
                     // statics is unchanged -- a static may not have
                     // a drop effect, because panic/abort and
@@ -607,7 +607,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
             // signature types are the boundary proven at admission:
             // scalars (Int32/Int64/UInt32/UInt64/USize/Float32/
             // Float64) in both directions, Unit return, and -- since
-            // Setya's 2026-12-26 decision -- a `raw CStr` parameter,
+            // the ratified design decision of 2026-12-26 -- a `raw CStr` parameter,
             // whose only values are the borrowed Ok payload of
             // `text.as_c_str()`. A `raw CStr` return stays rejected
             // by name (ownership/nullability of a returned C string

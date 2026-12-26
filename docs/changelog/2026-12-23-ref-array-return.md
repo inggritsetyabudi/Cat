@@ -31,7 +31,7 @@ already kept the caller's owner borrowed.
   array is rejected in sema (`CAT0006`, must come from a ref
   parameter), all returned views must come from the same
   parameter, and returning a `ref mut` view stays rejected in
-  sema (`CAT0006`, Setya's recorded decision). The borrow still
+  sema (`CAT0006`, the recorded ratified design decision). The borrow still
   ends at the view's last use, and rebinding the carrier to
   another owner releases the first.
 - MIR borrow gate: a carrier rebind from a call result

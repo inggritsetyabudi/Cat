@@ -112,7 +112,7 @@ ResolvedType TypeCatalog::resolveType(
         return makeUnknownType();
     }
 
-    // One root, one diagnostic (integrasi28): the same invalid
+    // One root, one diagnostic (integration batch 28): the same invalid
     // spelled type is resolved once per spelling site -- an
     // annotation plus `Map[Str, Int32].default()` is one
     // mistake, not two identical CAT0114s. Identical message
@@ -342,7 +342,7 @@ ResolvedType TypeCatalog::resolveType(
             const ResolvedType& elementType = type.params.front();
             // Pool payloads follow the Arena payload rule (validated
             // in sema). Array[T, N] element T is unrestricted
-            // (Setya, 2026-12-19, PRD section 22 point 5), including
+            // (ratified design decision, 2026-12-19, PRD section 22 point 5), including
             // drop types; an Array of owned elements is itself
             // owned so drop scheduling walks it (reverse order is
             // the lowering contract; general element drop glue is
@@ -433,7 +433,7 @@ ResolvedType TypeCatalog::resolveType(
     };
     // Maybe[ref T] / Maybe[ref mut T] is a tracked borrow
     // carrier: Maybe[ref Str] from a Str range view,
-    // Maybe[ref V] from Map.get (Setya, 2026-12-24), and
+    // Maybe[ref V] from Map.get (ratified design decision, 2026-12-24), and
     // Maybe[ref mut V] from Map.get_mut (2026-12-26) all root
     // the payload borrow in the owner the value came from; it
     // is not stored payload, so the type may be spelled in a
@@ -476,7 +476,7 @@ ResolvedType TypeCatalog::resolveType(
         type.category = TypeCategory::Unknown;
     }
 
-    // Collection elements are unrestricted (Setya, 2026-12-19,
+    // Collection elements are unrestricted (ratified design decision, 2026-12-19,
     // PRD section 22 point 5): Array[T, N], Vec[T], Span[T],
     // Set[T], Map[K, V] and Arena[T] admit owned/drop elements,
     // dropped per element in reverse order. The one element type

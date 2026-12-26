@@ -14,7 +14,7 @@ namespace claw::frontend {
 using namespace types_detail;
 
 std::string canonicalTypeName(std::string_view name) {
-    // Builtin type/contract names are case-insensitive (Setya,
+    // Builtin type/contract names are case-insensitive (ratified design decision,
     // 2026-12-23): one table in the frontend is the identity map
     // for parser, sema, and fmt. The parser already canonicalizes
     // type positions; this keeps every other name path (bounds,
@@ -77,7 +77,7 @@ bool isBuiltinChoiceTemplateDecl(const ChoiceDecl& choice) {
             caseIs(2, "OutOfBounds", {});
     }
     if (choice.name == "CStrError") {
-        // Builtin failure choice of Str/String.as_c_str (Setya,
+        // Builtin failure choice of Str/String.as_c_str (ratified design decision,
         // 2026-12-26): InteriorNul for a NUL byte inside the text,
         // NotTerminated for a Str view whose following byte is not
         // the terminator. Discriminated with an ordinary `pick`.
@@ -387,6 +387,28 @@ bool canAssignType(const ResolvedType& from, const ResolvedType& to) {
         ResolvedType weakened = from;
         weakened.viewKind = "ref";
         return sameType(weakened, to);
+    }
+
+    // A closure returning an exclusive view can stand where
+    // a closure returning the shared view is expected
+    // (`Vec[fn() -> ref Pool]` accepting a grabber of type
+    // `fn() -> ref mut Pool` by push, binding, or argument):
+    // the signature's return is a view handed out at call
+    // time, not stored storage, and it downgrades exactly
+    // as a direct `ref mut` value does. Parameters stay
+    // invariant and containers of closures stay invariant
+    // (`Vec[fn() -> ref mut T]` is not a `Vec[fn() -> ref
+    // T]`), so only the fn value itself weakens.
+    if (from.name == "Fn" && to.name == "Fn" &&
+        from.viewKind == to.viewKind &&
+        from.params.size() == to.params.size() &&
+        !from.params.empty()) {
+        for (size_t i = 0; i + 1 < from.params.size(); ++i) {
+            if (!sameType(from.params[i], to.params[i])) {
+                return false;
+            }
+        }
+        return canAssignType(from.params.back(), to.params.back());
     }
 
     // Auto-deref: a plain scalar read through `ref`/`ref mut`

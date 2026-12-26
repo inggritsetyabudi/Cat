@@ -3,7 +3,7 @@
 **Status dokumen:** argumen formal tertulis, pertama 23 Desember 2026,
 diperbarui 25 Desember 2026.
 **Basis implementasi yang dinilai:** `main` `01a75566` (PR #133,
-integrasi27); basis awal dokumen ini `80c39a6` (PR #94) hanya disebut
+batch integrasi 27); basis awal dokumen ini `80c39a6` (PR #94) hanya disebut
 sebagai riwayat audit. **Bukan bukti formal mekanis.** Tidak ada proof
 assistant, model terverifikasi mesin, atau verifikasi compiler
 terhadap semantik formal di repo ini; verifikasi formal borrow
@@ -34,7 +34,7 @@ yang harus diperbaiki.
 - **Lolos**: `claw check` *dan* `claw build` (debug atau
   `--release`) keduanya sukses menghasilkan executable. `check`
   saja **tidak cukup** untuk teorema ini, tetapi bukan lagi karena
-  gerbang MIR: sejak integrasi18 `claw check` menjalankan sema +
+  gerbang MIR: sejak batch integrasi 18 `claw check` menjalankan sema +
   ownership checker atas AST lalu menurunkan MIR semua unit persis
   jalur build dan menjalankan `enforceMirCheck` yang sama tanpa
   LIR/codegen (`compiler/claw_driver/main.cpp`), jadi temuan
@@ -313,7 +313,7 @@ digantungkan padanya.
   diperiksa terhadap badan generik, orphan rule dan overlap
   `implements` ditolak, `@derive` memeriksa setiap field/payload;
   `@derive(Default)` pada `choice` ditolak bernama by design
-  (keputusan Setya 23 Des 2026) di sema dengan `CAT0109`
+  (keputusan desain teratifikasi 23 Des 2026) di sema dengan `CAT0109`
   bertutor manual (`sema/sema_derive.cpp`), jadi sudah muncul di
   `check` tanpa pemakaian `default()` sekalipun; celah lama yang
   baru tertangkap admission sudah tertutup (§6 butir 4).
@@ -392,7 +392,7 @@ plus gerbang MIR (§3.4), bukan spesifikasi akhirnya.
   (`compiler/claw_ir/lir/lir_program.cpp`) menjalankan
   `enforceMirCheck` pada *setiap* program yang menuju lowering,
   dan `claw check` menjalankan gerbang yang sama atas semua unit
-  tanpa LIR/codegen (sejak integrasi18, M3):
+  tanpa LIR/codegen (sejak batch integrasi 18, M3):
   validasi struktural (`mir/validation/mir_validation.cpp` — label
   duplikat, target lompatan tak teresolusi, instruksi sesudah
   terminator, `pick` kosong, `try` tanpa target gagal) plus
@@ -496,7 +496,7 @@ plus gerbang MIR (§3.4), bukan spesifikasi akhirnya.
 - **L3 — Admission foreign/raw.** Panggilan eksternal opaque/raw-only
   di luar `raw` dan signature di luar batas yang diakui ditolak
   bernama di admission (`admission_foreign.cpp`). Sejak keputusan
-  Setya 26 Des 2026 batas itu mencakup parameter `raw CStr`
+  keputusan desain teratifikasi 26 Des 2026 batas itu mencakup parameter `raw CStr`
   pinjaman dari `as_c_str()` -> `Result[raw CStr, CStrError]`:
   sema mengurung payload hanya sebagai argumen foreign di `raw`
   selagi owner tidak dimutasi/dipindah/drop (simpan/return/
@@ -594,7 +594,7 @@ plus gerbang MIR (§3.4), bukan spesifikasi akhirnya.
 - **B8 — Slot dummy zero-size tidak pernah dibaca/ditulis
   sebagai nilai.** Tipe zero-size (Unit, shape kosong, shape
   semua field zero-size, instansiasi generiknya; keputusan
-  Setya 25 Desember 2026) berukuran 0/alignment 1 dan sah di
+  penulis 25 Desember 2026) berukuran 0/alignment 1 dan sah di
   semua kontainer/generik. Representasi awalnya slot dummy
   berstride 1 byte internal dari satu sumber kebenaran
   (`direct_slot_stride` backend, cermin frontend
@@ -626,7 +626,7 @@ plus gerbang MIR (§3.4), bukan spesifikasi akhirnya.
   lain dengan jaminan berbeda.
 - **D2 — Dead code: warning debug, error release.** `CAT0301`
   (fungsi/deklarasi/import tak terpakai) adalah warning di debug dan
-  error di release sesuai aturan Setya; ini aturan kebersihan,
+  error di release sesuai aturan desain teratifikasi; ini aturan kebersihan,
   bukan penopang keamanan memori, dan tidak boleh dihitung sebagai
   bukti keamanan.
 - **D3 — Artefak jujur.** Penolakan admission tidak meninggalkan
@@ -709,7 +709,7 @@ ada hari ini. Jenis bukti tidak boleh dicampuradukkan:
    luar bentuk forwarding tunggal (dua hop, forwarding impl
    generik bersarang, dua bound satu fungsi) dengan instansiasi
    menyimpan sebagai kembaran ditolak, serta mutasi atas sumber
-   sah baru itu. Lane kedua 25 Des 2026 (778 → 850 kasus, 778
+   sah baru itu. irisan kedua 25 Des 2026 (778 → 850 kasus, 778
    pertama byte-identik): kunci shape Set/Map dengan `Hash`
    manual konstan (collision total, hanya `Equal` manual yang
    membedakan, pada sebagian field sehingga duplikat membawa
@@ -722,7 +722,7 @@ ada hari ini. Jenis bukti tidak boleh dicampuradukkan:
    kembaran `--release`, ditambah trap bernama dari `Hash`/
    `Equal` manual yang menjebak (overflow `UInt64` saat
    insert/probe, bagi-nol saat insert duplikat) di kedua mode,
-   serta mutasi atas sumber sah baru itu. Lane ketiga 25 Des 2026
+   serta mutasi atas sumber sah baru itu. irisan ketiga 25 Des 2026
    (850 → 922 kasus, 850 pertama byte-identik) menutup residual
    kunci choice/generik hash-konstan: kunci `choice` manual
    (`Equal` membedakan varian lalu id, tag owned di luar `Equal`,
@@ -736,7 +736,7 @@ ada hari ini. Jenis bukti tidak boleh dicampuradukkan:
    manual choice/generik di kedua mode, serta mutasi atas sumber
    sah baru itu. Mutan yang diterima tetap hanya di-build, tidak
    dieksekusi.
-   Pasangan coverage-guided-nya sejak lane yang sama:
+   Pasangan coverage-guided-nya sejak irisan yang sama:
    `compiler/claw_tests/fuzz/fuzz_check.cpp` (harness libFuzzer
    atas lex/parse/sema/ownership/MIR/LIR, ASan/UBSan no-recover,
    hanya penolakan berkode `DiagnosticError` yang diharapkan;
@@ -831,7 +831,7 @@ dikutip seolah berlaku:
   asing/`raw` atau sinyal yang mengubah memori proses berada di
   luar jaminan. Saat threading masuk (sesudah v1), teorema harus
   dirumuskan ulang, bukan diperluas diam-diam.
-- **Rekursi dan stack.** Sejak 24 Desember 2026 (keputusan Setya)
+- **Rekursi dan stack.** Sejak 24 Desember 2026 (keputusan desain teratifikasi)
   kehabisan stack thread utama berakhir trap bernama
   `fatal: stack overflow; …` + `_exit(101)` lewat handler
   `SIGSEGV`+`sigaltstack` (B7), di debug dan release, tanpa
@@ -893,7 +893,7 @@ dikutip seolah berlaku:
 
 ## 6. Celah argumen vs implementasi (keadaan 25 Desember 2026)
 
-Daftar jujur pada basis `main` `01a75566` (integrasi27). Butir yang
+Daftar jujur pada basis `main` `01a75566` (batch integrasi 27). Butir yang
 sudah tertutup sejak basis awal `80c39a6` ditandai tertutup dengan
 buktinya, bukan dihapus, agar riwayat audit tetap terbaca; butir
 tanpa tanda itu masih terbuka. Dokumen ini harus diperbarui pada
@@ -950,7 +950,7 @@ regresi bernama.
    stderr lalu `abort()`, debug dan release, terpaku stderr eksak
    di suite direct + matriks (21 fixture defect). Rekursi sangat
    dalam yang dulu mati SIGSEGV tanpa pesan kini ditangkap guard
-   stack B7 (keputusan Setya 24 Des 2026): `fatal: stack
+   stack B7 (keputusan desain teratifikasi 24 Des 2026): `fatal: stack
    overflow; …` + `_exit(101)`, debug dan release, dengan batas
    diskriminasi jujur di §5 — bukan jaminan ketersediaan stack.
 6. **Gerbang MIR hanya definite (M2).** Temuan "maybe" tidak
@@ -981,7 +981,7 @@ regresi bernama.
    loop tetap ditolak; closure yang menangkap owner lokal
    loop dan disimpan ke var luar tetap ditolak di `check`
    maupun admission native sebagai escape, bukan false-reject
-   yang dibuka slice ini), downgrade `ref mut` ke `ref`
+   yang dibuka irisan ini), downgrade `ref mut` ke `ref`
    bersarang/terindeks (dua downgrade hidup untuk satu call
    yang sama tetap ditolak karena callee kedua dapat mutasi
    di bawah view pertama), dan rebind/definite-assign di scan

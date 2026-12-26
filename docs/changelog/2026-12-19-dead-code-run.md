@@ -1,6 +1,6 @@
 # Dead code CAT0301 + `claw run` Running — 19 Desember 2026 (lokal)
 
-Keputusan Setya: analisis dead code dengan kode diagnostik stabil
+Keputusan desain teratifikasi: analisis dead code dengan kode diagnostik stabil
 `CAT0301`; debug berupa warning oranye kekuningan (amber), release
 ditolak dan disuruh perbaiki dulu. `claw run` menampilkan baris
 `Running` hijau sesudah `Completed`.
@@ -45,10 +45,10 @@ ditolak dan disuruh perbaiki dulu. `claw run` menampilkan baris
   diregenerasi dan diff-nya persis edit fixture. Bukti
   unreachable-sesudah-Never kini di fixture dead-code debug.
 - Residual yang ditemukan saat pembersihan fixture (bug lama, bukan
-  dari slice ini): `println(if flag { return } else { return })`
+  dari irisan ini): `println(if flag { return } else { return })`
   dengan kondisi non-literal gagal `error[CAT0000]` MIR
   inst-after-terminator di backend default; bentuk literalnya lolos
-  karena terlipat. Belum diperbaiki di lane ini.
+  karena terlipat. Belum diperbaiki di irisan ini.
 - Residual lain: warning semantik (mis. ekspresi non-final CAT0006)
   yang muncul sesudah tahap collect-warnings belum ikut ditolak
   release; yang ditolak eksplisit adalah warning tahap

@@ -1,6 +1,6 @@
 # Span range views span(a, b) / try_span(a, b) (keputusan final poin 4)
 
-Tanggal: 2026-12-20. Acuan: PRD §22 butir 4 (keputusan final Setya
+Tanggal: 2026-12-20. Acuan: PRD §22 butir 4 (keputusan desain final teratifikasi
 19 Des 2026). Indexing range koleksi untuk Span tetap superseded;
 view range byte `Str` tidak berubah.
 
@@ -16,8 +16,8 @@ view range byte `Str` tidak berubah.
 - `span(a, b)` di luar rentang trap di semua mode termasuk
   `--release`, lewat instruksi bounds-check LIR yang sama dengan
   cek batas indeks (`llvm.trap` diam, tanpa pesan). Ini pilihan
-  koordinator demi konsistensi dan paritas legacy, belum
-  diratifikasi terpisah oleh Setya.
+  maintainer demi konsistensi dan paritas legacy, belum
+  diratifikasi terpisah.
 - `Maybe[Span[T]]` adalah borrow carrier: pemilik tidak boleh
   berubah ukuran selama Maybe hidup (`push`/`pop`/`try_push`
   ditolak `CAT0202`), tidak boleh lolos dari scope pemilik, dan

@@ -13,7 +13,7 @@
 // (bad_id_arena_pool_show.cat): `Id` is opaque with no printing
 // (PRD section 21 point 2) and Arena/Pool have no construction
 // expression naming their elements, so their text form is
-// Setya's decision, not an invented one.
+// the ratified design decision, not an invented one.
 @derive(Show)
 shape Point {
     x: Int32

@@ -1,7 +1,7 @@
 // Generic shape literal inside a closure whose expected type
 // is `fn() -> Box[T]`: the literal checks at the definition
 // and lowers natively at owned and scalar instantiations
-// (integrasi29 aggregate closure signature ABI), exact
+// (integration batch 29 aggregate closure signature ABI), exact
 // debug and release.
 shape Box[T] {
     value: T

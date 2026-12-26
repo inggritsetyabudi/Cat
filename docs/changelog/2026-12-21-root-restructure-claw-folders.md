@@ -1,6 +1,6 @@
 # Root restructure: five folders, `claw_*` compiler areas
 
-Setya's order (21 Dec 2026): the repository root exposed too many
+the ratified design direction (21 Dec 2026): the repository root exposed too many
 folders. The root now holds only `stdlib/`, `src/`, `compiler/`,
 `spec/`, and `docs/` (plus `.github/` for CI and the standard root
 files). Design, changelog, and assets merged into `docs/`
@@ -20,4 +20,4 @@ broken before the move were left as recorded.
 
 No language, syntax, or compiler behavior changed: this is a pure
 move plus path-reference update, applied directly on `main` per
-Setya's instruction after a full local gate.
+the ratified design direction after a full local gate.

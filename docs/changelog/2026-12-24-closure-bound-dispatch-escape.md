@@ -15,7 +15,7 @@ tanpa keputusan semantik baru.
 
 Semua keluarga berbahaya berikut `check=0 build=1`
 `error[CAT0202]` di basis, dan `check=1 build=1` `CAT0202`
-dengan span kreasi yang sama sesudah slice ini: dispatch bound
+dengan span kreasi yang sama sesudah irisan ini: dispatch bound
 ke implementasi menyimpan (implementasi call-only juga ada di
 program), generik bersarang yang meneruskan bound yang sama,
 implementasi generic-impl `Box[T]` yang menyimpan diinstansiasi

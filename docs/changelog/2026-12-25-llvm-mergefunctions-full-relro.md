@@ -1,4 +1,4 @@
-# LLVM integrasi28: MergeFunctions + full RELRO aktif, kandidat lain terukur tidak menang — 25 Des 2026
+# LLVM batch integrasi 28: MergeFunctions + full RELRO aktif, kandidat lain terukur tidak menang — 25 Des 2026
 
 Pengukuran kandidat optimasi berikutnya sesudah whole-program +
 internalize + globaldce + O2 + gc-sections (basis `01a75566`),
@@ -26,8 +26,8 @@ menang, string +16 B), tuning loop-vectorize/SLP (mematikan
 salah satu byte-identik 4/4 — vectorizer belum menghasilkan
 apa-apa di bentuk program ini), omit frame pointer (sudah
 terjadi, memaksa `none` byte-identik), stack protector
-`sspstrong` (+304…+328 B, keputusan permukaan keamanan Setya),
+`sspstrong` (+304…+328 B, keputusan permukaan keamanan yang masih terbuka),
 function sections debug (executable sama; +gc menghancurkan
 kontrak simbol debug 91 → 2), parallel codegen/ThinLTO cache
 (satu modul, compile CPU 28–45 ms). JIT/PGO/target CPU tetap
-permukaan keputusan Setya. Versi tetap 0.3.0 development build.
+permukaan keputusan desain teratifikasi. Versi tetap 0.3.0 development build.

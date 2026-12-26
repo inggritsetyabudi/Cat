@@ -1,4 +1,4 @@
-// Closure signature/capture parity (integrasi29): a
+// Closure signature/capture parity (integration batch 29): a
 // `fn(A) -> R` value lowers through the named-function ABI
 // for every signature type that resolves natively -- owned
 // and aggregate parameters/returns travel indirect through

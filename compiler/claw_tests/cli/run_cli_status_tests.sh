@@ -207,7 +207,7 @@ PALETTE
     fi
     grep -Fq 'Completed' "$pty_dumb_stderr" || fail "TERM=dumb PTY success summary missing"
 
-    # TERM unset or empty is plain too (integrasi30: both used
+    # TERM unset or empty is plain too (integration batch 30: both used
     # to color on a TTY, contradicting the help/docs contract).
     for term_case in unset empty; do
       pty_term_stderr="$TEST_DIR/pty-term-$term_case.stderr"
@@ -297,7 +297,7 @@ if (cd "$strict_dir" && "$CLAW_EXE" fmt missing.cat >/dev/null 2>&1); then
   fail "fmt accepted a missing path"
 fi
 # fmt normalizes builtin type names to lowercase surface form
-# (Setya, 2026-12-23), preserving strings and comments, and is
+# (ratified design decision, 2026-12-23), preserving strings and comments, and is
 # idempotent; user type names never change.
 cat > "$strict_dir/builtin_case.cat" <<'CAT'
 // Int32 in a comment stays
@@ -564,7 +564,7 @@ if "$CLAW_EXE" check "$clean_init_dir/cafe.cat" >"$clean_out" 2>"$clean_err"; th
 fi
 grep -Fq "identifiers and keywords are ASCII" "$clean_err" || fail "non-ASCII identifier diagnostic does not tutor ASCII identifiers"
 # Non-UTF-8 bytes inside a comment are invalid source, not
-# skipped bytes (integrasi31): check/validate reject with
+# skipped bytes (integration batch 31): check/validate reject with
 # the coded UTF-8 tutor, and fmt leaves the file unchanged.
 printf '// \377\376 comment\nfn main() -> Int32 { return 0 }\n' > "$clean_init_dir/badcomment.cat"
 for verb in check validate; do
@@ -929,7 +929,7 @@ grep -Fq "main.cat in the project root" "$clean_err" || fail "src-only workspace
 
 printf '%s\n' '[cli-status/pass] clean/init/claw.toml root, symlink, name-escape, and CAT0005 contract'
 
-# Folder matrix (integrasi29): one input rule for every project
+# Folder matrix (integration batch 29): one input rule for every project
 # verb. A project is a folder containing claw.toml (entry root
 # main.cat, output target/debug|release/<name>); without
 # claw.toml only a single .cat file loads (output build/<stem>,
@@ -1003,7 +1003,7 @@ grep -Fq "fn main lives only in root main.cat" "$matrix_err" \
 expect_matrix_reject check "$matrix_dir/proj/src/main.cat" \
   "only allowed in root main.cat"
 # An explicitly named file loads as given whatever its
-# extension (integrasi28: a source named foo.ll builds and
+# extension (integration batch 28: a source named foo.ll builds and
 # stays byte-identical); a legacy manifest spelling is the
 # one named reject.
 "$CLAW_EXE" check "$matrix_dir/alone/notes.txt" >"$matrix_out" 2>"$matrix_err" \

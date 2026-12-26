@@ -2,7 +2,7 @@
 // borrows every candidate owner for the call, so a later
 // `ref mut` argument aliasing the second candidate conflicts
 // even though the parameter spelling is `T`, not the carrier
-// type (audit i26: this passed check and build).
+// type (adversarial audit (integration batch 26): this passed check and build).
 fn read_maybe(m: Maybe[Span[Int32]]) -> Int32 {
     pick m {
         Some(s) { return s[0] }

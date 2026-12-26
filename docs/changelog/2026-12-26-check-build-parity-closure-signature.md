@@ -1,6 +1,6 @@
 # Paritas check/build: signature/tangkapan closure native, gabung teks, pick temporary — 26 Des 2026
 
-Lane integrasi29 di atas basis `ecb1fe60` (main integrasi28,
+Irisan batch integrasi 29 di atas basis `ecb1fe60` (main batch integrasi 28,
 PR #134). Probe dulu, lalu fix akar: bentuk teratifikasi yang
 lolos `check` tetapi ditolak admission `build` dibuka native
 exact; bentuk staged sungguhan ditolak bernama bertutor di
@@ -102,7 +102,7 @@ ringkasan param-escape whole-program; pasangan sah
 konstan-mati) exact. Fixture bad rekursif dan pasangan sah
 rekursif call-only kini terpin. Store staged lokal
 (Maybe/Array/Vec/choice/Result/shape/Arena/Pool/Queue/Set/
-Map) juga sudah ditolak di `check` sebelum lane ini; yang
+Map) juga sudah ditolak di `check` sebelum irisan ini; yang
 tersisa memang signature/tangkapan di atas.
 
 ## Pick temporary dan `llvm --release` library (audit P2-4, P3)
@@ -134,7 +134,7 @@ scrutinee borrowed `ref payload`) exact.
   9 tanpa `fn main` (`CAT0004`, by-design: check library,
   build menuntut entry), 1 `Float128` staged v0.4, 1
   `Array[Int64, 2305843009213693951]` di batas admission.
-  Baseline lane: 344 both-pass / 21 divergensi.
+  Baseline slice: 344 both-pass / 21 divergensi.
 - Lampiran sintaks: 193 entri (N=122 C=6 R=63 ?=2), basis
   `ecb1fe60`, checker lolos.
 - Fixture signature/tangkapan/gabung-teks exact debug dan
@@ -150,8 +150,8 @@ scrutinee borrowed `ref payload`) exact.
   di batas admission bernama.
 - Signature/tangkapan bertipe tak teresolusi native tetap
   staged bernama.
-- Bukti lane ini probe + fixture + suite, bukan bukti
+- Bukti irisan ini probe + fixture + suite, bukan bukti
   formal; sanitizer khusus fixture signature baru tidak
-  dijalankan di lane ini.
+  dijalankan di irisan ini.
 - Indeks `docs/changelog/README.md` tidak diedit tangan
   (digenerate ulang terpisah).

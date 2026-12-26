@@ -41,7 +41,7 @@ struct ProjectConfig {
     // signatures live only in code, in `foreign c { ... }`
     // blocks (PRD section 22.6).
     std::unordered_map<std::string, std::string> dependencies;
-    // `[link] libraries = [...]` (Setya, 2026-12-26): bare
+    // `[link] libraries = [...]` (ratified design decision, 2026-12-26): bare
     // library names in written order, duplicates removed
     // keeping the first occurrence. Each becomes one `-l<name>`
     // argv entry after the program object on the LLD link line.

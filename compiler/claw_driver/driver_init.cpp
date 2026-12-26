@@ -49,7 +49,7 @@ bool lexists(const fs::path& path) {
 // folder. A dangling symlink is named as what it is -- a
 // link whose target does not exist (through a whole chain),
 // never flattened into "already exists and is not a folder"
-// (integrasi31) -- and a symlink loop is named as a loop. An
+// (integration batch 31) -- and a symlink loop is named as a loop. An
 // explicitly named symlink to a real folder is followed by
 // the caller and never reaches here.
 std::string nonFolderRefusal(const fs::path& path) {
@@ -279,7 +279,7 @@ int executeInitPosix(const fs::path& dir, const fs::path& absoluteDir,
         for (auto it = created.rbegin(); it != created.rend(); ++it) {
             // Remove only the exact folder init created: a
             // different (empty) folder swapped onto the name
-            // is not ours to rmdir (integrasi32).
+            // is not ours to rmdir (integration batch 32).
             int err = 0;
             FileIdentity current;
             if (identityAt(it->parent.get(), it->name.c_str(),
@@ -449,7 +449,7 @@ int executeInitPosix(const fs::path& dir, const fs::path& absoluteDir,
 
 // `claw init [folder]`: create claw.toml + root main.cat (the one
 // An explicitly named symlink folder is followed to its real
-// target (Setya, 26 Dec 2026): canonicalization pins the real
+// target (ratified design decision, 26 Dec 2026): canonicalization pins the real
 // folder, the project is created there, and the name comes
 // from the path the user gave. Symlinks swapped in after
 // preflight, or planted inside the folder, are never written

@@ -26,7 +26,7 @@ SPEC baris backend (Fase 4 selesai, token transisi ditolak
 only). Batas penolakan yang masih berlaku tetap disebut di tiap
 baris.
 
-Tidak disentuh slice ini (tercatat di lampiran): SFI baris stored
+Tidak disentuh irisan ini (tercatat di lampiran): SFI baris stored
 `Unit` dan catatan konflik seeding SFI, serta README root yang
 masih menyebut closure/f-string frontend-tracked. Indeks
 `docs/changelog/README.md` tidak diedit manual (instruksinya:

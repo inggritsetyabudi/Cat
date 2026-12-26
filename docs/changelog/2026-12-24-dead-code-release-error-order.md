@@ -1,6 +1,6 @@
 # Dead code release tidak lagi menutupi error sema — 24 Des 2026
 
-Kebijakan dead code Setya (19 Des) tidak berubah: `CAT0301`
+Kebijakan dead code teratifikasi (19 Des) tidak berubah: `CAT0301`
 warning amber di check/debug, `error[CAT0301]` di
 `build --release` sampai diperbaiki. Yang diperbaiki hanya
 penutupan errornya di driver, di atas main `d7e21e1` (PR #127).
@@ -69,7 +69,7 @@ Catatan jujur: warning semantik per-unit (bukan warning proyek)
 tetap dicetak saat analisis unit berjalan dan tidak ikut
 terpromosi di release — perilaku lama, di luar cakupan slice
 ini. Error sema unit pertama tetap menghentikan unit berikutnya
-(perilaku pipeline lama); yang ditutup slice ini hanya
+(perilaku pipeline lama); yang ditutup irisan ini hanya
 penutupan oleh dead code/warning proyek.
 
 ## Bukti

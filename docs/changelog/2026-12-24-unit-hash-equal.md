@@ -1,6 +1,6 @@
 # `Unit` `Hash`+`Equal` builtin: konflik Set/Map/Queue ditutup — 24 Des 2026
 
-Setya menyetujui rekomendasi `Unit` pada 24 Des 2026 ("Oke
+Disetujui dalam keputusan desain rekomendasi `Unit` pada 24 Des 2026 ("Oke
 lanjutkan") sesudah penjelasan Fast/Safe/Simple, memilih opsi
 (c) dari konflik yang tercatat di
 [`2026-12-24-smq-unit-elements-conflict.md`](./2026-12-24-smq-unit-elements-conflict.md):
@@ -106,7 +106,7 @@ lowering `emit_hash_value`/`emit_equal_values`
   `Unit` ini.
 - Nilai konstanta hash `Unit` bukan kontrak antar versi
   compiler, sama seperti hash builtin lain.
-- `Queue[Unit]`/`Vec[Unit]` tidak disentuh lane ini; perilakunya
+- `Queue[Unit]`/`Vec[Unit]` tidak disentuh irisan ini; perilakunya
   dipin apa adanya oleh fixture lama dan probe di atas.
 
 ## Gate

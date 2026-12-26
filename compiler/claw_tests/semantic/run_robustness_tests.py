@@ -221,4 +221,122 @@ check("extreme nested generic type is rejected by name",
       + MAIN.format("return 0"),
       1, "Source nesting is too deep")
 
+# Depth-guard consistency (integrasi33): programs inside
+# the parser guards (nesting 256, binary/postfix chains
+# 512) must check identically in every build mode. The
+# monolithic -O0 frames of the semantic/ownership/MIR
+# walkers segfaulted these at depth ~64-100 in Debug and
+# no-LLVM builds while Release accepted them (property
+# fuzz mutate-7/117/228: a 128-deep unary minus chain).
+# Each legal case below is inside the guards and must
+# pass; each over-limit case must reject by name.
+check("deep unary chain inside guard checks",
+      MAIN.format("return " + "-" * 200 + "1"), 0)
+check("unary chain past guard is named",
+      MAIN.format("return " + "-" * 300 + "1"),
+      1, "Source nesting is too deep")
+check("long binary chain inside guard checks",
+      MAIN.format("return " + "+".join(["1"] * 401)), 0)
+check("binary chain past guard is named",
+      MAIN.format("return " + "+".join(["1"] * 601)),
+      1, "Expression chain is too long")
+check("long postfix field chain inside guard checks",
+      "shape Wrap[T] { value: T }\n"
+      + MAIN.format(
+          f"val w: {_nest(60, 'Wrap')} = {_wrap_literal(60)} "
+          f"return w{'.value' * 60}"),
+      0)
+check("combined unary and postfix depth checks",
+      "shape Wrap[T] { value: T }\n"
+      + MAIN.format(
+          f"val w: {_nest(60, 'Wrap')} = {_wrap_literal(60)} "
+          f"return {'-' * 100}w{'.value' * 60}"),
+      0)
+check("deep nested call argument checks",
+      "fn f(x: Int32) -> Int32 { return x }\n"
+      + MAIN.format("return " + "f(" * 100 + "1" + ")" * 100), 0)
+check("deep else-if chain checks",
+      MAIN.format("if false { return 1 } else " * 200
+                  + "{ return 0 }"), 0)
+check("deep nested if checks",
+      MAIN.format("if true { " * 80 + "return 1 " + "} " * 80
+                  + "return 0"), 0)
+check("deep nested f-string checks",
+      MAIN.format('val s = ' + 'f"{' * 100 + '"x"' + '}"' * 100
+                  + " return 0"), 0)
+# Nested loops/scans: the claim/provenance two-pass and
+# the MIR dataflow used to multiply work per nesting
+# level (loop depth 24 and scan depth 64 hung check).
+check("deep nested loop checks",
+      MAIN.format("loop true { " * 32 + "stop " + "} " * 32
+                  + "return 0"), 0)
+check("nested loop assigning outer binding checks",
+      MAIN.format("var c = true " + "loop c { " * 16
+                  + "c = false " + "} " * 16 + "return 0"), 0)
+check("deep nested scan checks",
+      MAIN.format("scan x over vec[1] { " * 32 + "println(x) "
+                  + "} " * 32 + "return 0"), 0)
+check("deep nested pick checks",
+      "choice C { a(Int32), b }\n"
+      + MAIN.format(
+          "val c: C = a(1) return "
+          + "pick c { a(x) { " * 64 + "x" + " } b { 0 } }" * 64),
+      0)
+# Declaration-chain expansion is bounded by name at 128.
+check("shape declaration chain inside limit checks",
+      "".join(f"shape S{i} {{ x: S{i + 1} }}\n" for i in range(100))
+      + "shape S100 { x: String }\n"
+      + MAIN.format("val s: S0 return 0"), 0)
+check("shape declaration chain past limit is named",
+      "".join(f"shape S{i} {{ x: S{i + 1} }}\n" for i in range(200))
+      + "shape S200 { x: String }\n"
+      + MAIN.format("val s: S0 return 0"),
+      1, "nested too deeply")
+
+
+def check_import_chain(label, depth, expect_rc, expect_text=None):
+    global CASES
+    CASES += 1
+    with tempfile.TemporaryDirectory() as td:
+        with open(os.path.join(td, "claw.toml"), "w") as fh:
+            fh.write('[project]\nname = "p"\nversion = "0.1.0"\n'
+                     'edition = "2025"\nentry = "main.cat"\n\n'
+                     '[dependencies]\n')
+        with open(os.path.join(td, "main.cat"), "w") as fh:
+            fh.write("import work.m0.{ f0 }\n"
+                     "fn main() -> Int32 { return f0() }\n")
+        for i in range(depth):
+            with open(os.path.join(td, f"m{i}.cat"), "w") as fh:
+                if i + 1 < depth:
+                    fh.write(f"import work.m{i + 1}.{{ f{i + 1} }}\n"
+                             f"share fn f{i}() -> Int32 "
+                             f"{{ return f{i + 1}() }}\n")
+                else:
+                    fh.write(f"share fn f{i}() -> Int32 "
+                             "{ return 1 }\n")
+        try:
+            result = subprocess.run(
+                [CLAW, "check", td], capture_output=True,
+                timeout=TIMEOUT, cwd=td)
+        except subprocess.TimeoutExpired:
+            print(f"[robust/fail] {label}: timed out",
+                  file=sys.stderr)
+            sys.exit(1)
+    output = (result.stdout + result.stderr).decode(
+        "utf-8", "replace")
+    if result.returncode != expect_rc or (
+            expect_text and expect_text not in output):
+        print(f"[robust/fail] {label}: rc={result.returncode}, "
+              f"expected {expect_rc}\n{output[:2000]}",
+              file=sys.stderr)
+        sys.exit(1)
+    print(f"[robust/pass] {label}")
+
+
+# Import chains load recursively; depth is bounded by
+# name (512), module count is not.
+check_import_chain("import chain inside limit checks", 100, 0)
+check_import_chain("import chain past limit is named", 600, 1,
+                   "Module import chain is too deep")
+
 print(f"robustness: {CASES} cases passed")

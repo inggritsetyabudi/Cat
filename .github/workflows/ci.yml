@@ -207,7 +207,7 @@ jobs:
         run: ctest --test-dir build-product-sanitizers --output-on-failure -E native-direct-sweep
 
   windows-ucrt64:
-    # Parked (Setya, 2026-12-19/20): Linux-first focus and no native
+    # Parked (ratified design decision, 2026-12-19/20): Linux-first focus and no native
     # backend on Windows until a product Windows backend exists; the
     # frontend-only build below cannot run the native suite. Re-enable
     # only with that backend, by removing this line.

@@ -1,10 +1,10 @@
 # `foreign c` frontend tracking + legacy TOML signature deprecation (2026-12-19)
 
-PRD section 22 item 6 (Setya's final decision): foreign signatures live
+PRD section 22 item 6 (the final ratified design decision): foreign signatures live
 only in code, in `foreign c { ... }` blocks; `claw.toml` keeps linking
 options only beside the project configuration; foreign calls stay
 legal only inside `raw { }`, behind a safe wrapper. This slice is
-frontend-first, per Setya's 2026-12-19 direction: syntax, sema, and
+frontend-first, per the ratified design direction of 2026-12-19: syntax, sema, and
 IR tracking land now; native lowering does not.
 
 ## What landed

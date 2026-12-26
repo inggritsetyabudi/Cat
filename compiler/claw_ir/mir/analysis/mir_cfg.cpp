@@ -32,7 +32,7 @@ void addEdge(MirCfg& cfg, MirEdge edge) {
 }
 
 // Literal branch conditions (including `not` of a literal via
-// a temp) take only one edge. Definite assignment (Setya,
+// a temp) take only one edge. Definite assignment (ratified design decision,
 // 2026-12-22) depends on it: `if true { x = 1 }` initializes
 // `x`, so the dead edge must not join the merge in any MIR
 // analysis. The dead block stays in the IR; it is simply

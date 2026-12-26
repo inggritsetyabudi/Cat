@@ -4,7 +4,7 @@
 
 namespace claw::codegen::direct {
 
-// Monomorphization (PRD section 22 points 1-2, Setya's
+// Monomorphization (PRD section 22 points 1-2, ratified design decisions
 // decisions: checked at the definition, one copy per concrete
 // type, no dynamic dispatch, no specialization, orphan rule).
 // Runs on LIR before admission, so the instantiated body goes

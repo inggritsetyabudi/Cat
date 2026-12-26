@@ -1,6 +1,6 @@
 # Rebind bersarang di scan must-enter + downgrade temporary (23 Des 2026)
 
-Dua false-reject dari laporan integrasi10, keduanya terbukti
+Dua false-reject dari laporan batch integrasi 10, keduanya terbukti
 di binary basis `978c742` sebelum diperbaiki. Tanpa sintaks
 atau semantik baru; lampiran sintaks tetap 188 entri
 (114 N / 8 C / 64 R / 2 ?) dan ledger G2 tetap 92/507.

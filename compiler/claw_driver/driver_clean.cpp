@@ -108,7 +108,7 @@ int executeCleanPosix(const fs::path& root,
         // entry may be removed. A regular sentinel swapped
         // onto a preflighted symlink name (linkOnly) or a
         // different folder swapped onto an artifact name is
-        // refused instead of deleted (integrasi32).
+        // refused instead of deleted (integration batch 32).
         FileIdentity identity;
     };
     std::vector<PlannedRemoval> plan;

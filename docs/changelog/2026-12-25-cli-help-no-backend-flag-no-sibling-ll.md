@@ -1,6 +1,6 @@
 # CLI: help berwarna, flag backend dihapus, tanpa sibling `.ll`, guard artifact (25 Des 2026)
 
-Perintah Setya: `claw --help`/`-h` berwarna semua; flag pemilih
+Arahan desain teratifikasi: `claw --help`/`-h` berwarna semua; flag pemilih
 backend bernilai tunggal (satu-satunya nilai yang diterima adalah
 default-nya sendiri) melanggar Simple; sibling `.ll` kurang
 berguna dan membebani memory/storage. Ditambah temuan P1 audit

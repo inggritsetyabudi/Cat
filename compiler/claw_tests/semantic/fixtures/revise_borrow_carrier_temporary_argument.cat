@@ -2,7 +2,7 @@
 // legal: the carrier's view is guarded for the call and
 // released after it, whether the owner is a local, a
 // temporary owner inside the carrier, or the carrier
-// arrives through a generic identity. Integrasi29 pins the
+// arrives through a generic identity. Integration batch 29 pins the
 // Result[ref T, ArenaError] and Maybe[ref T] temporaries,
 // a carrier as the second argument, and a carrier as a
 // method argument the same way. The dangerous pair

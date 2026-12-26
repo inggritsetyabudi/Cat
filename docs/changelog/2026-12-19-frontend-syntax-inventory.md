@@ -1,6 +1,6 @@
 # Inventaris bentuk sintaks frontend — 19 Desember 2026 (lokal)
 
-Arahan Setya 19 Des 2026: frontend dulu — sema, error/diagnostik,
+Arahan desain teratifikasi 19 Des 2026: frontend dulu — sema, error/diagnostik,
 `dead_code`, dan semua aturan tertulis dalam bentuk sema/HIR/MIR/LIR
 mencakup semua bentuk sintaks; lowering sesudah penerimaan sintaks +
 alur benar; runtime C/legacy pensiun; kejujuran absolut.
@@ -10,7 +10,7 @@ alur benar; runtime C/legacy pensiun; kejujuran absolut.
   F-PAT 9, F-BUILTIN 9) dengan status per lapisan
   parser/sema+ownership/HIR/MIR→LIR/dead code/diagnostik, 16 butir
   `[conflict]` bersumber persis (PRD vs kode/SPEC/keputusan chat;
-  keputusan Setya lebih baru menang, konflik tidak dikarang selesai),
+  keputusan desain teratifikasi lebih baru menang, konflik tidak dikarang selesai),
   dan penilaian kesiapan lowering: **belum siap** — tiga deklarasi
   hilang diam-diam di HIR, body contract hilang di semua lapisan,
   fallback diam MIR, bentuk PRD v1 belum terparse (foreign c,

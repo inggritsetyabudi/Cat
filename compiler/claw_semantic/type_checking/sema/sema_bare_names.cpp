@@ -5042,7 +5042,7 @@ bool SemanticAnalyzer::rejectBareMemberValue(MemberExpr* member,
             (name == "Arena" && memberName == "new") ||
             (name == "Pool" && memberName == "new");
         if (name == "String" && memberName == "from") {
-            // Staged by name (Setya, 2026-12-23): not a value and
+            // Staged by name (ratified design decision, 2026-12-23): not a value and
             // not a usable call today; Str goes through
             // to_string(), a non-Str source is not ratified yet.
             reportError(

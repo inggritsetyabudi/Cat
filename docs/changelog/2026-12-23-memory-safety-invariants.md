@@ -1,6 +1,6 @@
 # Dokumen invariant keamanan memori — 23 Des 2026
 
-Tambahan Setya 23 Des 2026: keamanan compiler tidak hanya ditunjukkan
+Tambahan keputusan desain teratifikasi 23 Des 2026: keamanan compiler tidak hanya ditunjukkan
 test case; invariant dan argumen formal kondisi yang dijamin compiler
 serta batas jaminannya harus tertulis.
 
@@ -20,7 +20,7 @@ ABI, bug trusted base, threading belum ada, rekursi/stack, Arena/Pool
 `get` release bounds-only sesuai kontrak), dan celah argumen vs
 implementasi pada basis `main` `80c39a6` (PR #94) — termasuk
 counterexample soundness `Span[T]` payload `choice` dari audit 23 Des
-yang lane perbaikannya belum merge, sehingga teorema dinyatakan
+yang irisan perbaikannya belum merge, sehingga teorema dinyatakan
 target desain yang belum berlaku tanpa syarat, bukan klaim terbukti.
 
 Dokumen ditautkan dari indeks [docs/README.md](../README.md). Tidak

@@ -2,7 +2,7 @@
 // source input is a multi-candidate merge hands back a
 // carrier that may borrow either owner, so nesting it as an
 // argument beside a `ref mut` alias of the second candidate
-// conflicts (audit i26: this passed check, build, and run;
+// conflicts (adversarial audit (integration batch 26): this passed check, build, and run;
 // binding the same result first was already rejected).
 fn read_maybe(m: Maybe[Span[Int32]]) -> Int32 {
     pick m {

@@ -1,6 +1,6 @@
 # Range `Int32` dan membership (2026-10-12)
 
-Implementasi parsial PRD §7. Slice ini mendukung nilai `Range[Int32]` dan `Int32 in Range[Int32]`; §7 tetap parsial. Saat slice ini dibuat, iterasi `scan` belum tersedia; tindak lanjutnya kini dicatat terpisah di [2026-10-12-int32-range-scan.md](2026-10-12-int32-range-scan.md). Slicing, `Range[Char]`, dan lebar integer lain tetap belum diimplementasikan. Arena tidak disentuh.
+Implementasi parsial PRD §7. Slice ini mendukung nilai `Range[Int32]` dan `Int32 in Range[Int32]`; §7 tetap parsial. Saat irisan ini dibuat, iterasi `scan` belum tersedia; tindak lanjutnya kini dicatat terpisah di [2026-10-12-int32-range-scan.md](2026-10-12-int32-range-scan.md). Slicing, `Range[Char]`, dan lebar integer lain tetap belum diimplementasikan. Arena tidak disentuh.
 
 ## Baseline
 

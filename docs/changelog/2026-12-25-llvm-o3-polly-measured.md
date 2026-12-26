@@ -4,7 +4,7 @@ Pengukuran lanjutan roadmap `compiler/claw_backend/optimization/README.md`
 enam program representatif (loop bersarang, stencil Vec, Vec
 push/index, string/Show, saxpy Float64, rantai inline), CPU-time
 proses anak ter-interleave (median 7× compile, 9× run; wall tidak
-dipakai karena VM berbagi lane paralel). Output semua varian exact;
+dipakai karena VM berbagi pekerjaan paralel). Output semua varian exact;
 panic bounds-check pesan+exit sama.
 
 O3 (`buildPerModuleDefaultPipeline(O3)`, claw dibangun ulang lalu
@@ -27,6 +27,6 @@ Syarat ukur ulang tercatat di optimization README.
 
 Target CPU `native` data lokal saja (`llc -mcpu=native`): geomean
 run CPU 0,999, tidak ada bukti menang; `generic` tetap default
-dan bentuk config tetap keputusan Setya. JIT/PGO tidak
+dan bentuk config tetap keputusan desain teratifikasi. JIT/PGO tidak
 dieksperimenkan (keputusan permukaan). Tidak ada perubahan kode
 atau permukaan; versi tetap 0.3.0 development build.

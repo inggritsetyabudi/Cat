@@ -1,4 +1,4 @@
-// Map.get_mut (Setya, 2026-12-26): `get_mut(ref K) ->
+// Map.get_mut (ratified design decision, 2026-12-26): `get_mut(ref K) ->
 // Maybe[ref mut V]` on a `ref mut` receiver, the exact mirror
 // of `get`. The key stays read-only (its stored hash is never
 // reachable), the value borrow is exclusive and bound to the

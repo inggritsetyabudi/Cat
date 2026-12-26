@@ -1,4 +1,4 @@
-// Static access from a closure (integrasi29 audit P2-3),
+// Static access from a closure (integration batch 29 audit P2-3),
 // exact debug and release: a static is not captured; the
 // outlined body names the module static directly, like a
 // named fn, so pool.take() claims the static once. A local

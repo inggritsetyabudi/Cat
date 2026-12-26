@@ -1,6 +1,6 @@
 # Stamp provenance MIR: operator, proyeksi scoped, carrier rekursif, closure move — 25 Des 2026
 
-Lane i26 (basis main `6efc857`). Inventarisasi sumber MIR
+integration batch 26 slice (basis main `6efc857`). Inventarisasi sumber MIR
 tanpa stamp provenance: jalur mana yang masih unknown/
 unstamped, probe sah vs berbahaya per jalur, stamp yang
 terbukti aman, konservatif dipertahankan bila bentuknya
@@ -39,7 +39,7 @@ bertipe borrow atau statis (return view dari receiver/
 argumen owned ditolak `CAT0114`), jadi owner di luar
 himpunan kandidat tidak dipinjam hasil. `return a + b` dari
 fn pengembali `Str` tetap ditolak sema `CAT0114` — residual
-body-provenance frontend, tidak diklaim tertutup slice ini.
+body-provenance frontend, tidak diklaim tertutup irisan ini.
 
 ## Proyeksi dan carrier scoped/rekursif
 
@@ -102,7 +102,7 @@ body-provenance frontend, tidak diklaim tertutup slice ini.
   parameter `fn() -> Str`) tidak terjangkau (`CAT0109`/
   `CAT0114`/`CAT0116`) — tidak dikarang stamp-nya.
 - Scan literal/temporary dan proyeksi temporary anonim
-  sudah ber-root `$anon:%tN` sejak integrasi25; slice ini
+  sudah ber-root `$anon:%tN` sejak batch integrasi 25; irisan ini
   menambah scan atas hasil operator.
 
 ## Bukti

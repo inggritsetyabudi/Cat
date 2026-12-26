@@ -9,7 +9,7 @@ project(claw VERSION 0.3.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Threads REQUIRED)
-# Product default (Setya, 13 Dec 2026): LLVM is part of the compiler;
+# Product default (ratified design decision, 13 Dec 2026): LLVM is part of the compiler;
 # `claw build` defaults to llvm-direct-lld with no external clang.
 # The no-LLVM build is an explicit frontend-only variant, opted into
 # by name: -DCLAW_WITHOUT_LLVM=ON (frontend only; build/run are

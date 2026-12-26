@@ -1,6 +1,6 @@
 # Borrow hasil call closure + framing view-method — 23 Desember 2026 (lokal)
 
-Dua residual dari laporan integrasi10 ditutup:
+Dua residual dari laporan batch integrasi 10 ditutup:
 
 - Borrow yang dikembalikan pemanggilan closure sebelumnya
   dihitung `untracked-borrow-bindings` di dataflow MIR, jadi

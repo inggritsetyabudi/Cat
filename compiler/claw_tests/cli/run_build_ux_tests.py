@@ -809,17 +809,31 @@ def run_help_surface_tests(root: Path) -> None:
         if f"claw {command}" not in via_flag.stdout:
             fail(f"claw {command} --help must name its usage", via_flag)
     # Symlink/output contracts are stated in help exactly as
-    # implemented (Setya, 26 Dec 2026).
+    # implemented (ratified design decision, 26 Dec 2026).
     for command, needles in (
             ("build", ("may", "replace the regular file it names",
                        "followed to its target file, link preserved",
                        "never a", "source/input file",
-                       "forged ELF header is not proof")),
+                       "forged ELF header is not proof",
+                       "proven on POSIX (Linux)",
+                       "Windows symlink behavior is not",
+                       "live-proven yet")),
+            ("run", ("symlink is followed to its target file",
+                     "proven on POSIX (Linux)",
+                     "not live-proven yet")),
             ("init", ("symlink folder is followed",
-                      "real target folder")),
+                      "real target folder",
+                      "Windows", "not live-proven yet")),
+            ("clean", ("symlink root", "real target",
+                       "artifact symlink loses",
+                       "symlinked intermediate folder",
+                       "proven on", "POSIX (Linux)",
+                       "not", "live-proven yet")),
             ("fmt", ("symlink", "target formatted, link preserved",
                      "symlink folder is followed to its real",
-                     "symlinks found inside the tree"))):
+                     "symlinks found inside the tree",
+                     "proven on POSIX (Linux)",
+                     "not live-proven yet"))):
         help_text = run(command, "--help").stdout
         for needle in needles:
             if needle not in help_text:
@@ -938,7 +952,7 @@ def run_pty_color_tests(root: Path, frontend_only: bool) -> None:
     if rc != 1 or b"\x1b" in plain_error:
         raise AssertionError(f"NO_COLOR usage error must be plain: {plain_error!r}")
     # TERM unset, empty, or dumb is plain even on a TTY
-    # (integrasi30: unset/empty used to color).
+    # (integration batch 30: unset/empty used to color).
     for label, extra in (("TERM unset", {"TERM": None}),
                          ("TERM empty", {"TERM": ""}),
                          ("TERM dumb", {"TERM": "dumb"})):
@@ -1006,18 +1020,24 @@ def run_artifact_guard_tests(root: Path) -> None:
     if bar.read_bytes() != b"prior-executable\n" \
             or bar_obj.read_bytes() != b"user data\n":
         fail(".cat.o guard refusal modified a sentinel", refused)
-    # Symlinked artifact destinations are refused, link + target intact.
-    victim = collide / "victim.txt"
-    victim.write_bytes(b"victim\n")
-    link_obj = collide / "link.cat.o"
-    link_obj.symlink_to(victim)
-    refused = run("build", hello, collide / "link")
-    if refused.returncode != 1 or "is a symlink" not in refused.stderr:
-        fail("symlinked .cat.o must be refused", refused)
-    if not link_obj.is_symlink() or victim.read_bytes() != b"victim\n":
-        fail("symlink guard modified the link or its target", refused)
+    # Symlinked artifact destinations are refused, link +
+    # target intact. POSIX-proven only: skipped on Windows/
+    # MSYS, where symlink behavior is not live-proven.
+    if not WINDOWS_NATIVE:
+        victim = collide / "victim.txt"
+        victim.write_bytes(b"victim\n")
+        link_obj = collide / "link.cat.o"
+        link_obj.symlink_to(victim)
+        refused = run("build", hello, collide / "link")
+        if refused.returncode != 1 \
+                or "is a symlink" not in refused.stderr:
+            fail("symlinked .cat.o must be refused", refused)
+        if not link_obj.is_symlink() \
+                or victim.read_bytes() != b"victim\n":
+            fail("symlink guard modified the link or its target",
+                 refused)
     # An explicit output symlink is followed to its target
-    # (Setya, 26 Dec 2026): covered in detail below; the
+    # (ratified design decision, 26 Dec 2026): covered in detail below; the
     # implicit .cat.o symlink above stays refused.
     # Default (implicit) output over a user file is refused.
     project = collide / "standalone"
@@ -1033,7 +1053,7 @@ def run_artifact_guard_tests(root: Path) -> None:
     if default_out.read_bytes() != b"user file, not an executable\n":
         fail("default-output guard modified the user file", refused)
     # Forged ELF headers are not prior-artifact proof
-    # (integrasi30 audit): a 64-byte ET_REL/ET_EXEC/ET_DYN
+    # (integration batch 30 audit): a 64-byte ET_REL/ET_EXEC/ET_DYN
     # header plus sentinel text at an implicit path is refused
     # with the sentinel byte-identical, rc nonzero.
     def forged_elf(elf_type: int) -> bytes:
@@ -1069,7 +1089,7 @@ def run_artifact_guard_tests(root: Path) -> None:
         if fake_default.read_bytes() != forged_elf(elf_type):
             fail(f"forged {label} refusal modified the sentinel", refused)
     # A minimal forged legacy symtab is not proof either
-    # (integrasi32): FILE `claw` + defined `main` symbols
+    # (integration batch 32): FILE `claw` + defined `main` symbols
     # without a genuine artifact's structure (sized global
     # FUNC main in executable code; entry + program headers
     # for an executable) are refused byte-identical at both
@@ -1144,9 +1164,67 @@ def run_artifact_guard_tests(root: Path) -> None:
         artifact.write_bytes(data)
     assert_build(run("build", hello, legacy_out), legacy_out,
                  "debug + unoptimized")
+    # The release legacy shape rebuilds too: its runtime
+    # internalized away, so the proof is the LLD comment +
+    # `_start` entry + interp/executable-load structure.
+    assert_build(run("build", "--release", hello, legacy_out),
+                 legacy_out, "optimized")
+    for artifact in (legacy_out, Path(str(legacy_out) + ".cat.o")):
+        data = artifact.read_bytes().replace(
+            b"claw-artifact-v1\n", b"\x00" * 17)
+        artifact.write_bytes(data)
+    assert_build(run("build", "--release", hello, legacy_out),
+                 legacy_out, "optimized")
+    # A foreign ELF with genuine-looking FILE `claw` + sized
+    # `main` in `.text` but no runtime evidence is not
+    # proof (integrasi33): renaming every `claw.runtime.*`
+    # symbol in the object, and in the executable also the
+    # LLD comment, leaves a C-artifact shape that must be
+    # refused byte-identical at both implicit paths. This
+    # is still an anti-clobber guard, not a signature: a
+    # deliberately complete imitation stays out of scope.
+    foreign_out = collide / "foreign-legacy"
+    assert_build(run("build", hello, foreign_out), foreign_out,
+                 "debug + unoptimized")
+    foreign_obj = Path(str(foreign_out) + ".cat.o")
+    foreign_obj_bytes = foreign_obj.read_bytes().replace(
+        b"claw-artifact-v1\n", b"\x00" * 17).replace(
+        b"claw.runtime.", b"claw.runtimX.")
+    foreign_obj.write_bytes(foreign_obj_bytes)
+    refused = run("build", hello, foreign_out)
+    if refused.returncode != 1 \
+            or "not a prior Claw build artifact" not in refused.stderr:
+        fail("foreign legacy .cat.o without runtime evidence "
+             "must be refused", refused)
+    if foreign_obj.read_bytes() != foreign_obj_bytes:
+        fail("foreign legacy .cat.o refusal modified the "
+             "sentinel", refused)
+    foreign_obj.unlink()
+    assert_build(run("build", hello, foreign_out), foreign_out,
+                 "debug + unoptimized")
+    foreign_exe_bytes = foreign_out.read_bytes().replace(
+        b"claw-artifact-v1\n", b"\x00" * 17).replace(
+        b"claw.runtime.", b"claw.runtimX.").replace(
+        b"Linker: LLD", b"Linker: XXX")
+    foreign_project = collide / "foreign-legacy-project"
+    (foreign_project / "build").mkdir(parents=True)
+    (foreign_project / "app.cat").write_text(
+        'fn main() -> Int32 { println("app") return 0 }\n',
+        encoding="utf-8")
+    foreign_default = foreign_project / "build" / f"app{EXE_SUFFIX}"
+    foreign_default.write_bytes(foreign_exe_bytes)
+    refused = run("build", foreign_project / "app.cat",
+                  cwd=foreign_project)
+    if refused.returncode != 1 \
+            or "not a prior Claw build artifact" not in refused.stderr:
+        fail("foreign legacy executable without runtime/LLD "
+             "evidence must be refused", refused)
+    if foreign_default.read_bytes() != foreign_exe_bytes:
+        fail("foreign legacy executable refusal modified the "
+             "sentinel", refused)
     # One lone legacy-shaped build-info file proves nothing;
     # the complete exact-form trio a structured build writes
-    # together rebuilds (integrasi32).
+    # together rebuilds (integration batch 32).
     for label, files in (
             ("lone-version",
              {"compiler-version": b"0.3.0\n"}),
@@ -1195,11 +1273,11 @@ def run_artifact_guard_tests(root: Path) -> None:
     built = run("build", trio_project, cwd=collide)
     if built.returncode != 0:
         fail("genuine legacy build-info trio must rebuild", built)
-    # Explicit output symlink (Setya, 26 Dec 2026): followed to
+    # Explicit output symlink (ratified design decision, 26 Dec 2026): followed to
     # its regular-file target, target replaced, link preserved;
     # the .cat.o lands beside the named output. A symlink (or
     # hardlink) to a source is still refused, source intact.
-    if os.name != "nt":
+    if not WINDOWS_NATIVE:
         explicit_target = collide / "explicit-target"
         explicit_target.write_bytes(b"old user file\n")
         explicit_link = collide / "explicit-link"
@@ -1257,7 +1335,7 @@ def run_artifact_guard_tests(root: Path) -> None:
         if (info_dir / "build.json").read_bytes() != b"user build info\n":
             fail("build-info refusal modified the sentinel", refused)
         # Merely similar build-info shapes are not prior-
-        # artifact proof (integrasi31): each is refused with
+        # artifact proof (integration batch 31): each is refused with
         # the sentinel byte-identical, while a genuine marked
         # build-info set rebuilds exact.
         for label, name, content in (
@@ -1487,7 +1565,7 @@ def run_cli_surface_tests(root: Path) -> None:
                  "missing input with CAT0003", missing)
     # Explicit symlink roots for init/fmt are followed to the
     # real target; symlinks inside a fmt tree are skipped.
-    if os.name != "nt":
+    if not WINDOWS_NATIVE:
         real_project = root / "init-real"
         real_project.mkdir()
         link_project = root / "init-link"

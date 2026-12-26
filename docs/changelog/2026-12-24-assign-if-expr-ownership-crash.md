@@ -1,6 +1,6 @@
 # Crash checker: assignment agregat owned dari ekspresi `if`/`pick` — 24 Des 2026
 
-Probe paritas check/build (lane E, di atas `81ed9e9`) menemukan
+Probe paritas check/build (irisan E, di atas `81ed9e9`) menemukan
 crash compiler pada kode sah: meng-assign ulang agregat owned
 dari ekspresi `if` melempar `std::bad_alloc` /
 `basic_string::_M_create` di `claw check` dan `claw build`
@@ -59,4 +59,4 @@ cabang `if`, binding maupun assignment) tetap ditolak
 `CAT0202` "Cannot merge borrowed views from different branch
 owners" — konsisten check/build, konservatif; dan keluarga
 escape closure lewat parameter helper / store lokal tetap
-check-lolos ditolak admission (lane lain).
+check-lolos ditolak admission (slice lain).

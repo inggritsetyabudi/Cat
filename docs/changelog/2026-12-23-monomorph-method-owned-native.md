@@ -1,6 +1,6 @@
 # Monomorphization slice 2: generic methods and owned type arguments native (23 Dec 2026)
 
-Lane A slice on PRD section 22 points 1-2 (Setya's decisions:
+Slice A on PRD section 22 points 1-2 (the ratified design decisions:
 `fn f[T]` with `with T: Contract` checked at the definition,
 monomorphized, generic `implements` with the orphan rule, no
 specialization). Fast/Safe/Simple: one copy per concrete
@@ -80,4 +80,4 @@ concrete function or method takes.
   appendix group 3: the generic-`implements` entry moves
   C → N (181 entries, N102/C9/R68/?2 → N103/C8/R68/?2).
 
-Gate numbers are recorded in the lane report for this slice.
+Gate numbers are recorded in the slice report for this slice.

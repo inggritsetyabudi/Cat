@@ -365,7 +365,13 @@ def main() -> int:
         victim = runner.artifacts / "victim.txt"
         victim.write_bytes(b"victim\n")
         guarded.with_suffix(".ll").unlink(missing_ok=True)
-        guarded.with_suffix(".ll").symlink_to(victim)
+        # Symlink behavior is POSIX-proven only; Windows/MSYS
+        # symlink behavior is not live-proven, so the link
+        # sentinel is skipped there, never claimed.
+        windows_native = os.name == "nt" or sys.platform.startswith(
+            ("msys", "cygwin"))
+        if not windows_native:
+            guarded.with_suffix(".ll").symlink_to(victim)
         guarded.write_bytes(b"prior\n")
         guarded.chmod(0o600)
         source, expected = CASES["single-file"]
@@ -377,7 +383,8 @@ def main() -> int:
             raise Failure("build deleted a pre-existing staging-named user file")
         if victim.read_bytes() != b"victim\n":
             raise Failure("build wrote through the symlinked .ll")
-        if not guarded.with_suffix(".ll").is_symlink():
+        if not windows_native and \
+                not guarded.with_suffix(".ll").is_symlink():
             raise Failure("build touched the symlinked sibling .ll")
         if guarded.stat().st_mode & 0o777 != 0o700:
             raise Failure("prior 0600 mode not preserved as owner-only 0700: "

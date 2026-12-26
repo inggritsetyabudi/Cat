@@ -1,6 +1,6 @@
 # Inferensi bare case dari sibling branch dan argumen generik — 25 Des 2026
 
-Lane integrasi23 di atas basis `d1d8089` (tree main
+Irisan batch integrasi 23 di atas basis `d1d8089` (tree main
 `49d353d`, PR #128): residual
 `2026-12-24-choice-payloadless-variants.md` — bare case
 (`green`) di cabang sibling (`val c = if flag { make() }
@@ -166,7 +166,7 @@ terpin di runner).
   (`vec[make(), green]`), receiver method bare case,
   scrutinee `pick`, dan isi closure tetap butuh anotasi/
   posisi expected; ketiganya posisi inferensi tersendiri
-  di luar aturan sibling/argumen generik lane ini.
+  di luar aturan sibling/argumen generik irisan ini.
 - Diagnostik ekspresi yang didefer dilaporkan sesudah
   diagnostik cabang sibling-nya (urutan analisis), bukan
   urutan sumber; isi dan kode diagnostik tidak berubah.

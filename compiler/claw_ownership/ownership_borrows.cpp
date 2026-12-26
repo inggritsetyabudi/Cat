@@ -3227,6 +3227,34 @@ OwnershipChecker::acquireCarrierCandidateTokens(
         spanProofToken =
             resolveBorrowToken(source, carrierType, false, true);
     }
+    // A view over an fn container (`ref mut Vec[fn]`,
+    // `ref mut Holder` with an fn field) is exclusive over
+    // the container place only; the capture owners a
+    // stored closure views stay guarded at their own
+    // kind, exactly as the Span[fn] proof above keeps
+    // capture candidates shared. Resetting every
+    // candidate to the view kind upgraded a shared
+    // capture guard to `ref mut` of its owner, so handing
+    // an already-stashed container to a second helper
+    // (`stash(ref text, ref mut box)` twice, `val r =
+    // ref mut box`) conflicted with the very closure it
+    // holds. The place candidate is the one naming the
+    // borrowed place itself; every other candidate keeps
+    // its source kind and nests under its source token.
+    std::optional<BorrowToken> viewPlaceToken;
+    if (carrierType.isView() && typeContainsFnDeep(carrierType)) {
+        const Expr* placeExpr = source;
+        if (const auto* borrow =
+                dynamic_cast<const BorrowExpr*>(source)) {
+            placeExpr = borrow->target.get();
+        }
+        if (dynamic_cast<const IdentExpr*>(placeExpr) ||
+            dynamic_cast<const MemberExpr*>(placeExpr) ||
+            dynamic_cast<const IndexExpr*>(placeExpr)) {
+            viewPlaceToken = resolveBorrowPath(
+                const_cast<Expr*>(placeExpr));
+        }
+    }
     std::vector<BorrowToken> acquired;
     for (BorrowToken candidate : candidates) {
         const auto ownerPosition =
@@ -3249,6 +3277,14 @@ OwnershipChecker::acquireCarrierCandidateTokens(
             : isBorrowedArenaResultType(carrierType)
                 ? carrierType.params.front().viewKind
                 : "ref";
+        if (viewPlaceToken.has_value() &&
+            !(candidate.rootBindingIdentity ==
+                  viewPlaceToken->rootBindingIdentity &&
+              candidate.accessPath ==
+                  viewPlaceToken->accessPath)) {
+            candidate.viewKind =
+                sourceKind.empty() ? "ref" : sourceKind;
+        }
         if (spanProofToken.has_value() &&
             spanProofToken->viewKind == "ref mut" &&
             candidate.rootBindingIdentity ==

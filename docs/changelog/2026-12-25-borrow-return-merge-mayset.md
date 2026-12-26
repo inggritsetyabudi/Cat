@@ -33,7 +33,7 @@ predikat carrier) + workspace share sah/berbahaya, di
   ikut tertolak.
 - `Result[Span, ArenaError]` tetap ditolak bernama
   `CAT0114` (carrier bersarang di payload, owner tak
-  terlacak) sebelum dan sesudah slice ini; tidak ada
+  terlacak) sebelum dan sesudah irisan ini; tidak ada
   perluasan predikat carrier.
 
 Sesudah slice: 17/17 sah + share sah lolos `check`;
@@ -126,4 +126,4 @@ menghitung `self` = 0; kosong + proven = statis):
   ownership mengikat semua owner, pewarisan `viewScope`
   hanya untuk scope bersama.
 - Carrier bersarang (`Result[Span, E]`, `Vec[Maybe[Span]]`)
-  tetap ditolak bernama; bukan dibuka slice ini.
+  tetap ditolak bernama; bukan dibuka irisan ini.

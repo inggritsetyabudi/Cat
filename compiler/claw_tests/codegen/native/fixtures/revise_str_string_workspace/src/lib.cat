@@ -1,4 +1,4 @@
-// Cross-module Str/String conversion (Setya, 2026-12-23):
+// Cross-module Str/String conversion (ratified design decision, 2026-12-23):
 // to_string copies a borrowed view into an owned String the
 // caller keeps; as_str is the identity borrow of a Str view,
 // still bound to the caller's source.

@@ -65,7 +65,7 @@
       "source": "PRD:1",
       "source_anchor": "docs/design/prd/PRD.md#1-konstruksi-shape-dan-named-arguments",
       "requirement_description": "Literal shape hanya diizinkan di modul yang mendefinisikannya.",
-      "source_excerpt": "- Literal shape `Point { x: 1, y: 2 }` hanya sah di modul tempat shape didefinisikan, termasuk `view shape` (keputusan Setya 22 Des 2026: literal view lintas modul ditolak outright, tanpa pengecualian)."
+      "source_excerpt": "- Literal shape `Point { x: 1, y: 2 }` hanya sah di modul tempat shape didefinisikan, termasuk `view shape` (keputusan desain teratifikasi 22 Des 2026: literal view lintas modul ditolak outright, tanpa pengecualian)."
     },
     {
       "id": "G2-PRD-1-SHAPE-FIELDS",
@@ -162,7 +162,7 @@
       "id": "G2-PRD-2-MAP",
       "source": "PRD:2",
       "source_anchor": "docs/design/prd/PRD.md#2-literal-koleksi-dan-panjang-array",
-      "requirement_description": "`map{k: v, ...}` literal Map dan `Map[K, V].default()` kosong (kontrak `Default` kontainer, tanpa konstruktor `new`/`from`; `map{}` butuh konteks `Map[K, V]`), dievaluasi insert berurutan: duplikat pertahankan kunci+posisi pertama, value terakhir menang. Permukaan: `insert(K, V) -> Maybe[V]` (value lama kembali, must-use), `get(ref K) -> Maybe[ref V]`, `get_mut(ref K) -> Maybe[ref mut V]` receiver `ref mut` (keputusan Setya 26 Des 2026: kunci read-only, borrow value eksklusif terikat owner, absent `None` must-use, `Set` tetap tanpa `get_mut`), `contains(ref K)`, `remove(ref K) -> Maybe[V]`, `len/is_empty`, `scan entry` dengan `entry: ref (K, V)`; tanpa indeks/`in`.",
+      "requirement_description": "`map{k: v, ...}` literal Map dan `Map[K, V].default()` kosong (kontrak `Default` kontainer, tanpa konstruktor `new`/`from`; `map{}` butuh konteks `Map[K, V]`), dievaluasi insert berurutan: duplikat pertahankan kunci+posisi pertama, value terakhir menang. Permukaan: `insert(K, V) -> Maybe[V]` (value lama kembali, must-use), `get(ref K) -> Maybe[ref V]`, `get_mut(ref K) -> Maybe[ref mut V]` receiver `ref mut` (keputusan desain teratifikasi 26 Des 2026: kunci read-only, borrow value eksklusif terikat owner, absent `None` must-use, `Set` tetap tanpa `get_mut`), `contains(ref K)`, `remove(ref K) -> Maybe[V]`, `len/is_empty`, `scan entry` dengan `entry: ref (K, V)`; tanpa indeks/`in`.",
       "source_excerpt": "| `map{1: 10, 2: 20}` | `Map[Int32, Int32]` |"
     },
     {
@@ -204,7 +204,7 @@
       "id": "G2-PRD-2-COLLECTION-CONSTRUCTOR-REMOVAL",
       "source": "PRD:2",
       "source_anchor": "docs/design/prd/PRD.md#2-literal-koleksi-dan-panjang-array",
-      "requirement_description": "Vec/Set/Map dibangun lewat literal atau kosong lewat kontrak `Default` (`Vec[T].default()`/`Set[T].default()`/`Map[K, V].default()`); Queue `Queue[T].default()` + `push`, literalnya staged (keputusan Setya 24 Des 2026). Tidak ada nama konstruktor `new`/`from` untuk keempatnya.",
+      "requirement_description": "Vec/Set/Map dibangun lewat literal atau kosong lewat kontrak `Default` (`Vec[T].default()`/`Set[T].default()`/`Map[K, V].default()`); Queue `Queue[T].default()` + `push`, literalnya staged (keputusan desain teratifikasi 24 Des 2026). Tidak ada nama konstruktor `new`/`from` untuk keempatnya.",
       "source_excerpt": "Vec/Set/Map tidak punya nama konstruktor `new`/`from`: konstruksi lewat literal di atas, atau kosong lewat kontrak `Default`"
     },
     {
@@ -470,7 +470,7 @@
       "id": "G2-PRD-6-KEPUTUSAN-FE1",
       "source": "PRD:6",
       "source_anchor": "docs/design/prd/PRD.md#6-operator-presedensi-asosiativitas",
-      "requirement_description": "Annotation tertutup, payload choice posisional, bitwise, dan is varian keputusan final Setya 2026-12-19 poin 7-9.",
+      "requirement_description": "Annotation tertutup, payload choice posisional, bitwise, dan is varian keputusan desain final teratifikasi 2026-12-19 poin 7-9.",
       "source_excerpt": "`is` hanya menguji varian `choice` dan menghasilkan `Bool`"
     },
     {
@@ -505,7 +505,7 @@
       "id": "G2-PRD-6-IS-REF",
       "source": "PRD:6",
       "source_anchor": "docs/design/prd/PRD.md#6-operator-presedensi-asosiativitas",
-      "requirement_description": "Arti lama is sebagai identitas ref digantikan keputusan final Setya 2026-12-19 poin 9.",
+      "requirement_description": "Arti lama is sebagai identitas ref digantikan keputusan desain final teratifikasi 2026-12-19 poin 9.",
       "source_excerpt": "`is` hanya menguji varian `choice` dan menghasilkan `Bool`"
     },
     {
@@ -841,7 +841,7 @@
       "id": "G2-PRD-10-ASSIGN",
       "source": "PRD:10",
       "source_anchor": "docs/design/prd/PRD.md#10-inisialisasi-default",
-      "requirement_description": "Compound assignment membaca field sehingga owner meter yang belum diinisialisasi tidak boleh dipakai; slice ini hanya kasus field fixture.",
+      "requirement_description": "Compound assignment membaca field sehingga owner meter yang belum diinisialisasi tidak boleh dipakai; irisan ini hanya kasus field fixture.",
       "source_excerpt": "**Aturan:** `var x: T` boleh tanpa nilai, tetapi dibaca sebelum diisi = error (sudah dilakukan compiler). Klaim \"nol otomatis\" dihapus dari §24."
     },
     {
@@ -1051,7 +1051,7 @@
       "id": "G2-PRD-12-STR-STRING-CONVERSION",
       "source": "PRD:12",
       "source_anchor": "docs/design/prd/PRD.md#12-string-interpolasi-dan-komentar-dokumen",
-      "requirement_description": "Pasangan konversi Setya 23 Des 2026: as_str meminjam tanpa alokasi (identitas pada Str, terikat sumber sama), Str.to_string menyalin menjadi String owned dengan alokasi bebas sumber; String.from hanya sumber non-Str dan staged bernama (konflik tumpang tindih selesai).",
+      "requirement_description": "Pasangan konversi keputusan desain teratifikasi 23 Des 2026: as_str meminjam tanpa alokasi (identitas pada Str, terikat sumber sama), Str.to_string menyalin menjadi String owned dengan alokasi bebas sumber; String.from hanya sumber non-Str dan staged bernama (konflik tumpang tindih selesai).",
       "source_excerpt": "`as_str()` meminjam tanpa alokasi"
     },
     {
@@ -1177,8 +1177,8 @@
       "id": "G2-PRD-12-STRING-FROM",
       "source": "PRD:12",
       "source_anchor": "docs/design/prd/PRD.md#12-string-interpolasi-dan-komentar-dokumen",
-      "requirement_description": "String.from diperluas ke sumber selain Str saja (Setya 23 Des 2026): argumen Str ditolak bertutor value.to_string(), sumber non-Str belum diratifikasi sehingga staged bernama.",
-      "source_excerpt": "`String.from` bukan jalur `Str`: ia diperluas ke sumber selain `Str` saja (keputusan Setya 23 Des 2026) dan staged bernama sampai sumber non-`Str` pertama diratifikasi."
+      "requirement_description": "String.from diperluas ke sumber selain Str saja (keputusan desain teratifikasi 23 Des 2026): argumen Str ditolak bertutor value.to_string(), sumber non-Str belum diratifikasi sehingga staged bernama.",
+      "source_excerpt": "`String.from` bukan jalur `Str`: ia diperluas ke sumber selain `Str` saja (keputusan desain teratifikasi 23 Des 2026) dan staged bernama sampai sumber non-`Str` pertama diratifikasi."
     },
     {
       "id": "G2-PRD-12-STRING-PARAM",
@@ -1261,8 +1261,8 @@
       "id": "G2-PRD-12-CONTAINER-OWNED",
       "source": "PRD:12",
       "source_anchor": "docs/design/prd/PRD.md#12-string-interpolasi-dan-komentar-dokumen",
-      "requirement_description": "Payload owned String diterima di Vec (drop glue elemen, 2026-12-21); storage Set/Map/Queue diterima native pada gate integrasi keputusan Setya 24 Des 2026.",
-      "source_excerpt": "Payload owned `String` diterima: `Vec[String]` ter-lowering native dengan element-drop glue (21 Des 2026); storage `Set`/`Map`/`Queue` diterima native pada gate integrasi keputusan Setya 24 Des 2026 (bagian akhir dokumen)."
+      "requirement_description": "Payload owned String diterima di Vec (drop glue elemen, 2026-12-21); storage Set/Map/Queue diterima native pada gate integrasi keputusan desain teratifikasi 24 Des 2026.",
+      "source_excerpt": "Payload owned `String` diterima: `Vec[String]` ter-lowering native dengan element-drop glue (21 Des 2026); storage `Set`/`Map`/`Queue` diterima native pada gate integrasi keputusan desain teratifikasi 24 Des 2026 (bagian akhir dokumen)."
     },
     {
       "id": "G2-PRD-12-CHOICE-STRING",
@@ -1660,8 +1660,8 @@
       "id": "G2-PRD-17-SHARE-CONTRACT",
       "source": "PRD:17",
       "source_anchor": "docs/design/prd/PRD.md#17-modularitas",
-      "requirement_description": "`share contract` diekspor-diimpor sebagai kontrak itu sendiri (Setya, 22 Des 2026): pengimpor menyebutnya dalam bound, mengimplementasikannya untuk tipenya sendiri, dan memakai implementasi manual modul pendefinisi; identitas kontrak adalah modul pendefinisinya, bukan ejaannya.",
-      "source_excerpt": "`share contract` diekspor-diimpor sebagai kontrak itu sendiri (keputusan Setya 22 Des 2026), dan implementasi manualnya menyeberang bersama `share shape`/`share contract`-nya."
+      "requirement_description": "`share contract` diekspor-diimpor sebagai kontrak itu sendiri (keputusan desain teratifikasi, 22 Des 2026): pengimpor menyebutnya dalam bound, mengimplementasikannya untuk tipenya sendiri, dan memakai implementasi manual modul pendefinisi; identitas kontrak adalah modul pendefinisinya, bukan ejaannya.",
+      "source_excerpt": "`share contract` diekspor-diimpor sebagai kontrak itu sendiri (keputusan desain teratifikasi 22 Des 2026), dan implementasi manualnya menyeberang bersama `share shape`/`share contract`-nya."
     },
     {
       "id": "G2-PRD-17-NAMESPACE",
@@ -1800,7 +1800,7 @@
       "id": "G2-ARENA-HEAP-PLAIN",
       "source": "PRD:19",
       "source_anchor": "docs/design/prd/PRD.md#19-keputusan-dari-celah-di-luar-proposal",
-      "requirement_description": "Ratifikasi Setya 2026-12-14 atas rekomendasi audit Arena: profil heap-tumbuh eksperimental, payload polos saja, alloc mengembalikan ref T read-only, reset leksikal; fixed-pool dan self-reference tetap keputusan terpisah.",
+      "requirement_description": "Ratifikasi penulis 2026-12-14 atas rekomendasi audit Arena: profil heap-tumbuh eksperimental, payload polos saja, alloc mengembalikan ref T read-only, reset leksikal; fixed-pool dan self-reference tetap keputusan terpisah.",
       "source_excerpt": "3. **Arena** sudah ditandai \\[sudah\\] di PRD tetapi di luar cakupan audit proposal; contohnya masih memakai sintaks named-argument yang dihapus. Masuk audit v0.9."
     },
     {
@@ -3075,56 +3075,56 @@
       "source": "ROADMAP:7",
       "source_anchor": "docs/design/roadmap/ROADMAP-v1-plus.md#7-v16-profil-embedded",
       "requirement_description": "Arena resmi ditargetkan pertama kali pada profil embedded; eksperimental dan pengecualian gerbang v1 tetap owner PLAN.",
-      "source_excerpt": "- **Arena resmi pertama kali di sini**, sebagai pool memori tetap di atas buffer yang kamu sediakan (tanpa heap). Di v1 Arena berlabel eksperimental. Modelnya: data diisi sekali lalu hanya dibaca (`ref[a]`), hanya tipe polos, dan `alloc` memakai `ref Arena` sehingga `reset()` ditolak selagi ada referensi aktif. Pool penuh mengembalikan `Maybe`, bukan crash. Arena yang bisa ditulis menunggu `ref mut[s]` (v2.0)."
+      "source_excerpt": "- **Arena resmi pertama kali di sini**, sebagai pool memori tetap di atas buffer yang disediakan pemakai (tanpa heap). Di v1 Arena berlabel eksperimental. Modelnya: data diisi sekali lalu hanya dibaca (`ref[a]`), hanya tipe polos, dan `alloc` memakai `ref Arena` sehingga `reset()` ditolak selagi ada referensi aktif. Pool penuh mengembalikan `Maybe`, bukan crash. Arena yang bisa ditulis menunggu `ref mut[s]` (v2.0)."
     },
     {
       "id": "G2-ROADMAP-7-ARENA-FIXED-POOL",
       "source": "ROADMAP:7",
       "source_anchor": "docs/design/roadmap/ROADMAP-v1-plus.md#7-v16-profil-embedded",
       "requirement_description": "Arena merupakan pool tetap tanpa heap pada buffer yang disediakan pemakai.",
-      "source_excerpt": "- **Arena resmi pertama kali di sini**, sebagai pool memori tetap di atas buffer yang kamu sediakan (tanpa heap). Di v1 Arena berlabel eksperimental. Modelnya: data diisi sekali lalu hanya dibaca (`ref[a]`), hanya tipe polos, dan `alloc` memakai `ref Arena` sehingga `reset()` ditolak selagi ada referensi aktif. Pool penuh mengembalikan `Maybe`, bukan crash. Arena yang bisa ditulis menunggu `ref mut[s]` (v2.0)."
+      "source_excerpt": "- **Arena resmi pertama kali di sini**, sebagai pool memori tetap di atas buffer yang disediakan pemakai (tanpa heap). Di v1 Arena berlabel eksperimental. Modelnya: data diisi sekali lalu hanya dibaca (`ref[a]`), hanya tipe polos, dan `alloc` memakai `ref Arena` sehingga `reset()` ditolak selagi ada referensi aktif. Pool penuh mengembalikan `Maybe`, bukan crash. Arena yang bisa ditulis menunggu `ref mut[s]` (v2.0)."
     },
     {
       "id": "G2-ROADMAP-7-ARENA-READ-ONLY",
       "source": "ROADMAP:7",
       "source_anchor": "docs/design/roadmap/ROADMAP-v1-plus.md#7-v16-profil-embedded",
       "requirement_description": "Data Arena diisi sekali lalu dibaca melalui ref[a].",
-      "source_excerpt": "- **Arena resmi pertama kali di sini**, sebagai pool memori tetap di atas buffer yang kamu sediakan (tanpa heap). Di v1 Arena berlabel eksperimental. Modelnya: data diisi sekali lalu hanya dibaca (`ref[a]`), hanya tipe polos, dan `alloc` memakai `ref Arena` sehingga `reset()` ditolak selagi ada referensi aktif. Pool penuh mengembalikan `Maybe`, bukan crash. Arena yang bisa ditulis menunggu `ref mut[s]` (v2.0)."
+      "source_excerpt": "- **Arena resmi pertama kali di sini**, sebagai pool memori tetap di atas buffer yang disediakan pemakai (tanpa heap). Di v1 Arena berlabel eksperimental. Modelnya: data diisi sekali lalu hanya dibaca (`ref[a]`), hanya tipe polos, dan `alloc` memakai `ref Arena` sehingga `reset()` ditolak selagi ada referensi aktif. Pool penuh mengembalikan `Maybe`, bukan crash. Arena yang bisa ditulis menunggu `ref mut[s]` (v2.0)."
     },
     {
       "id": "G2-ROADMAP-7-ARENA-PLAIN-TYPES",
       "source": "ROADMAP:7",
       "source_anchor": "docs/design/roadmap/ROADMAP-v1-plus.md#7-v16-profil-embedded",
       "requirement_description": "Arena hanya menyimpan tipe polos.",
-      "source_excerpt": "- **Arena resmi pertama kali di sini**, sebagai pool memori tetap di atas buffer yang kamu sediakan (tanpa heap). Di v1 Arena berlabel eksperimental. Modelnya: data diisi sekali lalu hanya dibaca (`ref[a]`), hanya tipe polos, dan `alloc` memakai `ref Arena` sehingga `reset()` ditolak selagi ada referensi aktif. Pool penuh mengembalikan `Maybe`, bukan crash. Arena yang bisa ditulis menunggu `ref mut[s]` (v2.0)."
+      "source_excerpt": "- **Arena resmi pertama kali di sini**, sebagai pool memori tetap di atas buffer yang disediakan pemakai (tanpa heap). Di v1 Arena berlabel eksperimental. Modelnya: data diisi sekali lalu hanya dibaca (`ref[a]`), hanya tipe polos, dan `alloc` memakai `ref Arena` sehingga `reset()` ditolak selagi ada referensi aktif. Pool penuh mengembalikan `Maybe`, bukan crash. Arena yang bisa ditulis menunggu `ref mut[s]` (v2.0)."
     },
     {
       "id": "G2-ROADMAP-7-ARENA-ALLOC-REF",
       "source": "ROADMAP:7",
       "source_anchor": "docs/design/roadmap/ROADMAP-v1-plus.md#7-v16-profil-embedded",
       "requirement_description": "alloc Arena memakai ref Arena.",
-      "source_excerpt": "- **Arena resmi pertama kali di sini**, sebagai pool memori tetap di atas buffer yang kamu sediakan (tanpa heap). Di v1 Arena berlabel eksperimental. Modelnya: data diisi sekali lalu hanya dibaca (`ref[a]`), hanya tipe polos, dan `alloc` memakai `ref Arena` sehingga `reset()` ditolak selagi ada referensi aktif. Pool penuh mengembalikan `Maybe`, bukan crash. Arena yang bisa ditulis menunggu `ref mut[s]` (v2.0)."
+      "source_excerpt": "- **Arena resmi pertama kali di sini**, sebagai pool memori tetap di atas buffer yang disediakan pemakai (tanpa heap). Di v1 Arena berlabel eksperimental. Modelnya: data diisi sekali lalu hanya dibaca (`ref[a]`), hanya tipe polos, dan `alloc` memakai `ref Arena` sehingga `reset()` ditolak selagi ada referensi aktif. Pool penuh mengembalikan `Maybe`, bukan crash. Arena yang bisa ditulis menunggu `ref mut[s]` (v2.0)."
     },
     {
       "id": "G2-ROADMAP-7-ARENA-RESET-BORROW",
       "source": "ROADMAP:7",
       "source_anchor": "docs/design/roadmap/ROADMAP-v1-plus.md#7-v16-profil-embedded",
       "requirement_description": "reset Arena ditolak selama referensi masih aktif.",
-      "source_excerpt": "- **Arena resmi pertama kali di sini**, sebagai pool memori tetap di atas buffer yang kamu sediakan (tanpa heap). Di v1 Arena berlabel eksperimental. Modelnya: data diisi sekali lalu hanya dibaca (`ref[a]`), hanya tipe polos, dan `alloc` memakai `ref Arena` sehingga `reset()` ditolak selagi ada referensi aktif. Pool penuh mengembalikan `Maybe`, bukan crash. Arena yang bisa ditulis menunggu `ref mut[s]` (v2.0)."
+      "source_excerpt": "- **Arena resmi pertama kali di sini**, sebagai pool memori tetap di atas buffer yang disediakan pemakai (tanpa heap). Di v1 Arena berlabel eksperimental. Modelnya: data diisi sekali lalu hanya dibaca (`ref[a]`), hanya tipe polos, dan `alloc` memakai `ref Arena` sehingga `reset()` ditolak selagi ada referensi aktif. Pool penuh mengembalikan `Maybe`, bukan crash. Arena yang bisa ditulis menunggu `ref mut[s]` (v2.0)."
     },
     {
       "id": "G2-ROADMAP-7-ARENA-FULL-MAYBE",
       "source": "ROADMAP:7",
       "source_anchor": "docs/design/roadmap/ROADMAP-v1-plus.md#7-v16-profil-embedded",
       "requirement_description": "Arena penuh mengembalikan Maybe, bukan crash.",
-      "source_excerpt": "- **Arena resmi pertama kali di sini**, sebagai pool memori tetap di atas buffer yang kamu sediakan (tanpa heap). Di v1 Arena berlabel eksperimental. Modelnya: data diisi sekali lalu hanya dibaca (`ref[a]`), hanya tipe polos, dan `alloc` memakai `ref Arena` sehingga `reset()` ditolak selagi ada referensi aktif. Pool penuh mengembalikan `Maybe`, bukan crash. Arena yang bisa ditulis menunggu `ref mut[s]` (v2.0)."
+      "source_excerpt": "- **Arena resmi pertama kali di sini**, sebagai pool memori tetap di atas buffer yang disediakan pemakai (tanpa heap). Di v1 Arena berlabel eksperimental. Modelnya: data diisi sekali lalu hanya dibaca (`ref[a]`), hanya tipe polos, dan `alloc` memakai `ref Arena` sehingga `reset()` ditolak selagi ada referensi aktif. Pool penuh mengembalikan `Maybe`, bukan crash. Arena yang bisa ditulis menunggu `ref mut[s]` (v2.0)."
     },
     {
       "id": "G2-ROADMAP-7-ARENA-WRITABLE-DEFERRED",
       "source": "ROADMAP:7",
       "source_anchor": "docs/design/roadmap/ROADMAP-v1-plus.md#7-v16-profil-embedded",
       "requirement_description": "Arena writable menunggu ref mut[s] pada usulan v2.0; larangan ref mut[s] v1 tetap G2-PRD-9-REFMUT.",
-      "source_excerpt": "- **Arena resmi pertama kali di sini**, sebagai pool memori tetap di atas buffer yang kamu sediakan (tanpa heap). Di v1 Arena berlabel eksperimental. Modelnya: data diisi sekali lalu hanya dibaca (`ref[a]`), hanya tipe polos, dan `alloc` memakai `ref Arena` sehingga `reset()` ditolak selagi ada referensi aktif. Pool penuh mengembalikan `Maybe`, bukan crash. Arena yang bisa ditulis menunggu `ref mut[s]` (v2.0)."
+      "source_excerpt": "- **Arena resmi pertama kali di sini**, sebagai pool memori tetap di atas buffer yang disediakan pemakai (tanpa heap). Di v1 Arena berlabel eksperimental. Modelnya: data diisi sekali lalu hanya dibaca (`ref[a]`), hanya tipe polos, dan `alloc` memakai `ref Arena` sehingga `reset()` ditolak selagi ada referensi aktif. Pool penuh mengembalikan `Maybe`, bukan crash. Arena yang bisa ditulis menunggu `ref mut[s]` (v2.0)."
     },
     {
       "id": "G2-ROADMAP-7-STD-WRAPS-CORE",
@@ -3319,7 +3319,7 @@
       "id": "G2-ROADMAP-10-QUEUE-CONSISTENCY",
       "source": "ROADMAP:10",
       "source_anchor": "docs/design/roadmap/ROADMAP-v1-plus.md#10-daftar-keputusan-tertunda",
-      "requirement_description": "Literal Queue tertunda v1.x mempunyai syarat konsistensi vec/set/map; status Queue.new tetap G2-PRD-2-QUEUE. Catatan 24 Des 2026: konstruksi hari ini `Queue[T].default()` + `push` dan `Queue.new()` bukan bentuk Cat (keputusan Setya, G2-PRD-2-QUEUE); bentuk literalnya sendiri tetap usulan belum diratifikasi.",
+      "requirement_description": "Literal Queue tertunda v1.x mempunyai syarat konsistensi vec/set/map; status Queue.new tetap G2-PRD-2-QUEUE. Catatan 24 Des 2026: konstruksi hari ini `Queue[T].default()` + `push` dan `Queue.new()` bukan bentuk Cat (keputusan desain teratifikasi, G2-PRD-2-QUEUE); bentuk literalnya sendiri tetap usulan belum diratifikasi.",
       "source_excerpt": "| Literal koleksi lain (`Queue`) | `Queue.new()` | v1.x | konsistensi dengan `vec`/`set`/`map` |"
     },
     {
@@ -3340,14 +3340,14 @@
       "id": "G2-ARENA-FINAL",
       "source": "PRD:21",
       "source_anchor": "docs/design/prd/PRD.md#21-arena-final-arenat-dan-idt",
-      "requirement_description": "Arena final Arena[T]/Id[T] keputusan Setya 2026-12-19.",
+      "requirement_description": "Arena final Arena[T]/Id[T] keputusan desain teratifikasi 2026-12-19.",
       "source_excerpt": "Arena final bertipe homogen `Arena[T]`"
     },
     {
       "id": "G2-POOL-FRONTEND",
       "source": "PRD:21",
       "source_anchor": "docs/design/prd/PRD.md#21-arena-final-arenat-dan-idt",
-      "requirement_description": "Pool[T, N] frontend revisi Arena Setya 2026-12-19.",
+      "requirement_description": "Pool[T, N] frontend revisi Arena ratified design decision 2026-12-19.",
       "source_excerpt": "Arena final bertipe homogen `Arena[T]`"
     },
     {
@@ -3368,36 +3368,36 @@
       "id": "G2-CLOSURE-FRONTEND",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
-      "requirement_description": "Closure frontend keputusan Setya 2026-12-19 butir 10.",
+      "requirement_description": "Closure frontend keputusan desain teratifikasi 2026-12-19 butir 10.",
       "source_excerpt": "Sintaks closure adalah `|x| x * 2`"
     },
     {
       "id": "G2-CLOSURE-NATIVE",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
-      "requirement_description": "Closure native irisan skalar keputusan Setya 2026-12-19 butir 10.",
+      "requirement_description": "Closure native irisan skalar keputusan desain teratifikasi 2026-12-19 butir 10.",
       "source_excerpt": "Sintaks closure adalah `|x| x * 2`"
     },
     {
       "id": "G2-FSTRING-FRONTEND",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
-      "requirement_description": "F-string frontend keputusan Setya 2026-12-19 butir 11.",
+      "requirement_description": "F-string frontend keputusan desain teratifikasi 2026-12-19 butir 11.",
       "source_excerpt": "Tidak ada mini-bahasa format"
     },
     {
       "id": "G2-FSTRING-NATIVE",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
-      "requirement_description": "F-string lowering native interpolasi Show bawaan keputusan Setya 2026-12-19 butir 11.",
+      "requirement_description": "F-string lowering native interpolasi Show bawaan keputusan desain teratifikasi 2026-12-19 butir 11.",
       "source_excerpt": "Tidak ada mini-bahasa format"
     },
     {
       "id": "G2-PRD-2-VEC-GROWTH",
       "source": "PRD:2",
       "source_anchor": "docs/design/prd/PRD.md#2-literal-koleksi-dan-panjang-array",
-      "requirement_description": "Pertumbuhan Vec push/try_push/pop ratifikasi Setya 2026-12-19.",
-      "source_excerpt": "Pertumbuhan `Vec`: `push`/`try_push`/`pop` (diratifikasi Setya, 19 Des 2026)"
+      "requirement_description": "Pertumbuhan Vec push/try_push/pop design ratification 2026-12-19.",
+      "source_excerpt": "Pertumbuhan `Vec`: `push`/`try_push`/`pop` (diratifikasi desain, 19 Des 2026)"
     },
     {
       "id": "G2-PRD-22-GENERIC-FN",
@@ -3424,63 +3424,63 @@
       "id": "G2-MONOMORPH-SCALAR-NATIVE",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
-      "requirement_description": "Monomorphization native irisan 1: fungsi generik bebas pada argumen tipe skalar konkret dengan bound builtin diturunkan satu salinan per set argumen tipe keputusan Setya 2026-12-19 butir 1.",
+      "requirement_description": "Monomorphization native irisan 1: fungsi generik bebas pada argumen tipe skalar konkret dengan bound builtin diturunkan satu salinan per set argumen tipe keputusan desain teratifikasi 2026-12-19 butir 1.",
       "source_excerpt": "Compiler membuat satu salinan per tipe konkret (monomorphization), tanpa dispatch dinamis dan tanpa specialization."
     },
     {
       "id": "G2-MONOMORPH-METHOD-OWNED-NATIVE",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
-      "requirement_description": "Monomorphization native irisan 2: metode generik pada penerima konkret dan argumen tipe owned/agregat/teks diturunkan satu salinan per tipe konkret keputusan Setya 2026-12-19 butir 1-2.",
+      "requirement_description": "Monomorphization native irisan 2: metode generik pada penerima konkret dan argumen tipe owned/agregat/teks diturunkan satu salinan per tipe konkret keputusan desain teratifikasi 2026-12-19 butir 1-2.",
       "source_excerpt": "Compiler membuat satu salinan per tipe konkret (monomorphization), tanpa dispatch dinamis dan tanpa specialization."
     },
     {
       "id": "G2-MONOMORPH-CLOSURE-NATIVE",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
-      "requirement_description": "Monomorphization native irisan 3: closure yang menyebut parameter tipe diinstansiasi satu salinan outlined per set argumen tipe konkret keputusan Setya 2026-12-19 butir 1-2 dan 10.",
+      "requirement_description": "Monomorphization native irisan 3: closure yang menyebut parameter tipe diinstansiasi satu salinan outlined per set argumen tipe konkret keputusan desain teratifikasi 2026-12-19 butir 1-2 dan 10.",
       "source_excerpt": "Compiler membuat satu salinan per tipe konkret (monomorphization), tanpa dispatch dinamis dan tanpa specialization."
     },
     {
       "id": "G2-GENERIC-SHAPE-LITERAL-NATIVE",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
-      "requirement_description": "Literal shape generik di konteks generik yang expected type-nya menyebut argumen tipe dicek terhadap bound di definisi dan dimonomorfisasi native per instansiasi konkret, keputusan Setya 2026-12-19 butir 1-3.",
+      "requirement_description": "Literal shape generik di konteks generik yang expected type-nya menyebut argumen tipe dicek terhadap bound di definisi dan dimonomorfisasi native per instansiasi konkret, keputusan desain teratifikasi 2026-12-19 butir 1-3.",
       "source_excerpt": "Keduanya dapat diturunkan dengan `@derive(Show, Default)`; compiler memeriksa bahwa semua field punya kontrak itu."
     },
     {
       "id": "G2-DERIVE-DEFAULT-NATIVE",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
-      "requirement_description": "Lowering native @derive(Default) shape per field dan kontainer Default keputusan Setya 2026-12-19 butir 3.",
+      "requirement_description": "Lowering native @derive(Default) shape per field dan kontainer Default keputusan desain teratifikasi 2026-12-19 butir 3.",
       "source_excerpt": "Keduanya dapat diturunkan dengan `@derive(Show, Default)`; compiler memeriksa bahwa semua field punya kontrak itu."
     },
     {
       "id": "G2-DERIVE-SHOW-NATIVE",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
-      "requirement_description": "Lowering native @derive(Show) bentuk konstruksi keputusan Setya 2026-12-23.",
+      "requirement_description": "Lowering native @derive(Show) bentuk konstruksi keputusan desain teratifikasi 2026-12-23.",
       "source_excerpt": "`@derive(Show)` mencetak persis bentuk konstruksinya"
     },
     {
       "id": "G2-CONTAINER-SHOW-NATIVE",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
-      "requirement_description": "Lowering native Show kontainer, tulisan tangan, dan ArenaError bentuk konstruksi keputusan Setya 2026-12-23.",
+      "requirement_description": "Lowering native Show kontainer, tulisan tangan, dan ArenaError bentuk konstruksi keputusan desain teratifikasi 2026-12-23.",
       "source_excerpt": "`@derive(Show)` mencetak persis bentuk konstruksinya"
     },
     {
       "id": "G2-ANCHOR-SHOW-NATIVE",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
-      "requirement_description": "Lowering native Show Anchor sebagai bentuk konstruksinya Anchor.new(payload) keputusan Setya 2026-12-23; Id/Arena/Pool Show tetap ditolak bernama.",
+      "requirement_description": "Lowering native Show Anchor sebagai bentuk konstruksinya Anchor.new(payload) keputusan desain teratifikasi 2026-12-23; Id/Arena/Pool Show tetap ditolak bernama.",
       "source_excerpt": "`@derive(Show)` mencetak persis bentuk konstruksinya"
     },
     {
       "id": "G2-DEFAULT-DISPATCH-NATIVE",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
-      "requirement_description": "Lowering native dispatch Default tulisan tangan dari field derive, elemen Array, impl generik konkret, bound T: Default, dan lintas modul keputusan Setya 2026-12-19 butir 3.",
+      "requirement_description": "Lowering native dispatch Default tulisan tangan dari field derive, elemen Array, impl generik konkret, bound T: Default, dan lintas modul keputusan desain teratifikasi 2026-12-19 butir 3.",
       "source_excerpt": "Keduanya dapat diturunkan dengan `@derive(Show, Default)`; compiler memeriksa bahwa semua field punya kontrak itu."
     },
     {
@@ -3557,14 +3557,14 @@
       "id": "G2-SCALAR-FINAL",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
-      "requirement_description": "Char/String/Unit dan overflow final keputusan Setya 2026-12-19.",
+      "requirement_description": "Char/String/Unit dan overflow final keputusan desain teratifikasi 2026-12-19.",
       "source_excerpt": "Overflow tidak pernah undefined behavior."
     },
     {
       "id": "G2-PRD-22-POOL",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-keputusan-final-19-desember-2026-13-keputusan-dan-revisi-arena",
-      "requirement_description": "Pool[T, N] inline tanpa heap API identik Arena[T] alloc, try_alloc, get, get_mut, try_get, try_get_mut, reset; pool penuh semantik OOM; tanpa free per slot; alamat tetap lewat static; try_get_mut ada ditegaskan Setya 19 Des 2026 19:13 WIB cermin try_get tanpa panic Result ArenaError cek generasi dan tag semua mode; bump campur tipe dan ref tersimpan ditolak tetap.",
+      "requirement_description": "Pool[T, N] inline tanpa heap API identik Arena[T] alloc, try_alloc, get, get_mut, try_get, try_get_mut, reset; pool penuh semantik OOM; tanpa free per slot; alamat tetap lewat static; try_get_mut ada ditegaskan dalam keputusan desain 19 Des 2026 19:13 WIB cermin try_get tanpa panic Result ArenaError cek generasi dan tag semua mode; bump campur tipe dan ref tersimpan ditolak tetap.",
       "source_excerpt": "`Pool[T, N]` adalah penyimpanan inline sebanyak `N` slot tanpa heap"
     }
   ]

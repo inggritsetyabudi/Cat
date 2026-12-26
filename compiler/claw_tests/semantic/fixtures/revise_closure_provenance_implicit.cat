@@ -1,4 +1,4 @@
-// Implicit fn provenance (Setya, 2026-12-26): a `move`
+// Implicit fn provenance (ratified design decision, 2026-12-26): a `move`
 // closure capturing a carrier parameter may cross the
 // frame by return or by store through a parameter place.
 // The compiler tracks the source parameters with no

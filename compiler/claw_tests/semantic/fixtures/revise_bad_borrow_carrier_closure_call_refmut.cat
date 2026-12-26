@@ -1,7 +1,7 @@
 // Guard: a closure/fn-typed call receives every argument at
 // once, so a carrier merge temporary guards both candidates
 // against a later `ref mut` argument exactly like a named
-// fn call (audit i26: this passed `check`).
+// fn call (adversarial audit (integration batch 26): this passed `check`).
 fn read_maybe(m: Maybe[Span[Int32]]) -> Int32 {
     pick m {
         Some(s) { return s[0] }

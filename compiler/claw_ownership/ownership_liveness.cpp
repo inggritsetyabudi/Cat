@@ -486,6 +486,113 @@ struct LastUseWalker {
                        dynamic_cast<const IndexExpr*>(node)) {
             exprRootAllowed(index->object.get());
             expr(index->index.get());
+        } else if (const auto* borrow =
+                       dynamic_cast<const BorrowExpr*>(node)) {
+            exprRootAllowed(borrow->target.get());
+        } else {
+            expr(node);
+        }
+    }
+
+    // The root binding of a place (`holder.fs`, `bags[0]`,
+    // `ref mut box`), or nullptr when the place is rooted
+    // at a call/temporary instead of a named binding.
+    const IdentExpr* placeRootIdent(const Expr* node) const {
+        const Expr* current = node;
+        while (current) {
+            if (const auto* member =
+                    dynamic_cast<const MemberExpr*>(current)) {
+                current = member->object.get();
+            } else if (const auto* index =
+                           dynamic_cast<const IndexExpr*>(current)) {
+                current = index->object.get();
+            } else if (const auto* borrow =
+                           dynamic_cast<const BorrowExpr*>(current)) {
+                current = borrow->target.get();
+            } else {
+                break;
+            }
+        }
+        return dynamic_cast<const IdentExpr*>(current);
+    }
+
+    // Walk a container place whose root is a local owned
+    // binding as a non-escaping use. Storing a closure
+    // into such a place (`fs.push(...)`, `holder.f =
+    // ...`, a helper's store-effect target `ref mut box`)
+    // tags the capture guard with the root binding's key
+    // in ownership_calls.cpp / ownership_statements.cpp,
+    // so the guard ends at the root's last use exactly
+    // like a container literal binding's does; marking
+    // the store itself escaping kept the source frozen
+    // until the container dropped even after its last
+    // call (integrasi33 residual). A parameter/static
+    // root has no local binding key and adopts no such
+    // guard. A view/carrier root or projection
+    // (`r.push(...)` over `r: ref mut Vec[fn]`,
+    // `view[0] = ...` over a writable `Span[fn]`) stores
+    // through an alias into storage that may outlive the
+    // alias -- a parameter container the caller calls
+    // after the source changes -- so it stays an ordinary
+    // escaping use, as does any place whose root type is
+    // unknown.
+    void placeRootAllowed(const Expr* node) {
+        const IdentExpr* root = placeRootIdent(node);
+        bool ownedPlace = root && !root->backendBindingKey.empty() &&
+                          semantic != nullptr;
+        const Expr* current = node;
+        bool outermost = true;
+        while (ownedPlace && current) {
+            const ResolvedType* type =
+                semantic->lookupExprType(current);
+            if (!type || type->isUnknown()) {
+                ownedPlace = false;
+                break;
+            }
+            if (const auto* borrow =
+                    dynamic_cast<const BorrowExpr*>(current)) {
+                // The handed place itself (`ref mut box`):
+                // the borrow is the argument, the owned
+                // root under it is what adopts the guard.
+                if (!outermost) {
+                    ownedPlace = false;
+                    break;
+                }
+                current = borrow->target.get();
+            } else if (const auto* member =
+                           dynamic_cast<const MemberExpr*>(current)) {
+                current = member->object.get();
+            } else if (const auto* index =
+                           dynamic_cast<const IndexExpr*>(current)) {
+                current = index->object.get();
+            } else if (dynamic_cast<const IdentExpr*>(current)) {
+                if (type->isView() ||
+                    ownership_detail::isBorrowCarrierType(*type)) {
+                    ownedPlace = false;
+                }
+                break;
+            } else {
+                ownedPlace = false;
+                break;
+            }
+            outermost = false;
+            // Every projection step must stay in owned
+            // storage: crossing a view/carrier projection
+            // (`holder.view[0] = ...`) stores into the
+            // aliased storage, not the root's.
+            if (current &&
+                !dynamic_cast<const IdentExpr*>(current)) {
+                const ResolvedType* stepType =
+                    semantic->lookupExprType(current);
+                if (!stepType || stepType->isView() ||
+                    ownership_detail::isBorrowCarrierType(
+                        *stepType)) {
+                    ownedPlace = false;
+                }
+            }
+        }
+        if (ownedPlace) {
+            exprRootAllowed(node);
         } else {
             expr(node);
         }
@@ -619,6 +726,10 @@ struct LastUseWalker {
             // holding a closure may be the argument itself, so
             // those escape unless a binding adopts the result
             // (callArgUseAllowed, set by adoptedValue).
+            const std::optional<MethodSignature> methodSignature =
+                semantic ? semantic->lookupMethodSignature(
+                               call->callee.get())
+                         : std::nullopt;
             if (dynamic_cast<const IdentExpr*>(call->callee.get())) {
                 const bool saved = identUseAllowed;
                 identUseAllowed = true;
@@ -628,6 +739,36 @@ struct LastUseWalker {
                 // `holder.f()` / `fs[0]()`: calling the stored
                 // closure cannot keep the container.
                 exprRootAllowed(call->callee.get());
+            } else if (methodSignature.has_value() &&
+                       dynamic_cast<const MemberExpr*>(
+                           call->callee.get())) {
+                // A named method cannot keep its receiver
+                // untracked: a storing builtin (`fs.push(...)`,
+                // `arena.alloc(...)`) tags the stored
+                // closure's guard with the receiver root, a
+                // reading builtin (`fs.len()`, `fs.pop()`)
+                // hands any closure it extracts to the
+                // result, whose receiving binding adopts a
+                // clone, a user method whose store effect
+                // names `self` (`holder.stash(...)`) adopts
+                // the same way, an unproven summary adopts
+                // conservatively onto every `ref mut` target,
+                // and a proven non-storing method
+                // (`holder.call_it()`) can only call the
+                // stored closure, extract it into a
+                // clone-guarded place, or return it under
+                // its provenance summary. Those receiver
+                // uses do not let the container escape; a
+                // foreign method has no such summary and
+                // stays escaping.
+                const auto* member = dynamic_cast<const MemberExpr*>(
+                    call->callee.get());
+                if (!methodSignature->function.externalInfo
+                         .has_value()) {
+                    placeRootAllowed(member->object.get());
+                } else {
+                    expr(member->object.get());
+                }
             } else {
                 expr(call->callee.get());
             }
@@ -653,9 +794,58 @@ struct LastUseWalker {
                  resultType &&
                  !ownership_detail::typeContainsFn(*resultType) &&
                  !hasRefMutArg);
+            // A `ref mut` fn-container place handed to a
+            // named function or method (`stash(ref text,
+            // ref mut box)`, `extract(ref mut box, ref mut
+            // out)`) does not let the container escape
+            // untracked: a proven store effect tags the
+            // stored closure's guard with the target root,
+            // an unproven summary adopts conservatively
+            // onto every such target, a closure extracted
+            // into another place clones its guard there,
+            // and a returned closure's provenance binds the
+            // receiving binding. The source therefore
+            // freezes exactly while the container (or a
+            // clone-guarded successor) may still be called,
+            // and releases at its last use. A closure callee
+            // has no such summary -- it could store the
+            // extracted closure into a captured container
+            // no clone names -- so its arguments stay
+            // escaping, as do foreign arguments.
+            const FunctionSignature* callSignature =
+                methodSignature.has_value()
+                    ? &methodSignature->function
+                    : (semantic ? semantic->lookupCallableSignature(
+                                      call->callee.get())
+                                : nullptr);
+            const bool namedCallee =
+                callSignature != nullptr &&
+                !callSignature->externalInfo.has_value();
             for (const auto& arg : call->args) {
-                if (argCannotEscape &&
-                    dynamic_cast<const IdentExpr*>(arg.get())) {
+                const ResolvedType* argType =
+                    semantic ? semantic->lookupExprType(arg.get())
+                             : nullptr;
+                if (namedCallee && argType &&
+                    argType->viewKind == "ref mut" &&
+                    containsFnDeep(*argType)) {
+                    placeRootAllowed(arg.get());
+                } else if (argType && argType->isPlain() &&
+                           dynamic_cast<const IdentExpr*>(
+                               arg.get())) {
+                    // A plain value (`Id[fn]`, a scalar) is
+                    // copied into the call: it holds no
+                    // closure the callee could keep, even
+                    // when its type mentions `fn` in a type
+                    // argument (`arena.try_get(id)`), so the
+                    // guard tagged on the binding ends at
+                    // this last use like any carrier's.
+                    const bool saved = identUseAllowed;
+                    identUseAllowed = true;
+                    expr(arg.get());
+                    identUseAllowed = saved;
+                } else if (argCannotEscape &&
+                           dynamic_cast<const IdentExpr*>(
+                               arg.get())) {
                     const bool saved = identUseAllowed;
                     identUseAllowed = true;
                     expr(arg.get());
@@ -772,9 +962,22 @@ struct LastUseWalker {
                 // pool.reset(); None } else { ... }`) then
                 // still sees the carrier borrow live, exactly
                 // as the same mutation in a preceding
-                // statement does.
+                // statement does. A field/index place target
+                // rooted at a local binding (`holder.f =
+                // ...`, `fs[0] = ...`) adopts the stored
+                // closure's guard on that root, so the root
+                // use is non-escaping like a storing
+                // method's receiver; a plain ident target
+                // (write-through carrier) stays ordinary.
                 expr(assign->value.get());
-                expr(assign->target.get());
+                if (dynamic_cast<const MemberExpr*>(
+                        assign->target.get()) ||
+                    dynamic_cast<const IndexExpr*>(
+                        assign->target.get())) {
+                    placeRootAllowed(assign->target.get());
+                } else {
+                    expr(assign->target.get());
+                }
             }
         } else if (const auto* binding = dynamic_cast<const BindingStmt*>(node)) {
             adoptedValue(binding->value.get());

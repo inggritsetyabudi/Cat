@@ -1,0 +1,28 @@
+// Closure extracted into a second container, source
+// mutated, extracted closure called again.
+fn extract(
+    box: ref mut Vec[fn() -> USize],
+    out: ref mut Vec[fn() -> USize]
+) {
+    val popped = box.pop()
+    pick popped {
+        Some(f) { out.push(f) }
+        None { println(0) }
+    }
+}
+
+fn stash(text: ref String, box: ref mut Vec[fn() -> USize]) {
+    box.push(move || text.len())
+}
+
+fn main() -> Int32 {
+    var text = "abcd".to_string()
+    var box: Vec[fn() -> USize] = vec[]
+    stash(ref text, ref mut box)
+    var out: Vec[fn() -> USize] = vec[]
+    extract(ref mut box, ref mut out)
+    println(out[0]())
+    text = "z".to_string()
+    println(out[0]())
+    return 0
+}

@@ -19,6 +19,19 @@ If documents conflict:
 - if it remains unresolved, mark the relevant design point with `[conflict]` and explain why
 - do not silently invent a third design
 
+## Authorship and review
+
+C@ is an author-led project by Inggrit Setya Budi: language design,
+ratified decisions, supervision, and final review rest with the author.
+Implementation and audit work is AI-assisted under that supervision;
+assisted output is not evidence by itself. A claim stands only on the
+recorded gates: build, frontend and native test suites, fuzz and
+adversarial probes, documentation guards, and CI. Contributors —
+human or AI-assisted — follow the same rule: mark proposals as
+proposals, obtain maintainer ratification for material semantic
+changes, and never present an untested slice as implemented. See
+[CONTRIBUTING.md](CONTRIBUTING.md#authorship-and-ai-assisted-development).
+
 ## Language Direction
 
 C@ is aiming for:
@@ -31,8 +44,8 @@ C@ is aiming for:
 
 Current non-negotiable design rules:
 - revised syntax only: `val`, `var`, `ref`, `ref mut`, `return`, `if`, `else`, `Result[T, E]`, `Maybe[T]`, `try`, `pick`
-- do not reintroduce legacy syntax such as `hold`, `slot`, `give`, `look`, `edit`, `when`, `otherwise`, or `realm`. Generic `of` is excepted by Setya (2026-12-20): it may still be used, with usage adjusted to the current design; the adjusted surface form is his open decision, so do not pin `of` as rejected and do not invent a form
-- Cat has no byte-position methods on text (Setya, 2026-12-20; the old names were removed from the active surface 2026-12-23 and must not be reintroduced in code, diagnostics, docs, or fixtures): text is UTF-8, whole text is compared with `starts_with`/`ends_with`/`contains`, bytes are walked with `scan byte over text`, ranges are byte-range views; an unknown method on text gets the generic unknown-method diagnostic tutoring those forms
+- do not reintroduce legacy syntax such as `hold`, `slot`, `give`, `look`, `edit`, `when`, `otherwise`, or `realm`. Generic `of` is excepted by ratified design decision (2026-12-20): it may still be used, with usage adjusted to the current design; the adjusted surface form is an open design decision, so do not pin `of` as rejected and do not invent a form
+- Cat has no byte-position methods on text (ratified design decision, 2026-12-20; the old names were removed from the active surface 2026-12-23 and must not be reintroduced in code, diagnostics, docs, or fixtures): text is UTF-8, whole text is compared with `starts_with`/`ends_with`/`contains`, bytes are walked with `scan byte over text`, ranges are byte-range views; an unknown method on text gets the generic unknown-method diagnostic tutoring those forms
 - normal `shape` declarations may not store borrowed fields
 - `Result[T, E]` and `Maybe[T]` are must-use
 - `Anchor[T]` is a stable owned heap cell, not a smart-pointer family
@@ -106,7 +119,7 @@ committed copy); suites rewrite them every run.
 
 Use `docs/design/FEATURE-STATUS.md` as the canonical G2 ledger: exactly one label per independently testable slice, `[diusulkan]` for unratified design, `[diputuskan]` for ratified semantics not yet accepted by the compiler, or `[diterima compiler]` for the implemented/tested slice only. Record implementation scope, evidence, unresolved items, and non-compiler checks separately. Never infer bug-free or production-grade quality from compiler acceptance.
 Historical `[sudah]`, `[parsial]`, ✅/🟦, and version targets retain their explanatory history but are not additional canonical labels. Staged ratified semantics are not new proposals. Explain genuine conflicts without inventing ratification.
-Proactive language-design reasoning and proposals are authorized; approved decisions and PRDs remain authoritative. Clearly mark new proposals, and obtain Setya's ratification before implementing material semantic changes.
+Proactive language-design reasoning and proposals are authorized; approved decisions and PRDs remain authoritative. Clearly mark new proposals, and obtain maintainer ratification before implementing material semantic changes.
 
 Do not claim a feature is complete in docs unless the implementation and tests actually support it.
 

@@ -1,9 +1,9 @@
 # `Map.get_mut(ref K) -> Maybe[ref mut V]` — 26 Des 2026
 
-Lane integrasi31 dari keputusan Setya 26 Des 2026: bentuk
+Irisan batch integrasi 31 dari keputusan desain teratifikasi 26 Des 2026: bentuk
 persis `Map.get_mut(ref K) -> Maybe[ref mut V]` pada receiver
 `ref mut`, cermin `get`. `Set` tetap tanpa `get_mut`.
-Basis integrasi30 `305074c7`.
+Basis integration batch 30 `305074c7`.
 
 ## Probe RED sebelum (basis `305074c7`)
 
@@ -68,14 +68,14 @@ Basis integrasi30 `305074c7`.
   (kunci `String` by-value) kini ditolak bernama `CAT0101`
   untuk semua lookup. Closure `move` yang menangkap binding
   `Some(cell)` lalu disimpan ke kontainer luar ditolak
-  `CAT0202` di `check` — keluarga double-free audit i31 pada
+  `CAT0202` di `check` — keluarga double-free audit adversarial batch integrasi 31 pada
   `Map.get` (binding pola payload owned, store closure,
   lalu insert/remove owner) ditutup untuk `get_mut` dan
   cermin `get`-nya sekaligus: token capture kini mencatat
   binding asal capture, dan cek escape mengukur kedalaman
   binding itu, bukan hanya owner root-nya. Paritas
   check/build: tidak ada false-accept yang ditemukan probe
-  lane sesudah perbaikan itu.
+  irisan sesudah perbaikan itu.
 - **`Set.get_mut`** ditolak bernama `CAT0103` dengan alasan
   jujur (elemen adalah kunci, mutasi merusak hash tersimpan)
   dan tutor `remove` + `insert`; `Queue.get_mut` sama
@@ -137,7 +137,7 @@ entri metode Set/Map kelompok 7 meluas.
 ## Residual
 
 - Assignment langsung `get_mut(...) = value` tetap
-  keputusan Setya terpisah.
+  keputusan desain teratifikasi terpisah.
 - Lookup kunci `String` lewat `Str` pinjaman, indeks
   `map[k]`, `in`, capacity/clear/reserve, Show Map tetap
   belum diputuskan ditolak bernama.

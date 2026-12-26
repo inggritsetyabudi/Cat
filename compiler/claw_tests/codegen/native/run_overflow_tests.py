@@ -8,7 +8,7 @@ crossing the sign boundary), and out-of-range `as` casts
 --release: out of range is a defect, never a wrap. An exact
 boundary shift such as -1 << 31 == MIN stays valid. MIN / -1 is
 overflow; MIN % -1 is 0 and
-checked_rem(MIN, -1) is Some(0) (ratified by Setya, 2026-12-19).
+checked_rem(MIN, -1) is Some(0) (ratified, 2026-12-19).
 checked_* returns Maybe, wrapping_* wraps, saturating_* clamps.
 The safe conversion x.to[T]() returns Maybe[T] (None out of range).
 Unit equality and String byte iteration (point 12) ride along in

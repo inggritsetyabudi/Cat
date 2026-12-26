@@ -1,0 +1,10 @@
+// Audit integrasi33 P3: the downgrade is per fn value,
+// not per container. `Vec[fn() -> ref mut Pool]` is not
+// a `Vec[fn() -> ref Pool]`: the element type of a stored
+// container stays invariant.
+fn main() -> Int32 {
+    var exclusive: Vec[fn() -> ref mut Pool[Int32, 4]] = vec[]
+    var shared: Vec[fn() -> ref Pool[Int32, 4]] = exclusive
+    println(shared.len())
+    return 0
+}

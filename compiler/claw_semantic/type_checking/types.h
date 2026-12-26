@@ -98,7 +98,7 @@ struct ResolvedType {
     // same-spelled types teaches instead of reading "expected Point,
     // got Point".
     std::string describeWithOrigin() const;
-    // User-facing diagnostic spelling (integrasi28): like
+    // User-facing diagnostic spelling (integration batch 28): like
     // describe()/describeWithOrigin(), but the redundant `ref`
     // prefix on the already-borrowed view types `Str`/`Span`
     // is dropped -- a literal's type reads `Str`, and the type
@@ -555,7 +555,7 @@ struct FunctionSignature {
     // callee itself carried). Keyed by callee identity.
     std::unordered_map<std::string, ViewReturnEquationInfo>
         viewReturnCalleeEquations;
-    // Implicit fn provenance store effects (Setya,
+    // Implicit fn provenance store effects (ratified design decision,
     // 2026-12-26: provenance is implicit from the source
     // parameter, tracked by the compiler, with no surface
     // syntax): for each parameter index (self is 0) whose
@@ -965,7 +965,7 @@ bool isPlainScalarElementType(const ResolvedType& type);
 // handle Id[T] (no per-element drop glue for either).
 bool isSupportedSequenceElementType(const ResolvedType& type);
 bool isSupportedRangeType(const ResolvedType& type);
-// Auto-deref (Setya, 2026-12-22): Cat has no `*` deref operator;
+// Auto-deref (ratified design decision, 2026-12-22): Cat has no `*` deref operator;
 // `ref`/`ref mut` dereference automatically, one way only. A borrow
 // of a plain scalar (Bool, Char, integer/float widths, USize) used
 // where its value is expected reads through the borrow and copies

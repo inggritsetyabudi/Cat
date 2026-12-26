@@ -31,12 +31,12 @@ bool sameFilePath(const std::filesystem::path& a,
 // ---------------------------------------------------------------------------
 // Prior-artifact proof for implicit destinations.
 //
-// Setya's rule (26 Dec 2026): an explicitly named output may
+// Ratified design rule (26 Dec 2026): an explicitly named output may
 // replace the regular file the user pointed at, never a
 // source/input; an implicit destination (the .cat.o always,
 // the executable when its path is the default, build-info and
 // friends) must never silently clobber a user file. A forged
-// ELF header is not proof: integrasi30's audit planted a
+// ELF header is not proof: batch integrasi 30's audit planted a
 // 64-byte ET_REL header plus sentinel text at the .cat.o path
 // and the old header-only check overwrote it. Proof is now
 // one of:
@@ -45,14 +45,23 @@ bool sameFilePath(const std::filesystem::path& a,
 //     native_object.cpp), carried into the linked executable;
 //   * for pre-marker artifacts, a bounds-checked ELF parse
 //     with the structure genuine older Claw artifacts have:
-//     a local FILE symbol named `claw` (the program module)
-//     or `claw.runtime.ir`, and a global FUNC `main` with a
-//     nonzero size inside an allocatable executable
-//     PROGBITS section (its value inside that section), and
-//     for an executable a nonzero entry point and a program
-//     header table inside the file. A minimal forged symtab
-//     naming those symbols without that structure (the
-//     integrasi32 audit shape) proves nothing.
+//     in a `.symtab` section, a local FILE symbol named
+//     `claw` (the program module) or `claw.runtime.ir`, a
+//     global FUNC `main` with a nonzero size inside an
+//     allocatable executable `.text` PROGBITS section (its
+//     value inside that section), and runtime evidence a
+//     foreign ELF does not carry by accident: a
+//     `claw.runtime.*` symbol (the object always names
+//     the stack-guard install, defined or undefined; a
+//     debug executable defines the runtime), or, for a
+//     release executable whose runtime internalized away,
+//     an LLD `.comment`, an entry point that is the
+//     defined `_start`, a PT_INTERP segment, and an
+//     executable PT_LOAD covering the entry. A minimal
+//     forged symtab naming those symbols without that
+//     structure (the integration batch 32 audit shape), and a
+//     foreign C artifact with its FILE symbol patched to
+//     `claw` (integration batch 33 probe), prove nothing.
 // A header alone, a truncated file, inconsistent section
 // tables, or a generic ELF from another tool prove nothing
 // and are refused with the sentinel byte-identical. This is
@@ -129,7 +138,10 @@ bool looksLikePriorArtifact(const ElfReader& reader,
     }
     const unsigned type = elf16(header.data() + 16);
     const unsigned machine = elf16(header.data() + 18);
-    if (machine != 62 /* EM_X86_64 */) {
+    if (machine != 62 /* EM_X86_64 */ ||
+        elf32(header.data() + 20) != 1 /* EV_CURRENT */ ||
+        elf32(header.data() + 48) != 0 /* e_flags: none on x86_64 */ ||
+        elf16(header.data() + 52) != 64 /* e_ehsize */) {
         return false;
     }
     if (relocatableObject ? type != 1 /* ET_REL */
@@ -172,7 +184,7 @@ bool looksLikePriorArtifact(const ElfReader& reader,
         return true;
     };
     Section first;
-    if (!readSection(0, first)) {
+    if (!readSection(0, first) || first.type != 0 /* SHT_NULL */) {
         return false;
     }
     if (sectionCount == 0) {
@@ -202,6 +214,9 @@ bool looksLikePriorArtifact(const ElfReader& reader,
     bool markerProof = false;
     bool legacyFileSymbol = false;
     bool legacyMainDefined = false;
+    bool legacyRuntimeSymbol = false;
+    bool legacyLldComment = false;
+    std::uint64_t legacyStartValue = 0;
     for (const Section& section : sections) {
         const std::string name = elfString(sectionNames, section.name);
         if (name == ".claw.artifact" ||
@@ -216,7 +231,22 @@ bool looksLikePriorArtifact(const ElfReader& reader,
                 markerProof = true;
             }
         }
-        if (section.type == 2 /* SHT_SYMTAB */ &&
+        if (name == ".comment" && section.type == 1 &&
+            section.size <= 4096 &&
+            elfRangeOk(reader, section.offset, section.size)) {
+            std::vector<unsigned char> content;
+            if (readElfBytes(reader, section.offset, section.size,
+                             content)) {
+                const std::string_view text(
+                    reinterpret_cast<const char*>(content.data()),
+                    content.size());
+                legacyLldComment =
+                    text.find("Linker: LLD ") !=
+                    std::string_view::npos;
+            }
+        }
+        if (name == ".symtab" &&
+            section.type == 2 /* SHT_SYMTAB */ &&
             section.entrySize == 24 && section.link < sectionCount) {
             const Section& strings = sections[section.link];
             std::vector<unsigned char> stringTable;
@@ -249,25 +279,45 @@ bool looksLikePriorArtifact(const ElfReader& reader,
                 if (symbolType == 4 /* STT_FILE */ &&
                     symbolBind == 0 /* STB_LOCAL */ &&
                     i < section.info &&
+                    symbolSection == 0xfff1 /* SHN_ABS */ &&
+                    symbolValue == 0 && symbolSize == 0 &&
                     (symbolName == "claw" ||
                      symbolName == "claw.runtime.ir")) {
                     legacyFileSymbol = true;
+                }
+                if (symbolType != 4 /* STT_FILE */ &&
+                    symbolName.starts_with("claw.runtime.")) {
+                    legacyRuntimeSymbol = true;
+                }
+                if (symbolName == "_start" &&
+                    symbolType == 2 /* STT_FUNC */ &&
+                    symbolBind == 1 /* STB_GLOBAL */ &&
+                    i >= section.info && symbolSize != 0 &&
+                    symbolSection != 0 &&
+                    symbolSection < sectionCount) {
+                    legacyStartValue = symbolValue;
                 }
                 if (symbolName == "main" &&
                     symbolType == 2 /* STT_FUNC */ &&
                     (symbolBind == 1 /* STB_GLOBAL */ ||
                      symbolBind == 2 /* STB_WEAK */) &&
+                    i >= section.info &&
+                    (symbol[5] & 0x3) == 0 /* STV_DEFAULT */ &&
                     symbolSize != 0 &&
                     symbolSection != 0 &&
                     symbolSection < sectionCount) {
                     const Section& home =
                         sections[symbolSection];
+                    const std::string homeName =
+                        elfString(sectionNames, home.name);
                     // `main` must live in allocatable
-                    // executable code, at the value the
-                    // section layout says: a section offset
-                    // in a relocatable object, a virtual
-                    // address in a linked executable.
+                    // executable `.text` code, at the value
+                    // the section layout says: a section
+                    // offset in a relocatable object, a
+                    // virtual address in a linked executable.
                     const bool homeIsCode =
+                        (homeName == ".text" ||
+                         homeName.starts_with(".text.")) &&
                         home.type == 1 /* SHT_PROGBITS */ &&
                         (home.flags & 0x2 /* SHF_ALLOC */) != 0 &&
                         (home.flags & 0x4 /* SHF_EXECINSTR */) != 0 &&
@@ -290,23 +340,63 @@ bool looksLikePriorArtifact(const ElfReader& reader,
     if (!legacyFileSymbol || !legacyMainDefined) {
         return false;
     }
-    if (!relocatableObject) {
-        // A linked executable Claw produced has an entry
-        // point and a program header table; a symtab-only
-        // forgery has neither.
-        const std::uint64_t entry = elf64(header.data() + 24);
-        const std::uint64_t programOffset = elf64(header.data() + 32);
-        const unsigned programEntrySize = elf16(header.data() + 54);
-        const unsigned programCount = elf16(header.data() + 56);
-        if (entry == 0 || programOffset == 0 ||
-            programEntrySize != 56 || programCount == 0 ||
-            programCount == 0xffff /* PN_XNUM: not a Claw link */ ||
-            !elfRangeOk(reader, programOffset,
-                        static_cast<std::uint64_t>(programCount) * 56)) {
+    if (relocatableObject) {
+        // The object always names a runtime symbol (the
+        // stack-guard install, undefined in debug and
+        // defined in the whole-program release object).
+        return legacyRuntimeSymbol;
+    }
+    // A linked executable Claw produced has an entry
+    // point and a program header table; a symtab-only
+    // forgery has neither.
+    const std::uint64_t entry = elf64(header.data() + 24);
+    const std::uint64_t programOffset = elf64(header.data() + 32);
+    const unsigned programEntrySize = elf16(header.data() + 54);
+    const unsigned programCount = elf16(header.data() + 56);
+    if (entry == 0 || programOffset == 0 ||
+        programEntrySize != 56 || programCount == 0 ||
+        programCount == 0xffff /* PN_XNUM: not a Claw link */ ||
+        !elfRangeOk(reader, programOffset,
+                    static_cast<std::uint64_t>(programCount) * 56)) {
+        return false;
+    }
+    if (legacyRuntimeSymbol) {
+        return true;
+    }
+    // Release whole-program internalization removes every
+    // runtime symbol, so the remaining genuine structure
+    // must all be present together: LLD linked it, the
+    // entry is the defined `_start`, an interpreter
+    // segment exists, and an executable load segment
+    // covers the entry inside the file.
+    if (!legacyLldComment || legacyStartValue != entry) {
+        return false;
+    }
+    bool interpSegment = false;
+    bool execLoadCoversEntry = false;
+    for (unsigned i = 0; i < programCount; ++i) {
+        std::vector<unsigned char> program;
+        if (!readElfBytes(reader, programOffset + i * 56, 56,
+                          program)) {
             return false;
         }
+        const unsigned programType = elf32(program.data());
+        const unsigned programFlags = elf32(program.data() + 4);
+        const std::uint64_t offset = elf64(program.data() + 8);
+        const std::uint64_t vaddr = elf64(program.data() + 16);
+        const std::uint64_t filesz = elf64(program.data() + 32);
+        if (programType == 3 /* PT_INTERP */ && filesz != 0 &&
+            elfRangeOk(reader, offset, filesz)) {
+            interpSegment = true;
+        }
+        if (programType == 1 /* PT_LOAD */ &&
+            (programFlags & 0x1 /* PF_X */) != 0 &&
+            entry >= vaddr && entry - vaddr < filesz &&
+            elfRangeOk(reader, offset, filesz)) {
+            execLoadCoversEntry = true;
+        }
     }
-    return true;
+    return interpSegment && execLoadCoversEntry;
 }
 
 bool looksLikePriorArtifactPath(const std::filesystem::path& path,
@@ -444,7 +534,7 @@ void guardDestination(Destination& destination,
 }
 
 // Resolve the executable destination. An explicitly named
-// output is the user's instruction (Setya, 26 Dec 2026): a
+// output is the user's instruction (ratified design decision, 26 Dec 2026): a
 // regular file there is replaced whatever it contains, and a
 // symlink there is followed to its regular-file target, which
 // is replaced with the link preserved -- the same contract
@@ -560,7 +650,7 @@ Destination resolveOutputDestination(
 // build-info file is recognized by its exact shape.
 // ---------------------------------------------------------------------------
 
-// Prior build-info proof (integrasi31 audit): a merely
+// Prior build-info proof (batch integrasi 31 audit): a merely
 // similar shape is not proof. A user file reading
 // "hello world" at dependency-info, "1.2.3" at
 // compiler-version, or {"name":"mine","profile":"debug",

@@ -1,6 +1,6 @@
 # Validasi signature `@test` — 23 Des 2026
 
-Di atas `08da101` (integrasi7). Lokal, belum push.
+Di atas `08da101` (batch integrasi 7). Dikerjakan lokal; saat catatan ditulis belum di-push.
 
 ## Dasar dokumen
 
@@ -38,7 +38,7 @@ ratifikasi) dimigrasi ke bentuk `Unit`.
   sebelumnya (`CAT0002`); tidak berubah.
 - `@test` yang benar tetap akar dead-code (tidak dilaporkan
   unused); `@test` + `share` tetap diterima — belum ada dasar
-  dokumen untuk menolaknya, keputusan Setya bila mau ditutup.
+  dokumen untuk menolaknya, keputusan desain bila mau ditutup.
 - Tidak ada test runner baru dan tidak ada semantik pass/fail
   yang dikarang.
 

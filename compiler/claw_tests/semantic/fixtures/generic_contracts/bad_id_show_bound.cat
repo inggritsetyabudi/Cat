@@ -1,4 +1,4 @@
-// Decision (Setya, 2026-12-23): an `Id` does not satisfy a
+// Decision (ratified design decision, 2026-12-23): an `Id` does not satisfy a
 // `T: Show` bound; show the element taken through `get(id)`
 // on its arena instead of the handle itself.
 fn show_it[T](value: ref T) -> String with T: Show {

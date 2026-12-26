@@ -6,7 +6,7 @@ elemen `Vec`/`Span` diperluas dari `Int32`/`UInt8` ke semua plain
 scalar — Bool, Char, Int8/16/32/64/128, UInt8/16/32/64/128, USize,
 Float32, Float64. Tidak ada API growth baru: `push`/`pop`/`truncate`/
 `clear`/`reserve`/`shrink_to_fit` tetap ditolak bernama karena kontrak
-kapasitas dan destruksi elemen belum diratifikasi Setya. Set/Map/Queue
+kapasitas dan destruksi elemen belum diratifikasi desain. Set/Map/Queue
 tetap staged (kontrak hash/equality belum ratifikasi).
 
 ## Yang sekarang jalan
@@ -43,14 +43,14 @@ tetap staged (kontrak hash/equality belum ratifikasi).
   eksak yang sama; frontend suite mencakup check-pass fixture itu plus
   penolakan elemen `Str`, `Float128`, `Span[String]`, nested `Vec`,
   dan `Anchor[Int32]`.
-- Gate lane: build product + no-LLVM hijau; frontend 544 kasus;
+- Slice gate: build product + no-LLVM hijau; frontend 544 kasus;
   ctest product 9/9, ctest no-LLVM 2/2, `compiler/claw_tests/run_all_tests.sh`
   (product) hijau penuh. Atom `G2-PRD-2-VEC` tetap
   `[diputuskan]` karena ini bukan penerimaan Vec secara luas.
 
 ## Sisa / blocker desain
 
-- Growth Vec menunggu ratifikasi Setya (kapasitas teramati, pop
+- Growth Vec menunggu design ratification (kapasitas teramati, pop
   kosong, destruksi elemen).
 - Elemen owned/borrowed/generic menunggu element drop glue.
 - Set/Map menunggu kontrak hash + equality; Queue menunggu bentuk

@@ -70,8 +70,8 @@ pesan pemakai).
 - Gate: build produk (LLVM 23.1.3, clang 18.1.3) dan no-LLVM nol
   warning; ctest produk 9/9, ctest no-LLVM 2/2; frontend 522 kasus;
   `run_all` produk hijau (termasuk perbaikan dua ekspektasi basi
-  strict-CLI yang sudah gagal di HEAD sebelum slice ini: suite
+  strict-CLI yang sudah gagal di HEAD sebelum irisan ini: suite
   doc-cli mengharap string usage lama `claw doc`, dan suite
   build-UX masih mengasumsikan argumen posisional ekstra `check`
   diabaikan; keduanya diselaraskan ke perilaku strict-CLI).
-- Tidak ada label G2 yang naik dari slice ini.
+- Tidak ada label G2 yang naik dari irisan ini.
