@@ -92,6 +92,17 @@ StateMap transferBlock(
     MirUseStats* useStats) {
     for (size_t i = 0; i < block.insts.size(); ++i) {
         const MirInst& inst = block.insts[i];
+        if (const auto* pick = std::get_if<MirPickInst>(&inst);
+            pick && pick->consumesScrutinee &&
+            !pick->value.bindingKey.empty()) {
+            // Pre-pick scrutinee state, restored on a
+            // non-consuming case edge (`None`): that branch
+            // never moved the scrutinee, so the join with a
+            // write-back consuming case is initialized, not
+            // moved. Keyed like the try snapshots; a pick
+            // edge never reads a try snapshot.
+            trySnapshots[i] = state;
+        }
         for (const MirOperandEvent& event :
              mirInstEvents(inst, signatures, useStats)) {
             if (event.provenanceOnly || event.key.empty()) {
@@ -174,6 +185,20 @@ StateMap edgeState(
     if (edge.kind == MirEdgeKind::PickCase) {
         if (const auto* pick = std::get_if<MirPickInst>(&inst);
             pick && edge.caseIndex < pick->cases.size()) {
+            if (!pick->cases[edge.caseIndex].consumesScrutinee &&
+                !pick->value.bindingKey.empty()) {
+                const auto snapshot =
+                    trySnapshots.find(edge.instIndex);
+                if (snapshot != trySnapshots.end()) {
+                    const uint8_t bits = stateOf(
+                        snapshot->second, pick->value.bindingKey);
+                    if (bits == 0) {
+                        state.erase(pick->value.bindingKey);
+                    } else {
+                        state[pick->value.bindingKey] = bits;
+                    }
+                }
+            }
             for (const std::string& key :
                  pick->cases[edge.caseIndex].bindingKeys) {
                 if (!key.empty()) {

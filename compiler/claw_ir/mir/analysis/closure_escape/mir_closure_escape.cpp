@@ -299,6 +299,42 @@ constexpr size_t kMaxGenericInstances = 8192;
 constexpr size_t kMaxSubstitutionDepth = 64;
 constexpr size_t kMaxSubstitutionLength = 2048;
 
+// A capture type spelling that views borrowed storage: the
+// environment copies the view bits, not the owner, so the
+// closure may only live where the owner provably outlives
+// it -- exactly the borrow-capture rule, except that local
+// storage (a container, field, or payload in this frame) is
+// fine because the frontend guard ends at that carrier's
+// last use. Only a frame escape (return, a store through a
+// parameter, forwarding to a storing parameter) dangles.
+bool typeSpellingCarriesBorrow(const std::string& type) {
+    const std::string stripped = stripRefPrefix(type);
+    return type.rfind("ref ", 0) == 0 ||
+        type.rfind("ref mut ", 0) == 0 ||
+        mentionsToken(stripped, "Str") ||
+        mentionsToken(stripped, "Span") ||
+        stripped.find("ref ") != std::string::npos ||
+        stripped.find("ref mut ") != std::string::npos ||
+        stripped.find("[borrow]") != std::string::npos;
+    // An owned `fn` capture is not itself a carrier: if the
+    // captured closure views borrowed storage, its own
+    // creation site carries the escape proof (and a caller
+    // forwarding it into an escaping parameter is judged
+    // there), so `wrap(f) { return move |x| f(x) }` stays
+    // legal.
+}
+
+bool isLiteralBuiltinTag(const std::string& tag) {
+    return tailSegment(tag) == "literal";
+}
+
+bool isStoringBuiltinTag(const std::string& tag) {
+    const std::string tail = tailSegment(tag);
+    return tail == "push" || tail == "try_push" ||
+        tail == "alloc" || tail == "try_alloc" ||
+        tail == "insert" || tail == "replace";
+}
+
 struct EscapeAnalysis {
     std::vector<FunctionRef> functions;
     std::unordered_map<const MirFunction*, size_t> indexByFunction;
@@ -939,7 +975,8 @@ struct EscapeAnalysis {
         std::optional<std::pair<size_t, size_t>> creation =
             std::nullopt,
         std::vector<std::pair<size_t, size_t>>* forwardingQueries =
-            nullptr) {
+            nullptr,
+        bool carrierMode = false) {
         const size_t functionIndex = instances[instanceIndex].function;
         const MirFunction& function =
             *functions[functionIndex].function;
@@ -953,6 +990,11 @@ struct EscapeAnalysis {
         const size_t blocks = function.blocks.size();
         if (blocks == 0 || cfg.reversePostOrder.empty()) {
             return false;
+        }
+        std::unordered_set<std::string> paramIdentities;
+        for (const MirParam& param : function.params) {
+            paramIdentities.insert(
+                identity(param.bindingKey, param.name));
         }
         using Derived = std::unordered_set<std::string>;
         std::vector<Derived> in(blocks), out(blocks);
@@ -998,7 +1040,48 @@ struct EscapeAnalysis {
                 // classified as an escape below when derived).
             } else if (
                 const auto* call = std::get_if<MirCallInst>(&inst)) {
-                if (call->result.has_value()) {
+                if (carrierMode) {
+                    // Local storage propagates the identity to
+                    // the container owner, a capturing closure
+                    // carries it in its result, and a resolved
+                    // call may hand its argument back. Only the
+                    // frame escapes classified below dangle.
+                    const std::string tag =
+                        call->builtinTag.value_or("");
+                    bool argDerived = false;
+                    for (const MirValue& arg : call->args) {
+                        argDerived = argDerived ||
+                            derived.contains(valueIdentity(arg));
+                    }
+                    if (argDerived && isStoringBuiltinTag(tag) &&
+                        call->builtinReceiver.has_value()) {
+                        derived.insert(valueIdentity(
+                            *call->builtinReceiver));
+                    }
+                    if (call->result.has_value()) {
+                        const bool receiverDerived =
+                            call->builtinReceiver.has_value() &&
+                            derived.contains(valueIdentity(
+                                *call->builtinReceiver));
+                        const bool resultDerived =
+                            (creation.has_value() &&
+                             creation->first == b &&
+                             creation->second == n) ||
+                            (argDerived &&
+                             (tag == "Closure.create" ||
+                              tag == "Closure.create_move" ||
+                              isLiteralBuiltinTag(tag) ||
+                              ((tag.empty() ||
+                                tag == "Generic.call" ||
+                                tag == "Generic.method") &&
+                               call->type.find("fn(") !=
+                                   std::string::npos))) ||
+                            (receiverDerived &&
+                             call->type.find("fn(") !=
+                                 std::string::npos);
+                        setDerived(*call->result, resultDerived);
+                    }
+                } else if (call->result.has_value()) {
                     if (creation.has_value() &&
                         creation->first == b &&
                         creation->second == n) {
@@ -1008,13 +1091,39 @@ struct EscapeAnalysis {
                     }
                 }
             } else if (
+                const auto* fieldStore =
+                    std::get_if<MirStoreFieldInst>(&inst)) {
+                if (carrierMode &&
+                    derived.contains(
+                        valueIdentity(fieldStore->value))) {
+                    derived.insert(
+                        valueIdentity(fieldStore->object));
+                }
+            } else if (
+                const auto* indexStore =
+                    std::get_if<MirStoreIndexInst>(&inst)) {
+                if (carrierMode &&
+                    derived.contains(
+                        valueIdentity(indexStore->value))) {
+                    derived.insert(
+                        valueIdentity(indexStore->object));
+                }
+            } else if (
                 const auto* field =
                     std::get_if<MirFieldInst>(&inst)) {
-                derived.erase(field->result);
+                setDerived(
+                    field->result,
+                    carrierMode &&
+                        derived.contains(
+                            valueIdentity(field->object)));
             } else if (
                 const auto* index =
                     std::get_if<MirIndexInst>(&inst)) {
-                derived.erase(index->result);
+                setDerived(
+                    index->result,
+                    carrierMode &&
+                        derived.contains(
+                            valueIdentity(index->object)));
             } else if (
                 const auto* unary =
                     std::get_if<MirUnaryInst>(&inst)) {
@@ -1026,7 +1135,16 @@ struct EscapeAnalysis {
             } else if (
                 const auto* choice =
                     std::get_if<MirChoiceMakeInst>(&inst)) {
-                derived.erase(choice->result);
+                bool payloadDerived = false;
+                if (carrierMode) {
+                    for (const MirValue& payload :
+                         choice->payloads) {
+                        payloadDerived = payloadDerived ||
+                            derived.contains(
+                                valueIdentity(payload));
+                    }
+                }
+                setDerived(choice->result, payloadDerived);
             } else if (
                 const auto* scan =
                     std::get_if<MirScanInitInst>(&inst)) {
@@ -1047,8 +1165,15 @@ struct EscapeAnalysis {
                 // below, so both payload identities are clean,
                 // and killing both keeps a loop-carried identity
                 // from a previous iteration out of either path.
-                derived.erase(
-                    identity(tryInst->okBindingKey, tryInst->okName));
+                if (carrierMode &&
+                    derived.contains(
+                        valueIdentity(tryInst->value))) {
+                    derived.insert(identity(
+                        tryInst->okBindingKey, tryInst->okName));
+                } else {
+                    derived.erase(identity(
+                        tryInst->okBindingKey, tryInst->okName));
+                }
                 derived.erase(identity(
                     tryInst->failBindingKey, tryInst->failName));
             }
@@ -1091,13 +1216,22 @@ struct EscapeAnalysis {
                     edge.caseIndex < pick->cases.size()) {
                     const MirPickCase& item =
                         pick->cases[edge.caseIndex];
+                    const bool scrutineeDerived =
+                        carrierMode &&
+                        derived.contains(
+                            valueIdentity(pick->value));
                     for (size_t i = 0; i < item.bindings.size();
                          ++i) {
-                        derived.erase(identity(
+                        const std::string key = identity(
                             i < item.bindingKeys.size()
                                 ? item.bindingKeys[i]
                                 : std::string{},
-                            item.bindings[i]));
+                            item.bindings[i]);
+                        if (scrutineeDerived) {
+                            derived.insert(key);
+                        } else {
+                            derived.erase(key);
+                        }
                     }
                 }
             } else if (
@@ -1106,8 +1240,17 @@ struct EscapeAnalysis {
                 if (const auto* scan =
                         std::get_if<MirScanInst>(&inst)) {
                     if (!scan->itemName.empty()) {
-                        derived.erase(identity(
-                            scan->itemBindingKey, scan->itemName));
+                        const std::string key = identity(
+                            scan->itemBindingKey, scan->itemName);
+                        if (carrierMode &&
+                            edge.kind ==
+                                MirEdgeKind::ScanBody &&
+                            derived.contains(
+                                valueIdentity(scan->iterable))) {
+                            derived.insert(key);
+                        } else {
+                            derived.erase(key);
+                        }
                     }
                     if (!scan->indexName.empty()) {
                         derived.erase(identity(
@@ -1207,10 +1350,16 @@ struct EscapeAnalysis {
                         tag == "Closure.create_move") {
                         // Captured by another closure: the
                         // derived value now lives in that
-                        // closure's environment.
-                        for (const MirValue& arg : call->args) {
-                            if (isDerived(arg)) {
-                                return true;
+                        // closure's environment. In carrier
+                        // mode the identity propagates to the
+                        // outer closure instead; only its own
+                        // frame escape dangles.
+                        if (!carrierMode) {
+                            for (const MirValue& arg :
+                                 call->args) {
+                                if (isDerived(arg)) {
+                                    return true;
+                                }
                             }
                         }
                     } else {
@@ -1225,10 +1374,17 @@ struct EscapeAnalysis {
                             // `self` parameter (parameter 0); any
                             // other builtin receiver (push, alloc,
                             // Show, ...) keeps the value.
-                            if (tag != "Generic.method" ||
-                                !forwards(callee, 0)) {
+                            if (tag == "Generic.method") {
+                                if (!forwards(callee, 0)) {
+                                    return true;
+                                }
+                            } else if (!carrierMode) {
                                 return true;
                             }
+                            // Carrier mode: a method on a local
+                            // container holding the closure
+                            // (`fs.len()`, `fs.push(other)`)
+                            // keeps it in this frame.
                         }
                         // A generic method spells its receiver as
                         // the builtin receiver, so explicit
@@ -1240,8 +1396,30 @@ struct EscapeAnalysis {
                             tag == "Generic.method" ? 1 : 0;
                         for (size_t a = 0; a < call->args.size();
                              ++a) {
-                            if (isDerived(call->args[a]) &&
-                                !forwards(callee, a + paramOffset)) {
+                            if (!isDerived(call->args[a])) {
+                                continue;
+                            }
+                            if (carrierMode &&
+                                isLiteralBuiltinTag(tag)) {
+                                continue;
+                            }
+                            if (carrierMode &&
+                                isStoringBuiltinTag(tag)) {
+                                // Storing into a local container
+                                // is frame-local; storing through
+                                // a parameter container escapes.
+                                if (call->builtinReceiver
+                                        .has_value() &&
+                                    paramIdentities.contains(
+                                        valueIdentity(
+                                            *call
+                                                 ->builtinReceiver))) {
+                                    return true;
+                                }
+                                continue;
+                            }
+                            if (!forwards(callee,
+                                          a + paramOffset)) {
                                 return true;
                             }
                         }
@@ -1255,8 +1433,14 @@ struct EscapeAnalysis {
                 } else if (
                     const auto* field =
                         std::get_if<MirStoreFieldInst>(&inst)) {
-                    if (isDerived(field->object) ||
-                        isDerived(field->value)) {
+                    if (carrierMode) {
+                        if (isDerived(field->value) &&
+                            paramIdentities.contains(
+                                valueIdentity(field->object))) {
+                            return true;
+                        }
+                    } else if (isDerived(field->object) ||
+                               isDerived(field->value)) {
                         return true;
                     }
                 } else if (
@@ -1267,73 +1451,87 @@ struct EscapeAnalysis {
                     // it; judging only object/index laundered a
                     // borrow literal rebound into a slot and
                     // index-assigned (`fs[0] = f`) past `check`.
-                    if (isDerived(index->object) ||
-                        isDerived(index->index) ||
-                        isDerived(index->value)) {
+                    if (carrierMode) {
+                        if (isDerived(index->value) &&
+                            paramIdentities.contains(
+                                valueIdentity(index->object))) {
+                            return true;
+                        }
+                    } else if (isDerived(index->object) ||
+                               isDerived(index->index) ||
+                               isDerived(index->value)) {
                         return true;
                     }
                 } else if (
                     const auto* choice =
                         std::get_if<MirChoiceMakeInst>(&inst)) {
                     for (const MirValue& payload : choice->payloads) {
-                        if (isDerived(payload)) {
+                        if (!carrierMode && isDerived(payload)) {
                             return true;
                         }
                     }
                 } else if (
                     const auto* branch =
                         std::get_if<MirBranchInst>(&inst)) {
-                    if (isDerived(branch->condition)) {
+                    if (!carrierMode &&
+                        isDerived(branch->condition)) {
                         return true;
                     }
                 } else if (
                     const auto* scan =
                         std::get_if<MirScanInst>(&inst)) {
-                    if (isDerived(scan->iterable)) {
+                    if (!carrierMode &&
+                        isDerived(scan->iterable)) {
                         return true;
                     }
                 } else if (
                     const auto* scan =
                         std::get_if<MirScanInitInst>(&inst)) {
-                    if (isDerived(scan->iterable)) {
+                    if (!carrierMode &&
+                        isDerived(scan->iterable)) {
                         return true;
                     }
                 } else if (
                     const auto* pick =
                         std::get_if<MirPickInst>(&inst)) {
-                    if (isDerived(pick->value)) {
+                    if (!carrierMode && isDerived(pick->value)) {
                         return true;
                     }
                 } else if (
                     const auto* tryInst =
                         std::get_if<MirTryInst>(&inst)) {
-                    if (isDerived(tryInst->value)) {
+                    if (!carrierMode &&
+                        isDerived(tryInst->value)) {
                         return true;
                     }
                 } else if (
                     const auto* field =
                         std::get_if<MirFieldInst>(&inst)) {
-                    if (isDerived(field->object)) {
+                    if (!carrierMode &&
+                        isDerived(field->object)) {
                         return true;
                     }
                 } else if (
                     const auto* index =
                         std::get_if<MirIndexInst>(&inst)) {
-                    if (isDerived(index->object) ||
-                        isDerived(index->index)) {
+                    if (!carrierMode &&
+                        (isDerived(index->object) ||
+                         isDerived(index->index))) {
                         return true;
                     }
                 } else if (
                     const auto* unary =
                         std::get_if<MirUnaryInst>(&inst)) {
-                    if (isDerived(unary->operand)) {
+                    if (!carrierMode &&
+                        isDerived(unary->operand)) {
                         return true;
                     }
                 } else if (
                     const auto* binary =
                         std::get_if<MirBinaryInst>(&inst)) {
-                    if (isDerived(binary->left) ||
-                        isDerived(binary->right)) {
+                    if (!carrierMode &&
+                        (isDerived(binary->left) ||
+                         isDerived(binary->right))) {
                         return true;
                     }
                 }
@@ -1446,6 +1644,61 @@ bool isBorrowCreation(const MirInst& inst) {
         call->result.has_value();
 }
 
+// A `move` creation whose environment copies a view of
+// borrowed storage (`Span`, `Str`, `ref`, `Maybe[Str]`, a
+// closure value that may itself view an owner). With the
+// instance substitution applied, a generic capture `T`
+// instantiated as `Span[Int32]` counts; the abstract
+// template instance does not report.
+bool isCarrierCreation(
+    const MirInst& inst, const Substitution& subst) {
+    const auto* call = std::get_if<MirCallInst>(&inst);
+    if (call == nullptr || !call->builtinTag.has_value() ||
+        *call->builtinTag != "Closure.create_move" ||
+        call->args.empty() || !call->result.has_value()) {
+        return false;
+    }
+    for (const MirValue& arg : call->args) {
+        std::string captureType = arg.type;
+        if (arg.mutatedCapture &&
+            captureType.rfind("ref mut ", 0) == 0) {
+            // The `ref mut` spelling names the environment
+            // slot of a mutated capture; only the captured
+            // value's own type can carry a borrow.
+            captureType = captureType.substr(8);
+        }
+        if (typeSpellingCarriesBorrow(
+                substituteType(captureType, subst))) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Trigger form: a generic capture may instantiate as a
+// carrier, so the analysis must run to judge the concrete
+// instance even when no spelling names a view yet.
+bool mayBeCarrierCreation(
+    const MirInst& inst,
+    const std::vector<std::string>& typeParams) {
+    if (isCarrierCreation(inst, {})) {
+        return true;
+    }
+    const auto* call = std::get_if<MirCallInst>(&inst);
+    if (call == nullptr || !call->builtinTag.has_value() ||
+        *call->builtinTag != "Closure.create_move") {
+        return false;
+    }
+    for (const MirValue& arg : call->args) {
+        for (const std::string& param : typeParams) {
+            if (mentionsToken(arg.type, param)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 std::vector<MirFinding> checkMirClosureEscapes(
@@ -1461,14 +1714,17 @@ std::vector<MirFinding> checkMirClosureEscapes(
             }
         }
     }
-    // The summary is only consulted for a borrow-capture
-    // creation; a program without one anywhere (the common
-    // case) pays no instance discovery or fixpoint.
+    // The summary is only consulted for a borrow-capture or
+    // carrier move-capture creation; a program without one
+    // anywhere (the common case) pays no instance discovery
+    // or fixpoint.
     bool anyBorrowCreation = false;
     for (const FunctionRef& ref : analysis.functions) {
         for (const MirBlock& block : ref.function->blocks) {
             for (const MirInst& inst : block.insts) {
-                if (isBorrowCreation(inst)) {
+                if (isBorrowCreation(inst) ||
+                    mayBeCarrierCreation(
+                        inst, ref.function->typeParams)) {
                     anyBorrowCreation = true;
                     break;
                 }
@@ -1497,7 +1753,8 @@ std::vector<MirFinding> checkMirClosureEscapes(
             *analysis.functions[instance.function].function;
         for (const MirBlock& block : function.blocks) {
             for (const MirInst& inst : block.insts) {
-                if (isBorrowCreation(inst)) {
+                if (isBorrowCreation(inst) ||
+                    isCarrierCreation(inst, instance.subst)) {
                     reachableCreation = true;
                     break;
                 }
@@ -1537,18 +1794,25 @@ std::vector<MirFinding> checkMirClosureEscapes(
             const MirBlock& block = function.blocks[b];
             for (size_t n = 0; n < block.insts.size(); ++n) {
                 const MirInst& inst = block.insts[n];
-                if (!isBorrowCreation(inst) ||
+                const bool borrowCreation =
+                    isBorrowCreation(inst);
+                const bool carrierCreation =
+                    !borrowCreation &&
+                    isCarrierCreation(
+                        inst, analysis.instances[i].subst);
+                if ((!borrowCreation && !carrierCreation) ||
                     reported.contains({functionIndex, {b, n}})) {
                     // Non-capturing closures own no environment
-                    // and may escape freely; `move` closures own
-                    // their captures. Only a borrow capture can
-                    // dangle.
+                    // and may escape freely; a `move` closure
+                    // owns its captures unless a capture only
+                    // views borrowed storage.
                     continue;
                 }
                 const auto* call = std::get_if<MirCallInst>(&inst);
                 if (!analysis.derivedValueEscapes(
                     i, *call->result,
-                    std::pair<size_t, size_t>{b, n})) {
+                    std::pair<size_t, size_t>{b, n}, nullptr,
+                    carrierCreation)) {
                     continue;
                 }
                 reported.insert({functionIndex, {b, n}});
@@ -1566,15 +1830,26 @@ std::vector<MirFinding> checkMirClosureEscapes(
                 }
                 // The same wording admission gives this escape,
                 // so check and build print one diagnostic.
-                finding.message =
-                    "This borrow-capture closure escapes its owner: "
-                    "it is stored, returned, captured, or called "
-                    "after a captured owner is gone, so it may be "
-                    "called through a dangling environment. Hint: "
-                    "write `move |...| ...` to take ownership of "
-                    "the captures, or keep the closure local and "
-                    "only call it (or pass it to a parameter that "
-                    "only calls it).";
+                finding.message = carrierCreation
+                    ? "This closure escapes its owner: it views "
+                      "borrowed storage through a captured "
+                      "`Span`/`Str`/`ref` carrier, and it is "
+                      "returned, stored through a parameter, or "
+                      "handed to a parameter that keeps it, so "
+                      "it may be called after the owner is "
+                      "gone. Hint: keep the closure in the "
+                      "function that owns the viewed value, or "
+                      "capture the owning value itself with "
+                      "`move` instead of a view of it."
+                    : "This borrow-capture closure escapes its "
+                      "owner: it is stored, returned, captured, "
+                      "or called after a captured owner is "
+                      "gone, so it may be called through a "
+                      "dangling environment. Hint: write "
+                      "`move |...| ...` to take ownership of "
+                      "the captures, or keep the closure local "
+                      "and only call it (or pass it to a "
+                      "parameter that only calls it).";
                 findings.push_back(std::move(finding));
             }
         }

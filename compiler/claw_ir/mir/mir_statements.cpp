@@ -675,6 +675,9 @@ std::optional<size_t> lowerStmt(
                 flatPickCaseBindingKinds(sema, pickedType, branch);
             pickCase.bindingBorrowed =
                 flatPickCaseBindingBorrowed(sema, pickedType, branch);
+            pickCase.consumesScrutinee = !pickedType ||
+                pickBranchConsumesScrutinee(
+                    sema, *pickedType, branch);
             cases.push_back(std::move(pickCase));
         }
         MirPickInst pickInst{value, cases};

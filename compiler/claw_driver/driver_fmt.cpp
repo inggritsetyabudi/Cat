@@ -1,6 +1,7 @@
 #include "claw_driver/driver_fmt.h"
 
 #include "claw_driver/driver_fmt_internal.h"
+#include "claw_driver/driver_fs.h"
 #include "claw_driver/driver_internal.h"
 #include "claw_frontend/diagnostics/diagnostics.h"
 #include "claw_frontend/lexer/lexer.h"
@@ -89,14 +90,107 @@ bool collectProjectFiles(const fs::path& root, std::vector<fs::path>& files,
     return true;
 }
 
-// Writes via a sibling temp file + rename so a failed write never
-// leaves a half-formatted source behind. Permissions are carried
-// over; an explicitly named symlink is written through instead, so
-// the link itself is preserved.
+// Writes via an O_EXCL staging file in the pinned parent
+// folder + validate-and-exchange publish (driver_fs.h), so a
+// failed write never leaves a half-formatted source, a
+// planted symlink at the staging name is never written
+// through, and a destination swapped after reading is judged
+// again at publish time. Contract (Setya, 26 Dec 2026): an
+// explicitly named symlink file is followed -- its target is
+// formatted and the link preserved; an explicitly named
+// symlink folder is followed to its real target by the
+// traversal root. Symlinks found inside a traversed tree are
+// skipped at collection and refused if swapped in before the
+// write; their targets are never touched.
 bool writeFileAtomically(const fs::path& path, const std::string& content,
-                         std::string& error) {
+                         bool explicitFile, std::string& error) {
     std::error_code ec;
+    fs::path publishPath = path;
     if (fs::is_symlink(path, ec)) {
+        if (!explicitFile) {
+            error = "claw fmt: refusing to write through symlink: " +
+                    path.string() + "\n";
+            return false;
+        }
+        const auto target = fs::canonical(path, ec);
+        if (ec || !fs::is_regular_file(target, ec)) {
+            error = "claw fmt: cannot write file: " + path.string() +
+                    "\n";
+            return false;
+        }
+        publishPath = target;
+    }
+#if defined(CLAW_DRIVER_FS_POSIX)
+    using namespace claw::driver::fs_detail;
+    const fs::path parent = publishPath.has_parent_path() &&
+                                    !publishPath.parent_path().empty()
+                                ? publishPath.parent_path()
+                                : fs::path(".");
+    const auto canonicalParent = fs::canonical(parent, ec);
+    int err = 0;
+    Fd parentFd = ec ? Fd{} : openDirPathComponents(canonicalParent, err);
+    if (!parentFd) {
+        error = "claw fmt: cannot write file: " + path.string() + "\n";
+        return false;
+    }
+    std::string stagingName;
+    Fd stagingFd = createStagingAt(
+        parentFd.get(), "." + publishPath.filename().string(),
+        stagingName, err);
+    if (!stagingFd) {
+        error = "claw fmt: cannot write file: " + path.string() + "\n";
+        return false;
+    }
+    const auto removeStaging = [&]() {
+        int ignored = 0;
+        unlinkIfSameInodeAt(parentFd.get(), stagingName.c_str(),
+                            stagingFd.get(), ignored);
+    };
+    if (!writeAll(stagingFd.get(), content, err)) {
+        removeStaging();
+        error = "claw fmt: cannot write file: " + path.string() + "\n";
+        return false;
+    }
+    // Carry the destination's permission bits onto staging.
+    {
+        Fd prior = openFileAtNoFollow(
+            parentFd.get(), publishPath.filename().string().c_str(), err);
+        struct stat st {};
+        if (prior && ::fstat(prior.get(), &st) == 0 &&
+            S_ISREG(st.st_mode)) {
+            ::fchmod(stagingFd.get(), st.st_mode & 0777);
+        }
+    }
+    const auto validate = [](int dirFd, const char* name,
+                             int& validateErr) -> int {
+        struct stat st {};
+        if (!statAtNoFollow(dirFd, name, st, validateErr)) {
+            if (validateErr == ENOENT) {
+                validateErr = 0;
+                return 0;
+            }
+            return -1;
+        }
+        validateErr = 0;
+        return S_ISREG(st.st_mode) ? 1 : 0;
+    };
+    bool refused = false;
+    if (!publishStagingAt(parentFd.get(), stagingName.c_str(),
+                          publishPath.filename().string().c_str(),
+                          validate, err, refused)) {
+        removeStaging();
+        error = "claw fmt: cannot write file: " + path.string() +
+                (refused ? " (it changed during formatting; nothing "
+                           "was written through a symlink)\n"
+                         : "\n");
+        return false;
+    }
+    return true;
+#else
+    // Non-POSIX fallback: sibling temp + rename; an explicitly
+    // named symlink is written through so the link is
+    // preserved, a traversed symlink is refused above.
+    if (publishPath != path) {
         std::ofstream out(path, std::ios::binary | std::ios::trunc);
         out << content;
         out.close();
@@ -107,11 +201,7 @@ bool writeFileAtomically(const fs::path& path, const std::string& content,
         return true;
     }
     const fs::path parent = path.has_parent_path() ? path.parent_path() : ".";
-#if defined(__unix__) || defined(__APPLE__)
-    const std::string unique = std::to_string(static_cast<long long>(::getpid()));
-#else
     const std::string unique = "tmp";
-#endif
     fs::path temp;
     std::ofstream out;
     for (int attempt = 0; attempt < 100; ++attempt) {
@@ -148,12 +238,14 @@ bool writeFileAtomically(const fs::path& path, const std::string& content,
         return false;
     }
     return true;
+#endif
 }
 
 struct PendingFile {
     fs::path path;
     std::string original;
     std::string formatted;
+    bool explicitFile = false;
 };
 
 } // namespace
@@ -196,7 +288,11 @@ int runFmtCommand(int argc, char** argv) {
         return 1;
     }
     std::vector<fs::path> files;
+    bool explicitFile = false;
     if (fs::is_directory(target, ec)) {
+        // An explicitly named symlink folder is followed to
+        // its real target; symlinks inside the tree are
+        // skipped by collectProjectFiles.
         std::string error;
         if (!collectProjectFiles(target, files, error)) {
             std::cerr << error;
@@ -211,6 +307,7 @@ int runFmtCommand(int argc, char** argv) {
         // explicit files to .cat-only is a surface decision
         // for Setya, not a folder-rule alignment.
         files.push_back(target);
+        explicitFile = true;
     } else {
         std::cerr << "claw fmt: path is not a regular file or folder: "
                   << target.string() << "\n";
@@ -256,7 +353,7 @@ int runFmtCommand(int argc, char** argv) {
             failed = true;
             continue;
         }
-        pending.push_back(PendingFile{file, original, std::move(formatted)});
+        pending.push_back(PendingFile{file, original, std::move(formatted), explicitFile});
     }
     if (failed) {
         std::cerr << "claw fmt: no files were changed.\n";
@@ -271,7 +368,7 @@ int runFmtCommand(int argc, char** argv) {
         ++changed;
         if (!checkOnly) {
             std::string error;
-            if (!writeFileAtomically(file.path, file.formatted, error)) {
+            if (!writeFileAtomically(file.path, file.formatted, file.explicitFile, error)) {
                 std::cerr << error;
                 return 1;
             }

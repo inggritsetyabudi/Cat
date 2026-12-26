@@ -15,4 +15,5 @@ set(CLAW_DRIVER_SOURCES
     compiler/claw_driver/driver_fmt_format.cpp
     compiler/claw_driver/driver_run.cpp
     compiler/claw_driver/native_build.cpp
+    compiler/claw_driver/driver_artifact.cpp
 )

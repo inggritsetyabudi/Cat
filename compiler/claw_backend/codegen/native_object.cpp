@@ -5,6 +5,7 @@
 #include <llvm/Config/llvm-config.h>
 #include <llvm/IR/Attributes.h>
 #include <llvm/IR/Constants.h>
+#include <llvm/IR/DerivedTypes.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/GlobalValue.h>
 #include <llvm/IR/GlobalVariable.h>
@@ -26,6 +27,7 @@
 #include <llvm/Transforms/IPO/GlobalDCE.h>
 #include <llvm/Transforms/IPO/Internalize.h>
 #include <llvm/Transforms/IPO/MergeFunctions.h>
+#include <llvm/Transforms/Utils/ModuleUtils.h>
 
 #include <memory>
 #include <mutex>
@@ -184,8 +186,47 @@ void runOptimizationPipeline(llvm::Module& module, llvm::TargetMachine& machine,
     verify(module);
 }
 
+// Artifact marker: every object Claw emits carries a
+// `.claw.artifact` section holding this exact magic, so the
+// driver's implicit-artifact guard can tell a prior Claw
+// artifact from a user file that merely starts with a forged
+// ELF header (integrasi30: a 64-byte ET_REL header plus
+// sentinel text was accepted as a prior .cat.o and silently
+// overwritten). The marker global is linkonce_odr so the
+// debug two-object link (program + runtime, each marked)
+// deduplicates it instead of multiply-defining it, and it is
+// registered in llvm.used so internalize/globaldce and LLD
+// --gc-sections keep it in the release executable. It is
+// added only on the object-emission path: `claw llvm`
+// inspection IR is unchanged. The guard also accepts the
+// pre-marker evidence (a `.symtab` FILE symbol named `claw`
+// plus a defined `main`) so genuine older artifacts still
+// rebuild; a forged header alone proves nothing either way.
+constexpr std::string_view kArtifactMarker = "claw-artifact-v1\n";
+
+void addArtifactMarker(llvm::Module& module) {
+    if (module.getNamedGlobal("claw.artifact.marker") != nullptr) {
+        return;
+    }
+    llvm::LLVMContext& context = module.getContext();
+    auto* type = llvm::ArrayType::get(
+        llvm::Type::getInt8Ty(context), kArtifactMarker.size());
+    auto* marker = new llvm::GlobalVariable(
+        module, type, /*isConstant=*/true,
+        llvm::GlobalValue::LinkOnceODRLinkage,
+        llvm::ConstantDataArray::getString(context, kArtifactMarker,
+                                           /*AddNull=*/false),
+        "claw.artifact.marker");
+    marker->setSection(".claw.artifact");
+    marker->setAlignment(llvm::Align(1));
+    marker->setVisibility(llvm::GlobalValue::HiddenVisibility);
+    llvm::appendToUsed(module, {marker});
+}
+
 void emitObject(llvm::Module& module, llvm::TargetMachine& machine,
                 const std::filesystem::path& output) {
+    addArtifactMarker(module);
+    verify(module);
     llvm::SmallVector<char, 0> bytes;
     llvm::raw_svector_ostream stream(bytes);
     llvm::legacy::PassManager passes;
@@ -331,6 +372,70 @@ namespace {
 // foreign faults to the previously installed handler -- under
 // a sanitizer relink that is ASan's handler, so foreign
 // SIGSEGV reporting is preserved, not swallowed.
+// True when the module already defines runtime functions,
+// i.e. it is already a merged program+runtime module -- the
+// exact output of `claw llvm --release`. Feeding that IR to
+// the sanitizer helper used to merge the runtime a second
+// time and die with LLVM's raw "symbol multiply defined"
+// linker error (integrasi30). An already-merged module needs
+// no second merge and no second whole-program transform: it
+// is marked as-is, which is the same combined-module
+// evidence, honestly labeled. A program-only module merely
+// declares claw.runtime.* functions, so declarations do not
+// count here.
+bool alreadyMergedWithRuntime(const llvm::Module& module) {
+    for (const llvm::Function& function : module) {
+        if (!function.isDeclaration() &&
+            function.getName().starts_with("claw.runtime.")) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Any other defined-symbol overlap between program and
+// runtime modules is a genuine collision (a foreign symbol
+// reusing a runtime name, say): name it clearly instead of
+// surfacing LLVM's raw multiply-defined linker error.
+void rejectDefinedSymbolOverlap(const llvm::Module& program,
+                                const llvm::Module& runtime) {
+    std::unordered_set<std::string> runtimeDefined;
+    for (const llvm::Function& function : runtime) {
+        if (!function.isDeclaration()) {
+            runtimeDefined.insert(function.getName().str());
+        }
+    }
+    for (const llvm::GlobalVariable& global : runtime.globals()) {
+        if (global.hasInitializer()) {
+            runtimeDefined.insert(global.getName().str());
+        }
+    }
+    const auto check = [&runtimeDefined](llvm::StringRef name) {
+        if (runtimeDefined.contains(name.str())) {
+            throw std::runtime_error(
+                "Cat sanitizer IR: the program module already "
+                "defines '" +
+                name.str() +
+                "', which the Claw runtime also defines, so the "
+                "two cannot be merged into one sanitizer module. "
+                "If this IR came from `claw llvm --release` it "
+                "is already the merged whole-program module and "
+                "is marked without re-merging; otherwise rename "
+                "the colliding foreign symbol.");
+        }
+    };
+    for (const llvm::Function& function : program) {
+        if (!function.isDeclaration()) {
+            check(function.getName());
+        }
+    }
+    for (const llvm::GlobalVariable& global : program.globals()) {
+        if (global.hasInitializer()) {
+            check(global.getName());
+        }
+    }
+}
+
 void markSanitizeAddress(llvm::Module& module) {
     for (llvm::Function& function : module) {
         if (function.isDeclaration()) continue;
@@ -350,7 +455,16 @@ std::string emitWholeProgramSanitizerIr(
     std::unique_ptr<llvm::Module> runtime) {
     const NativeTarget target = createNativeTarget(true);
     prepareModule(*program, target);
+    if (alreadyMergedWithRuntime(*program)) {
+        // `claw llvm --release` output: the exact merged
+        // whole-program module already. Mark it as-is; do not
+        // merge the runtime (or re-run the transform) again.
+        markSanitizeAddress(*program);
+        verify(*program);
+        return printModule(*program);
+    }
     prepareModule(*runtime, target);
+    rejectDefinedSymbolOverlap(*program, *runtime);
     applyWholeProgramTransform(*program, std::move(runtime), *target.machine);
     markSanitizeAddress(*program);
     verify(*program);
@@ -362,7 +476,16 @@ std::string emitSanitizerLibraryIr(
     std::unique_ptr<llvm::Module> runtime) {
     const NativeTarget target = createNativeTarget(true);
     prepareModule(*program, target);
+    if (alreadyMergedWithRuntime(*program)) {
+        // Already a merged program+runtime module (see
+        // emitWholeProgramSanitizerIr): mark as-is instead of
+        // merging the runtime a second time.
+        markSanitizeAddress(*program);
+        verify(*program);
+        return printModule(*program);
+    }
     prepareModule(*runtime, target);
+    rejectDefinedSymbolOverlap(*program, *runtime);
     // Library form of the same combined-module evidence: merge
     // program+runtime into one module and mark it, but do NOT
     // internalize/globaldce/optimize -- a library module has no

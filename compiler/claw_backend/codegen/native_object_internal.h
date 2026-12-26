@@ -60,7 +60,12 @@ std::string printVerifiedNativeModule(std::unique_ptr<llvm::Module> module);
 // on this IR creates no checks; that limit is sealed in
 // compiler/claw_backend/optimization/README.md, not hidden here.
 // Not user surface: no CLI/config selects this, user builds never
-// take this path.
+// take this path. Input that is already a merged program+runtime
+// module (the exact output of `claw llvm --release`, recognized
+// by defined claw.runtime.* functions) is marked as-is instead
+// of merging the runtime a second time into a raw LLVM
+// multiply-defined error; any other defined-symbol overlap with
+// the runtime is a named error naming the colliding symbol.
 std::string emitWholeProgramSanitizerIr(
     std::unique_ptr<llvm::Module> program,
     std::unique_ptr<llvm::Module> runtime);

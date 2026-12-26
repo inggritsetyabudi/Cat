@@ -34,10 +34,28 @@ bool bindFromArgument(const ResolvedType& pattern, const ResolvedType& actual,
                       std::string& conflictParam) {
     if (pattern.isGeneric && typeParams.contains(pattern.name)) {
         ResolvedType bound = actual;
-        bound.viewKind.clear();
-        bound.viewScope.clear();
-        if (bound.category == TypeCategory::View) {
-            bound.category = TypeCategory::Owned;
+        // Strip an explicit borrow the pattern asked for
+        // (`ref T` binds T from `ref Int32`, and from a plain
+        // `Int32` borrowed at the call), and an explicit
+        // borrow passed where plain `T` is expected copies
+        // out (`idt(ref n)` binds `T = Int32`). `Str` is the
+        // exception: its `ref` is intrinsic to the type, not
+        // a borrow wrapper, so `T` binds `T = Str` exactly
+        // under both plain `T` and `ref T` (a `ref Str` is
+        // the same type) -- stripping it produced an owned
+        // `Str` that then mismatched every real `Str`
+        // argument ("expected Str, got Str"). A scoped
+        // `ref[s] Str` likewise keeps its scope. An explicit
+        // `ref mut Str` borrow of a `Str` slot is a wrapper
+        // and still strips.
+        const bool intrinsicStr =
+            bound.name == "Str" && bound.viewKind == "ref";
+        if (!intrinsicStr) {
+            bound.viewKind.clear();
+            bound.viewScope.clear();
+            if (bound.category == TypeCategory::View) {
+                bound.category = TypeCategory::Owned;
+            }
         }
         const auto it = bindings.find(pattern.name);
         if (it == bindings.end()) {

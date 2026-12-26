@@ -142,9 +142,11 @@ void OwnershipChecker::checkFnDecl(FnDecl* fn) {
                 : (nonSelfParamIdx < signature->paramTypes.size()
                     ? signature->paramTypes[nonSelfParamIdx++]
                     : makeUnknownType());
-            defineTrackedVar(
-                fn->params[i].name,
-                TrackedVar{type, false, StorageState::Initialized, {}, std::nullopt});
+            TrackedVar paramState;
+            paramState.type = type;
+            paramState.storageState = StorageState::Initialized;
+            paramState.isParameter = true;
+            defineTrackedVar(fn->params[i].name, paramState);
         }
     }
 
@@ -229,6 +231,36 @@ void OwnershipChecker::consumePatternSource(const Expr* expr) {
 
     sourceState.storageState = StorageState::Moved;
     sourceState.activeBorrows.clear();
+}
+
+bool OwnershipChecker::pickBranchConsumesScrutinee(
+    const PickBranch& branch, const ResolvedType& pickedType) {
+    const PickPattern* pattern = branch.pattern.get();
+    if (!pattern || pattern->kind != PickPatternKind::Variant) {
+        // Catch-all wildcard/binding (and a missing pattern)
+        // may match a variant carrying owned storage.
+        return true;
+    }
+    const ChoiceInfo* choiceInfo =
+        semantic ? semantic->lookupChoiceForType(pickedType) : nullptr;
+    if (!choiceInfo) {
+        return true;
+    }
+    const auto variantIt = choiceInfo->variants.find(pattern->name);
+    if (variantIt == choiceInfo->variants.end()) {
+        return true;
+    }
+    const auto choiceBindings =
+        buildTypeBindings(choiceInfo->typeParams, pickedType.params);
+    for (const ResolvedType& payload :
+         variantIt->second.payloadTypes) {
+        std::unordered_set<std::string> visiting;
+        if (pickTypeContainsOwned(
+                substituteType(payload, choiceBindings), visiting)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 void OwnershipChecker::registerTuplePatternBindings(const PickPattern* pattern, const ResolvedType& type) {

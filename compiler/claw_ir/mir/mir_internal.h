@@ -238,6 +238,13 @@ bool pickConsumesScrutinee(
     const ResolvedType& pickedType,
     const std::vector<PickBranch>& branches);
 
+// Per-branch form of the same rule, mirroring
+// OwnershipChecker::pickBranchConsumesScrutinee.
+bool pickBranchConsumesScrutinee(
+    const SemanticAnalyzer& sema,
+    const ResolvedType& pickedType,
+    const PickBranch& branch);
+
 // Positional payload bindings for a flat variant branch: one entry
 // per payload pattern, "_" for a discarded payload.
 std::pair<std::vector<std::string>, std::vector<std::string>> flatPickCaseBindings(

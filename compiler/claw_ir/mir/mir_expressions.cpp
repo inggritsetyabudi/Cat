@@ -1,5 +1,6 @@
 #include "claw_ir/mir/mir_internal.h"
 
+
 #include <algorithm>
 #include <limits>
 #include <utility>
@@ -412,6 +413,9 @@ MirValue lowerExpr(
                 flatPickCaseBindingKinds(sema, pickedType, branch);
             pickCase.bindingBorrowed =
                 flatPickCaseBindingBorrowed(sema, pickedType, branch);
+            pickCase.consumesScrutinee = !pickedType ||
+                pickBranchConsumesScrutinee(
+                    sema, *pickedType, branch);
             cases.push_back(std::move(pickCase));
         }
         MirPickInst pickInst{value, cases};
@@ -803,12 +807,39 @@ MirValue lowerExpr(
                         if (source >= 2) {
                             continue;
                         }
+                        std::vector<std::string> joinedPaths;
+                        if (const auto paths =
+                                opSignature->viewReturnSourcePaths
+                                    .find(source);
+                            paths != opSignature
+                                         ->viewReturnSourcePaths
+                                         .end()) {
+                            for (const auto& path : paths->second) {
+                                std::string text;
+                                for (const std::string& step :
+                                     path) {
+                                    if (!text.empty()) text += ".";
+                                    text +=
+                                        step == "[]" ? "*" : step;
+                                }
+                                joinedPaths.push_back(
+                                    std::move(text));
+                            }
+                        }
                         if (genericDispatch && source == 0) {
                             opCall.borrowFromReceiver = true;
+                            opCall.borrowReceiverPaths =
+                                std::move(joinedPaths);
                         } else {
-                            opCall.borrowSourceArgs.push_back(
+                            const size_t argIndex =
                                 genericDispatch ? source - 1
-                                                : source);
+                                                : source;
+                            opCall.borrowSourceArgs.push_back(
+                                argIndex);
+                            if (!joinedPaths.empty()) {
+                                opCall.borrowSourcePaths[argIndex] =
+                                    std::move(joinedPaths);
+                            }
                         }
                     }
                     if (!opCall.borrowSourceArgs.empty()) {
@@ -1252,6 +1283,57 @@ MirValue lowerExpr(
                 ? std::nullopt
                 : std::optional<size_t>(borrowSourceArgs.front());
         const bool borrowFromReceiver = returnsBorrowFromReceiver;
+        // Path confinement per borrow source, from the same
+        // return equation that proved the may-set: the MIR
+        // gate records provenance at `root.<path>` so a
+        // disjoint-field mutation stays legal at build.
+        std::map<size_t, std::vector<std::string>>
+            borrowSourcePaths;
+        std::vector<std::string> borrowReceiverPaths;
+        if (callableSignature &&
+            callableSignature->viewReturnSourceProven) {
+            const auto joinPaths =
+                [](const std::set<std::vector<std::string>>& paths) {
+                    std::vector<std::string> joined;
+                    for (const auto& path : paths) {
+                        std::string text;
+                        for (const std::string& step : path) {
+                            if (!text.empty()) text += ".";
+                            text += step == "[]" ? "*" : step;
+                        }
+                        joined.push_back(std::move(text));
+                    }
+                    return joined;
+                };
+            if (borrowFromReceiver) {
+                if (const auto paths =
+                        callableSignature->viewReturnSourcePaths
+                            .find(0);
+                    paths != callableSignature
+                                 ->viewReturnSourcePaths.end()) {
+                    borrowReceiverPaths = joinPaths(paths->second);
+                }
+            }
+            for (const size_t sourceIndex : borrowSourceArgs) {
+                // args index back to signature source index:
+                // a user-method receiver rides in args[0].
+                const size_t signatureIndex =
+                    sourceIndex +
+                    (callBuiltinTag.has_value() &&
+                             callableSignature->receiverType
+                                 .has_value()
+                         ? 1
+                         : 0);
+                if (const auto paths =
+                        callableSignature->viewReturnSourcePaths
+                            .find(signatureIndex);
+                    paths != callableSignature
+                                 ->viewReturnSourcePaths.end()) {
+                    borrowSourcePaths[sourceIndex] =
+                        joinPaths(paths->second);
+                }
+            }
+        }
         // Identity only for a resolved local/imported declaration:
         // builtin, runtime print, and foreign calls keep their own
         // resolution metadata and must not claim a module symbol.
@@ -1361,6 +1443,8 @@ MirValue lowerExpr(
             inst.contractIdentity = callContractIdentity;
             inst.argParamKinds = argParamKinds;
             inst.receiverParamKind = receiverParamKind;
+            inst.borrowSourcePaths = borrowSourcePaths;
+            inst.borrowReceiverPaths = borrowReceiverPaths;
             appendInst(context, blockIndex, std::move(inst));
             appendPostCallDrops();
             return MirValue{"unit", "Unit", true};
@@ -1386,6 +1470,8 @@ MirValue lowerExpr(
         inst.contractIdentity = callContractIdentity;
         inst.argParamKinds = std::move(argParamKinds);
         inst.receiverParamKind = receiverParamKind;
+        inst.borrowSourcePaths = borrowSourcePaths;
+        inst.borrowReceiverPaths = borrowReceiverPaths;
         // Borrow provenance stamps the source indices cannot
         // express: a closure result may borrow a capture
         // or a borrow-typed argument (may-set), and a callee

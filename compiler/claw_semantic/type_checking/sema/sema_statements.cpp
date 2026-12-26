@@ -106,7 +106,8 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                         pattern->span,
                         std::nullopt,
                         bind,
-                        &pattern->backendBindingKey);
+                        &pattern->backendBindingKey,
+                        BindingOrigin::Pattern);
                 }
             };
             bindPattern(bind->tuplePattern.get(), valueType, "", true);
@@ -356,7 +357,8 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                     spanOr(tryStmt->failNameSpan, tryStmt->span),
                     std::nullopt,
                     nullptr,
-                    &tryStmt->failBindingKey);
+                    &tryStmt->failBindingKey,
+                    BindingOrigin::Try);
                 ++conditionalDepth;
                 analyzeBlock(tryStmt->failBlock.get());
                 --conditionalDepth;
@@ -390,7 +392,8 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 ? resolveViewSources(tryStmt->expr.get())
                 : std::nullopt,
             nullptr,
-            &tryStmt->backendBindingKey);
+            &tryStmt->backendBindingKey,
+            BindingOrigin::Try);
         return;
     }
 
@@ -426,7 +429,20 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             }
         } else if (auto* ident = dynamic_cast<IdentExpr*>(assign->target.get());
                    ident && assign->op == "=" &&
-                   targetType.viewKind == "ref mut") {
+                   (targetType.viewKind == "ref mut" ||
+                    // An immutable `ref` binding assigned a
+                    // pointee value is rejected for mutability
+                    // below; checking the value against the
+                    // pointee there too keeps that the single
+                    // diagnostic instead of adding a spurious
+                    // `expected ref Int32` for a plain pattern
+                    // payload (`Some(v) { v = 2 }` over
+                    // Map.get's Maybe[ref Int32]).
+                    (targetType.viewKind == "ref" &&
+                     [&] {
+                         const auto sym = lookupSymbol(ident->name);
+                         return sym && !sym->isMutable;
+                     }()))) {
             // `a = value` with `a: ref mut T` writes through
             // into the owner's slot, so the value is checked
             // against `T`, not the carrier type -- the same
@@ -439,8 +455,10 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
             const auto* borrow =
                 dynamic_cast<const BorrowExpr*>(assign->value.get());
             if (!borrow || !borrow->isMutable) {
+                ResolvedType carrier = targetType;
+                carrier.viewKind = "ref mut";
                 if (const auto pointee =
-                        refMutPointeeType(targetType)) {
+                        refMutPointeeType(carrier)) {
                     expectedValueType = *pointee;
                 }
             }
@@ -494,10 +512,12 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
         // design conflict (spec/semantics/README.md, "Konflik
         // terbuka" 3), so this only names the rejection and tutors
         // the forms that already work -- a bound `ref mut` carrier
-        // for a scalar payload, a field/index store through
-        // `get_mut(...)`, and `pick` for the `try_` forms. It must
-        // not suggest binding and replacing a whole non-scalar
-        // payload: that assignment is rejected too.
+        // written through with `cell = value` (a plain pointee
+        // copies in, an owned pointee -- Maybe/choice/Map/
+        // String/shape payload alike -- is replaced in the
+        // owner's slot with the old payload dropped exactly
+        // once), a field/index store through `get_mut(...)`, and
+        // `pick` for the `try_` forms.
         struct ArenaAccessCall {
             std::string method;
             std::string receiver;
@@ -539,24 +559,37 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                                      ", then write through it with " + write + ".";
             }
             if (lookupShapeForType(access.payload)) {
-                return viaPick ? "Hint: " + pick + "cell.field = value" + pickTail + "."
+                return viaPick ? "Hint: " + pick + "cell.field = value" + pickTail +
+                                     ", or replace the whole payload with `cell = value` "
+                                     "inside the same branch."
                                : "Hint: assign a field instead, for example `" + access.receiver +
                                      ".get_mut(id).field = value`, or bind the view first (" + bind +
-                                     ") and assign through `cell.field = value`; replacing the "
-                                     "whole payload is not supported.";
+                                     ") and replace the whole payload with `cell = value`.";
             }
             if (access.payload.name == "Array") {
-                return viaPick ? "Hint: " + pick + "cell[0] = value" + pickTail + "."
+                return viaPick ? "Hint: " + pick + "cell[0] = value" + pickTail +
+                                     ", or replace the whole payload with `cell = value` "
+                                     "inside the same branch."
                                : "Hint: assign an element instead, for example `" + access.receiver +
-                                     ".get_mut(id)[0] = value`; replacing the whole payload is "
-                                     "not supported.";
+                                     ".get_mut(id)[0] = value`, or bind the view first (" + bind +
+                                     ") and replace the whole payload with `cell = value`.";
             }
-            return viaPick ? "Hint: " + pick + "..." + pickTail +
-                                 " and mutate the payload through `cell`; replacing the whole "
-                                 "payload is not supported."
+            if (access.payload.name == "Map") {
+                return viaPick ? "Hint: " + pick + "cell = value" + pickTail +
+                                     " to replace the whole payload, or mutate it through "
+                                     "`cell` -- `cell.insert(key, value)` replaces a Map "
+                                     "value and returns the old one."
+                               : "Hint: bind the view first, for example " + bind +
+                                     ", then replace the whole payload with `cell = value`, "
+                                     "or mutate it through `cell` -- `cell.insert(key, value)` "
+                                     "replaces a Map value and returns the old one.";
+            }
+            return viaPick ? "Hint: " + pick + "cell = value" + pickTail +
+                                 " to replace the whole payload, or mutate the payload "
+                                 "through `cell`."
                            : "Hint: bind the view first, for example " + bind +
-                                 ", and mutate the payload through it; replacing the whole "
-                                 "payload is not supported.";
+                                 ", then replace the whole payload with `cell = value`, "
+                                 "or mutate the payload through `cell`.";
         };
 
         if (assign->value &&
@@ -622,14 +655,53 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 } else if (!sym->isMutable && !writeThroughRefMut && !deferredInit &&
                            !refMutRebindShape) {
                     std::string hint;
-                    if (sym->type.viewKind == "ref") {
+                    // The tutor must name a form the user can
+                    // actually write at this binding: only a
+                    // local `val` can become `var` and only a
+                    // local/parameter `ref` can become
+                    // `ref mut`. A pattern, scan, or `try`
+                    // binding has no such spelling, so it is
+                    // tutored to the owner's mutable API
+                    // instead.
+                    if (sym->type.viewKind == "ref" &&
+                        (sym->origin == BindingOrigin::Pattern ||
+                         sym->origin == BindingOrigin::Scan ||
+                         sym->origin == BindingOrigin::Try)) {
+                        hint = " Hint: '" + ident->name +
+                            "' is a read-only `ref` view bound here, and this binding "
+                            "cannot be declared `var` or `ref mut`. To change the "
+                            "value in place, mutate its owner through a mutable view "
+                            "of the owner -- for example bind `val cell = "
+                            "pool.get_mut(id)` and assign `cell = value` to replace "
+                            "an Arena/Pool payload, or `table.insert(key, value)` "
+                            "to replace a Map value (it returns the old one).";
+                    } else if (sym->type.viewKind == "ref" &&
+                               sym->origin == BindingOrigin::Parameter) {
+                        hint = " Hint: '" + ident->name +
+                            "' is a read-only `ref` parameter; declare the parameter "
+                            "`ref mut` in the signature if mutation through it is "
+                            "intended.";
+                    } else if (sym->type.viewKind == "ref") {
                         hint = " Hint: '" + ident->name +
                             "' is a read-only `ref` view; declare it `ref mut` at the source "
                             "if mutation through it is intended.";
                     } else if (sym->type.viewKind == "ref mut") {
                         hint = " Hint: mutate through the view instead, for example `" +
-                            ident->name + ".field = ...`; the view binding itself cannot "
-                            "be rebound.";
+                            ident->name + ".field = ...`, or replace the whole "
+                            "pointee with `" + ident->name + " = value`; the view "
+                            "binding itself cannot be rebound.";
+                    } else if (sym->origin == BindingOrigin::Pattern ||
+                               sym->origin == BindingOrigin::Scan ||
+                               sym->origin == BindingOrigin::Try) {
+                        hint = " Hint: this binding is immutable and cannot be "
+                            "declared `var`; bind the new value with a new `val`, "
+                            "or replace the whole payload through a mutable view "
+                            "of its owner (for example `val cell = "
+                            "pool.get_mut(id)`, then `cell = value`).";
+                    } else if (sym->origin == BindingOrigin::Parameter) {
+                        hint = " Hint: parameters are immutable; bind a mutable "
+                            "local first, for example `var next = " + ident->name +
+                            "`, and change that instead.";
                     } else {
                         hint = " Hint: declare it with `var` instead of `val` if it must "
                             "change, or bind the new value with a new `val`.";
@@ -893,11 +965,40 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                             ". " + hint,
                         "CAT0112");
                 } else {
-                    reportError(
-                        assign,
-                        "Member assignment requires mutable storage or a ref mut view. "
-                        "Hint: declare the owner with `var` instead of `val`, or take a "
-                        "`ref mut` view of it first.", "CAT0112");
+                    // A field store through a pattern/scan/try
+                    // binding (`Some(node) { node.value = 2 }`
+                    // over a borrowed payload, Map.get's
+                    // Maybe[ref Node]) cannot be fixed by
+                    // declaring that binding `var` or taking a
+                    // `ref mut` view of it: neither spelling
+                    // exists there. Tutor the owner's mutable
+                    // API instead.
+                    const auto* rootIdent =
+                        dynamic_cast<const IdentExpr*>(member->object.get());
+                    const auto rootSym = rootIdent
+                        ? lookupSymbol(rootIdent->name)
+                        : nullptr;
+                    if (rootSym &&
+                        (rootSym->origin == BindingOrigin::Pattern ||
+                         rootSym->origin == BindingOrigin::Scan ||
+                         rootSym->origin == BindingOrigin::Try)) {
+                        reportError(
+                            assign,
+                            "Member assignment requires mutable storage or a ref mut view, "
+                            "and '" + rootIdent->name +
+                                "' is a read-only view bound here that cannot be declared "
+                                "`var` or `ref mut`. Hint: mutate its owner through a "
+                                "mutable view of the owner -- for example bind `val cell = "
+                                "pool.get_mut(id)` and assign through `cell`, or replace a "
+                                "Map value with `table.insert(key, value)`.",
+                            "CAT0112");
+                    } else {
+                        reportError(
+                            assign,
+                            "Member assignment requires mutable storage or a ref mut view. "
+                            "Hint: declare the owner with `var` instead of `val`, or take a "
+                            "`ref mut` view of it first.", "CAT0112");
+                    }
                 }
             }
 
@@ -1428,7 +1529,10 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
         defineVariable(scan->itemName, itemType, false, "Duplicate scan variable: " + scan->itemName, spanOr(scan->itemSpan, scan->span),
                        typeCarriesBorrow(itemType)
                            ? resolveViewSources(scan->iterable.get())
-                           : std::nullopt);
+                           : std::nullopt,
+                       nullptr,
+                       nullptr,
+                       BindingOrigin::Scan);
         if (auto* currentScope = scopes.currentScope()) {
             if (const auto itemSymbol = currentScope->lookupLocal(scan->itemName)) {
                 itemSymbol->backendBindingKey = scan->itemBindingKey;
@@ -1446,7 +1550,11 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                 indexType,
                 false,
                 "Duplicate scan variable: " + scan->indexName,
-                spanOr(scan->indexSpan, scan->span));
+                spanOr(scan->indexSpan, scan->span),
+                std::nullopt,
+                nullptr,
+                nullptr,
+                BindingOrigin::Scan);
             if (auto* currentScope = scopes.currentScope()) {
                 if (const auto indexSymbol = currentScope->lookupLocal(scan->indexName)) {
                     indexSymbol->backendBindingKey = scan->indexBindingKey;

@@ -344,7 +344,8 @@ private:
     // decision): Pool[Node, N] with a plain Node needs no drop,
     // Pool[String, N] does. Classification follows the API, not
     // the inline-storage implementation.
-    bool typeNeedsDrop(const ResolvedType& type, std::vector<NominalExpansion>& visiting) const;
+    bool typeNeedsDrop(const ResolvedType& type, std::vector<NominalExpansion>& visiting,
+                       std::unordered_map<std::string, bool>& memo, int& taints) const;
     bool validateArenaTypesInType(const ResolvedType& type, const AstNode* node);
     // Every spelled Array[T, N] re-checked against the full
     // analysis so shape/choice/Maybe/Result element strides (which
@@ -384,6 +385,32 @@ private:
     bool satisfiesSendSync(const ResolvedType& type, const std::string& contract,
                            const std::vector<BoundInfo>& activeBounds,
                            std::vector<std::string>& visiting) const;
+    // Memoizing wrappers for the contract walks below: a
+    // two-field generic (`Pair[T] { a: T, b: T }` nested)
+    // reaches the same subterm through both fields, and
+    // re-walking it per field cost 2^depth in `claw check`.
+    bool satisfiesContractMemo(
+        const ResolvedType& type, const std::string& contract,
+        const std::vector<ResolvedType>& contractArgs,
+        const std::vector<BoundInfo>& activeBounds,
+        const std::string& contractIdentity, int depth,
+        std::unordered_map<std::string, bool>& memo) const;
+    bool satisfiesContractInner(
+        const ResolvedType& type, const std::string& contract,
+        const std::vector<ResolvedType>& contractArgs,
+        const std::vector<BoundInfo>& activeBounds,
+        const std::string& contractIdentity, int depth,
+        std::unordered_map<std::string, bool>& memo) const;
+    bool satisfiesSendSyncMemo(
+        const ResolvedType& type, const std::string& contract,
+        const std::vector<BoundInfo>& activeBounds,
+        std::vector<std::string>& visiting,
+        std::unordered_map<std::string, bool>& memo, int& taints) const;
+    bool satisfiesSendSyncInner(
+        const ResolvedType& type, const std::string& contract,
+        const std::vector<BoundInfo>& activeBounds,
+        std::vector<std::string>& visiting,
+        std::unordered_map<std::string, bool>& memo, int& taints) const;
     void checkBoundChecks(const std::vector<BoundCheck>& checks, const AstNode* node,
                           const std::string& context);
     // Tutor for a type with no Show/Default: the builtin tutor
@@ -398,7 +425,9 @@ private:
                                   const std::string& contract) const;
     std::string noShowDefaultHint(const ResolvedType& type,
                                   const std::string& contract,
-                                  std::vector<std::string>& visiting) const;
+                                  std::vector<std::string>& visiting,
+                                  std::unordered_set<std::string>& explored,
+                                  int& taints) const;
     void registerContractImpl(ContractImplInfo impl, const AstNode* node);
     void registerDerives(const ModuleDecl* module);
     void validateDeriveFields(const ModuleDecl* module);
@@ -830,7 +859,8 @@ private:
         const SourceSpan& duplicateSpan = {},
         std::optional<ViewSourceExpr> viewSources = std::nullopt,
         BindingStmt* bindingDecl = nullptr,
-        std::string* backendBindingKeyOut = nullptr);
+        std::string* backendBindingKeyOut = nullptr,
+        BindingOrigin origin = BindingOrigin::Local);
     bool isConditionLike(const ResolvedType& type) const;
     bool blockDefinitelyTerminates(const BlockStmt* block) const;
     bool stmtDefinitelyTerminates(const Stmt* stmt) const;

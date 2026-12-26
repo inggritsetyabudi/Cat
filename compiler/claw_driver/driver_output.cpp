@@ -42,10 +42,17 @@ bool streamColorEnabled(bool toStderr) {
         return false;
     }
 #if defined(_WIN32)
+    // Windows always uses plain text: no color is claimed or
+    // emitted there (Windows CLI behavior is not live-proven;
+    // the proven target is GNU/Linux x86_64).
     return false;
 #else
+    // TERM must name a color-capable terminal: unset, empty,
+    // and "dumb" are all plain (integrasi30: unset/empty used
+    // to color, contradicting the help/docs contract).
     const char* term = std::getenv("TERM");
-    return term == nullptr || std::string_view(term) != "dumb";
+    return term != nullptr && std::string_view(term) != "" &&
+           std::string_view(term) != "dumb";
 #endif
 }
 

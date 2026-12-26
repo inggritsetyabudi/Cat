@@ -123,6 +123,11 @@ struct TrackedVar {
     // for the next call, so capture moves are rejected; parameters
     // and fresh locals are per-call and may move freely.
     bool isClosureCapture = false;
+    // A function parameter (receiver included): storage the
+    // caller owns, so storing a closure that views another
+    // owner into a parameter-rooted place escapes this frame
+    // even when the viewed owner is a local of this frame.
+    bool isParameter = false;
     // Declared without an initializer (`val x: T` / `var x: T`).
     // For an immutable binding this is the deferred `val`: one
     // assignment on every path initializes it, any other
@@ -481,10 +486,17 @@ private:
     // binding (`Maybe[fn(..)]`, `Array[fn(..), 1]`, a choice or
     // shape holding the closure) is a carrier exactly like a
     // plain `fn` binding, so the wrapper cannot launder it.
+    // `targetEscapesFrame`: the receiving place is rooted at
+    // a parameter, so the closure leaves this frame with the
+    // caller: any capture token viewing an owner (a local
+    // carrier's owner, or a parameter carrier itself) is an
+    // escape, whatever the scope depths say. A static Pool
+    // claim token is exempt: the static outlives every frame.
     void checkClosureCarrierScope(const AstNode* node,
                                   const std::string& carrierKey,
                                   size_t targetDepth,
-                                  const std::string& targetName);
+                                  const std::string& targetName,
+                                  bool targetEscapesFrame = false);
     // Returning a value that holds a borrow-capture closure
     // (directly, in a container, or through a call that hands
     // it back, generic identity included) escapes every
@@ -555,6 +567,17 @@ private:
     void checkExpr(Expr* expr, bool isConsume);
     void checkCallExpr(CallExpr* call);
     void consumePatternSource(const Expr* expr);
+    // True when this pick branch actually moves/drops an
+    // owned payload out of the scrutinee: a variant whose
+    // payload contains owned storage, or a catch-all
+    // (wildcard/binding) that may match such a variant. A
+    // payload-less or plain-payload variant leaves the
+    // scrutinee value in place, so that branch starts from
+    // the pre-pick state and a write-back in every
+    // consuming branch makes the holder readable again
+    // after the pick (integrasi30 pick reinitialization).
+    bool pickBranchConsumesScrutinee(const PickBranch& branch,
+                                     const ResolvedType& pickedType);
     void registerTuplePatternBindings(const PickPattern* pattern, const ResolvedType& type);
     // Registers every binding in a pick pattern tree with its payload
     // type, recursing through nested variant and tuple patterns.

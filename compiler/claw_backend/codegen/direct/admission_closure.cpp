@@ -1051,14 +1051,18 @@ void validate_closure_create(
         if (!admitted) {
             reject_staged_capture(context, tag, capture.type, is_move);
         }
-        if (mutated && starts_with(context.function.name, "closure#")) {
-            reject_admission(context.where() + ": builtin '" + tag +
-                "' mutated capture '" + capture.text +
-                "' inside another closure is not supported by the "
-                "native backend yet: nested mutated captures are "
-                "staged. Hint: mutate a scalar in the outer function "
-                "and capture it by `move` there today.");
-        }
+        // A mutated capture created inside another closure
+        // (nested mutated capture) copies the outer
+        // environment slot's current value into the inner
+        // environment, exactly like a plain move capture at
+        // the top level: the inner slot then persists across
+        // inner calls, and the outer slot keeps its own
+        // value for the next outer call. Owned captures
+        // never reach here mutated-and-nested: the frontend
+        // rejects moving an owned capture out of a repeatable
+        // closure (CAT0201), and a borrow capture mutation is
+        // CAT0114, so only plain/copyable slots take this
+        // path and nothing drops twice.
         validate_value(context, capture, inner_type, "closure capture");
         if (normalize_direct_type(outlined->params[i].type) != capture_type) {
             reject_admission(context.where() + ": builtin '" + tag +
