@@ -143,6 +143,15 @@ std::vector<std::filesystem::path> ProjectLoader::stdlibSearchRoots() const {
                 line = line.substr(first);
                 const std::string key = "default-toolchain";
                 if (line.rfind(key, 0) != 0) continue;
+                // The key must end here: a different key that
+                // merely starts with it (default-toolchain-foo)
+                // is not the selection.
+                if (line.size() > key.size() &&
+                    line[key.size()] != ' ' &&
+                    line[key.size()] != '\t' &&
+                    line[key.size()] != '=') {
+                    continue;
+                }
                 const size_t equalPos = line.find('=', key.size());
                 if (equalPos == std::string::npos) continue;
                 const size_t open = line.find('"', equalPos);

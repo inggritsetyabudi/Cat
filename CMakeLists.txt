@@ -79,6 +79,20 @@ endif()
 
 include(compiler/claw_cmake/DriverSources.cmake)
 add_executable(claw ${CLAW_DRIVER_SOURCES})
+# Paw, the separate package manager (ratified 2026-12-31): its
+# own binary beside claw, no LLVM, no frontend link. Stage one
+# is `paw fetch` for git dependencies pinned by tag or rev; it
+# owns ~/.paw and writes paw.lock so `claw build` stays offline.
+add_executable(paw
+    compiler/claw_tools/package_manager/paw_main.cpp
+    compiler/claw_tools/package_manager/paw_fetch.cpp
+    compiler/claw_tools/package_manager/paw_manifest.cpp
+    compiler/claw_tools/package_manager/paw_sha256.cpp)
+target_include_directories(paw PRIVATE compiler)
+target_compile_definitions(paw PRIVATE PAW_VERSION="${PROJECT_VERSION}")
+# CI builds the claw target before ctest; keep paw beside it so
+# the package suites always find the matching fetch tool.
+add_dependencies(claw paw)
 if(CLAW_BUILD_FUZZ_HARNESS)
     # The instrumented frontend is linked into claw in this build
     # directory; it needs the sanitizer runtimes at link time even

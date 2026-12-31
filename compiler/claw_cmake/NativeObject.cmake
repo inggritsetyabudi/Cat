@@ -190,6 +190,18 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/compiler/claw_tests/cli/run_package_tests.py"
         --compiler "$<TARGET_FILE:claw>")
     set_tests_properties(package-path-dependency PROPERTIES TIMEOUT 300)
+    # Paw fetch stage one: local git fixtures (file://, no
+    # network) fetched into a temp PAW_HOME, then the consumer
+    # builds/runs offline through paw.lock + cache.
+    add_test(NAME paw-fetch COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/compiler/claw_tests/cli/run_paw_fetch_tests.py"
+        --compiler "$<TARGET_FILE:claw>"
+        --paw "$<TARGET_FILE:paw>")
+    set_tests_properties(paw-fetch PROPERTIES TIMEOUT 300)
+    add_test(NAME claw-installer COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/compiler/claw_tests/cli/run_installer_tests.py"
+        --compiler "$<TARGET_FILE:claw>")
+    set_tests_properties(claw-installer PROPERTIES TIMEOUT 300)
     add_test(NAME public-examples-default COMMAND "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/compiler/claw_tests/docs/run_example_tests.py"
         --compiler "$<TARGET_FILE:claw>")

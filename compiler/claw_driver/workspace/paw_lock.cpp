@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <functional>
 #include <system_error>
 #include <utility>
 
@@ -12,8 +13,9 @@
 //   manifest (claw.toml; there is no paw.toml), writes
 //   paw.lock beside it, and owns ~/.paw (PAW_HOME overrides).
 // - claw never touches the network and never writes ~/.paw.
-//   A version-only dependency resolves from paw.lock to the
-//   immutable cache folder
+//   A locked dependency (registry version, or git pinned by
+//   tag/rev) resolves from paw.lock to the immutable cache
+//   folder
 //   $PAW_HOME/cache/packages/<name>-<version>-<sha256>/,
 //   whose lib.cat gate is then loaded exactly like a path
 //   dependency. A missing or invalid lockfile, lock entry or
@@ -23,14 +25,15 @@
 //   ~/.paw, at build time or otherwise.
 //
 // What claw verifies here is identity: the lock entry matches
-// the manifest's exact version, the cache folder name carries
-// the locked name/version/checksum, and the cached claw.toml
-// agrees (name, version, entry = "lib.cat") with a root
-// lib.cat present. Verifying that the cached *contents* hash
-// to the locked SHA-256 is Paw's fetch-time job (the checksum
-// algorithm over the package tree is defined with Paw's
-// extraction rules); claw does not pretend to re-verify bytes
-// it has no canonical tree hash for yet.
+// the manifest declaration (exact version for the registry
+// form; git URL, and the pinned revision when rev-pinned, for
+// the git form), the cache folder name carries the locked
+// name/version/checksum, and the cached claw.toml agrees
+// (name, version, entry = "lib.cat") with a root lib.cat
+// present. Verifying that the cached *contents* hash to the
+// locked SHA-256 is Paw's fetch-time job (the canonical tree
+// checksum and extraction rules are defined with `paw fetch`,
+// i73); claw does not re-hash bytes at build time.
 
 namespace claw::workspace {
 
@@ -127,7 +130,24 @@ bool parseLockString(const std::string& value, std::string* out) {
 std::optional<std::filesystem::path> envPath(const char* name) {
     const char* value = std::getenv(name);
     if (value == nullptr || *value == '\0') return std::nullopt;
-    return std::filesystem::path(value);
+    std::string text(value);
+    // A quoted "~/..." in a shell profile or CI variable is
+    // not expanded by the shell; expand the one leading form
+    // here so PAW_HOME="~/paw" names the same home as ~/.paw
+    // instead of a literal "~" folder under the cwd. A
+    // relative home otherwise resolves against the cwd (the
+    // searched absolute path is named in diagnostics).
+    if (text == "~" || text.rfind("~/", 0) == 0 ||
+        text.rfind("~\\", 0) == 0) {
+        const char* home = std::getenv("HOME");
+        if (home == nullptr || *home == '\0') {
+            home = std::getenv("USERPROFILE");
+        }
+        if (home != nullptr && *home != '\0') {
+            text = std::string(home) + text.substr(1);
+        }
+    }
+    return std::filesystem::path(text);
 }
 
 } // namespace
@@ -167,7 +187,7 @@ const std::vector<PawLockEntry>& ProjectLoader::pawLock(
     std::error_code ec;
     if (!std::filesystem::is_regular_file(lockPath, ec)) {
         throwDiagnostic(importerPath, "module",
-            "This project declares a version dependency but has "
+            "This project declares a locked dependency but has "
             "no paw.lock at '" + lockPath.string() +
             "'. claw build is offline and never downloads "
             "packages. Hint: run `paw fetch` in '" + root.string() +
@@ -390,19 +410,202 @@ const std::vector<PawLockEntry>& ProjectLoader::pawLock(
             }
         }
     }
+    // The locked graph is a DAG: a dependency cycle is not a
+    // graph Paw can resolve (one name, one version, and no
+    // package may need itself to build), so a cyclic lock is
+    // invalid even when no import walks the cycle.
+    {
+        std::vector<int> state(entries.size(), 0);
+        std::function<bool(size_t)> visit =
+            [&](size_t index) -> bool {
+            state[index] = 1;
+            for (const auto& dep : entries[index].dependencies) {
+                const std::string depName =
+                    dep.substr(0, dep.find(' '));
+                const auto it = std::find_if(
+                    entries.begin(), entries.end(),
+                    [&](const PawLockEntry& candidate) {
+                        return candidate.name == depName;
+                    });
+                const size_t depIndex = static_cast<size_t>(
+                    it - entries.begin());
+                if (state[depIndex] == 1) {
+                    fail(1, "the locked graph has a dependency "
+                            "cycle through '" + depName +
+                            "'; packages must form a DAG.");
+                }
+                if (state[depIndex] == 0 && !visit(depIndex)) {
+                    return false;
+                }
+            }
+            state[index] = 2;
+            return true;
+        };
+        for (size_t i = 0; i < entries.size(); ++i) {
+            if (state[i] == 0) visit(i);
+        }
+    }
     project.pawLockPath = lockPath;
     pawLockEntries = std::move(entries);
     return *pawLockEntries;
 }
 
-size_t ProjectLoader::ensureVersionDependency(
+std::pair<std::filesystem::path, ProjectConfig>
+ProjectLoader::validateCachePackage(
+    const PawLockEntry& entry,
+    const std::filesystem::path& importerPath, SourceSpan span) {
+    const auto cacheRoot = normalizePath(
+        pawHomeDir() / "cache" / "packages" /
+        (entry.name + "-" + entry.version + "-" + entry.sha256));
+    std::error_code ec;
+    if (std::filesystem::is_symlink(cacheRoot, ec) ||
+        !std::filesystem::is_directory(cacheRoot, ec) ||
+        !hasProjectManifest(cacheRoot)) {
+        throwDiagnostic(importerPath, "module",
+            "Locked package '" + entry.name + " " + entry.version +
+            "' is not in the Paw cache at '" +
+            cacheRoot.string() +
+            "'. claw build is offline and never downloads "
+            "packages. Hint: run `paw fetch` to fill the cache "
+            "(PAW_HOME selects the cache home, default "
+            "~/.paw), then build again.",
+            span);
+    }
+    if (validatedCacheRoots.count(cacheRoot.string()) == 0) {
+        // The cache is immutable and checksum-named: nothing
+        // inside it may link out. A symlinked manifest,
+        // lib.cat or submodule would let the folder named by
+        // one checksum load bytes from anywhere on disk, so
+        // the whole tree is walked once per load and any link
+        // (or non-file entry) is named. PAW_HOME itself may
+        // be a symlink -- that is the user's home, not a
+        // package escaping its checksum.
+        for (const auto& item :
+             std::filesystem::recursive_directory_iterator(
+                 cacheRoot, ec)) {
+            std::error_code itemEc;
+            if (item.is_symlink(itemEc) ||
+                (!item.is_regular_file(itemEc) &&
+                 !item.is_directory(itemEc))) {
+                throwDiagnostic(importerPath, "module",
+                    "Cached package '" + entry.name + "' at '" +
+                    cacheRoot.string() + "' contains '" +
+                    item.path().lexically_relative(cacheRoot)
+                        .string() +
+                    "', which is not a regular file; the "
+                    "immutable cache holds plain source only, "
+                    "with no links out of the package. Hint: "
+                    "run `paw fetch` to restore the cache, or "
+                    "delete that cache folder and fetch again.",
+                    span);
+            }
+        }
+        if (ec) {
+            throwDiagnostic(importerPath, "module",
+                "Cached package '" + entry.name + "' at '" +
+                cacheRoot.string() +
+                "' cannot be read. Hint: run `paw fetch` to "
+                "restore the cache.",
+                span);
+        }
+    }
+    ProjectConfig config = loadProjectConfig(cacheRoot / "claw.toml");
+    if (config.name != entry.name ||
+        config.version != entry.version ||
+        config.entry != "lib.cat") {
+        throwDiagnostic(importerPath, "module",
+            "Cached package at '" + cacheRoot.string() +
+            "' does not match paw.lock: it declares name '" +
+            config.name + "', version " + config.version +
+            ", entry \"" + config.entry + "\", but the lock "
+            "pins '" + entry.name + " " + entry.version +
+            "' as a library package. Hint: the cache is "
+            "immutable; run `paw fetch` to restore it, or "
+            "delete that cache folder and fetch again.",
+            span);
+    }
+    if (!std::filesystem::is_regular_file(cacheRoot / "lib.cat", ec)) {
+        throwDiagnostic(importerPath, "module",
+            "Cached package '" + entry.name + "' at '" +
+            cacheRoot.string() +
+            "' has no root lib.cat. Hint: run `paw fetch` to "
+            "restore the cache package.",
+            span);
+    }
+    // The cached manifest's own dependencies must be exactly
+    // the locked graph edges: a path dependency inside the
+    // cache would resolve relative to the cache folder and
+    // load a package outside the locked graph entirely, and
+    // a locked dependency the lock does not cover is not the
+    // locked package. A registry form pins its edge version
+    // directly; a git form's edge version is the locked one,
+    // and the locked source must match the declared git URL
+    // (and rev, when rev-pinned; a tag accepts the revision
+    // Paw resolved at fetch time).
+    const auto& entries = pawLock(importerPath, span);
+    std::vector<std::string> declared;
+    for (const auto& [depName, depSpec] : config.dependencies) {
+        if (!depSpec.path.empty()) {
+            throwDiagnostic(importerPath, "module",
+                "Cached package '" + entry.name +
+                "' declares path dependency '" + depName +
+                "'; a cache package may only depend on locked "
+                "dependencies, never on a folder outside the "
+                "Paw cache. Hint: run `paw fetch` to restore "
+                "the cache; a fetched package declares git or "
+                "version dependencies, never path "
+                "dependencies.",
+                span);
+        }
+        if (depSpec.git.empty()) {
+            declared.push_back(depName + " " + depSpec.version);
+            continue;
+        }
+        const auto depIt = std::find_if(
+            entries.begin(), entries.end(),
+            [&](const PawLockEntry& candidate) {
+                return candidate.name == depName;
+            });
+        const std::string wantPrefix = "git+" + depSpec.git + "#";
+        if (depIt == entries.end() ||
+            depIt->source.rfind(wantPrefix, 0) != 0 ||
+            (!depSpec.rev.empty() &&
+             depIt->source != wantPrefix + depSpec.rev)) {
+            throwDiagnostic(importerPath, "module",
+                "Cached package '" + entry.name +
+                "' declares git dependency '" + depName +
+                "' (" + depSpec.git +
+                ") that paw.lock does not pin from that "
+                "source; the lockfile must cover the whole "
+                "graph. Hint: run `paw fetch` to re-resolve "
+                "and restore the cache.",
+                span);
+        }
+        declared.push_back(depName + " " + depIt->version);
+    }
+    std::sort(declared.begin(), declared.end());
+    if (declared != entry.dependencies) {
+        throwDiagnostic(importerPath, "module",
+            "Cached package '" + entry.name +
+            "' declares locked dependencies that paw.lock "
+            "does not cover for it; the lockfile must cover "
+            "the whole graph. Hint: run `paw fetch` to "
+            "re-resolve and restore the cache.",
+            span);
+    }
+    validatedCacheRoots.insert(cacheRoot.string());
+    return {cacheRoot, std::move(config)};
+}
+
+size_t ProjectLoader::ensureLockedDependency(
     size_t importerPackage, const std::string& name,
     const std::filesystem::path& importerPath, SourceSpan span,
     bool registerPackage) {
     const auto& importer = project.packages[importerPackage];
     const DependencySpec spec =
         importer.config->dependencies.find(name)->second;
-    if (!isExactVersion(spec.version)) {
+    const bool gitForm = !spec.git.empty();
+    if (!gitForm && !isExactVersion(spec.version)) {
         throwDiagnostic(importerPath, "module",
             "Version dependency '" + name + "' declares '" +
             spec.version + "', which is not an exact "
@@ -418,15 +621,44 @@ size_t ProjectLoader::ensureVersionDependency(
         [&](const PawLockEntry& entry) { return entry.name == name; });
     if (entryIt == entries.end()) {
         throwDiagnostic(importerPath, "module",
-            "Version dependency '" + name + " " + spec.version +
-            "' is not in paw.lock. claw build is offline and "
+            (gitForm ? "Git dependency '" + name + "' (" +
+                           spec.git + ")"
+                     : "Version dependency '" + name + " " +
+                           spec.version + "'") +
+            " is not in paw.lock. claw build is offline and "
             "never downloads packages. Hint: run `paw fetch` "
             "(Paw resolves claw.toml, updates paw.lock and fills "
             "the package cache), then build again.",
             span);
     }
     const PawLockEntry entry = *entryIt;
-    if (entry.version != spec.version) {
+    if (gitForm) {
+        // The lock must pin the declared git source: same URL,
+        // and the same revision when the declaration pins a
+        // rev. A tag declaration accepts the revision Paw
+        // resolved it to at fetch time; a moved tag is only
+        // visible to the next `paw fetch`, never guessed here.
+        const std::string wantPrefix = "git+" + spec.git + "#";
+        const bool sameUrl =
+            entry.source.rfind(wantPrefix, 0) == 0;
+        const bool sameRev =
+            spec.rev.empty() ||
+            entry.source == wantPrefix + spec.rev;
+        if (!sameUrl || !sameRev) {
+            throwDiagnostic(importerPath, "module",
+                "Git dependency '" + name + "' declares " +
+                spec.git +
+                (spec.rev.empty()
+                     ? " tag " + spec.tag
+                     : " rev " + spec.rev) +
+                " in claw.toml but paw.lock pins source '" +
+                entry.source +
+                "'; the lockfile is stale. Hint: run "
+                "`paw fetch` to re-resolve, or align the "
+                "declaration in claw.toml with paw.lock.",
+                span);
+        }
+    } else if (entry.version != spec.version) {
         throwDiagnostic(importerPath, "module",
             "Version dependency '" + name + "' declares " +
             spec.version + " in claw.toml but paw.lock pins " +
@@ -435,9 +667,12 @@ size_t ProjectLoader::ensureVersionDependency(
             "version in claw.toml with paw.lock.",
             span);
     }
-    const auto cacheRoot = normalizePath(
-        pawHomeDir() / "cache" / "packages" /
-        (entry.name + "-" + entry.version + "-" + entry.sha256));
+    // Identity is validated even when the package is already
+    // registered (a path declaration may have reached the
+    // same folder first without the cache checks); the walk
+    // itself is cached per root in validateCachePackage.
+    auto [cacheRoot, config] =
+        validateCachePackage(entry, importerPath, span);
     const auto byName = packageIndexByName.find(name);
     if (byName != packageIndexByName.end()) {
         if (project.packages[byName->second].root != cacheRoot) {
@@ -452,61 +687,6 @@ size_t ProjectLoader::ensureVersionDependency(
                 span);
         }
         return byName->second;
-    }
-    std::error_code ec;
-    if (!std::filesystem::is_directory(cacheRoot, ec) ||
-        !hasProjectManifest(cacheRoot)) {
-        throwDiagnostic(importerPath, "module",
-            "Locked package '" + name + " " + entry.version +
-            "' is not in the Paw cache at '" +
-            cacheRoot.string() +
-            "'. claw build is offline and never downloads "
-            "packages. Hint: run `paw fetch` to fill the cache "
-            "(PAW_HOME selects the cache home, default "
-            "~/.paw), then build again.",
-            span);
-    }
-    ProjectConfig config = loadProjectConfig(cacheRoot / "claw.toml");
-    if (config.name != name || config.version != entry.version ||
-        config.entry != "lib.cat") {
-        throwDiagnostic(importerPath, "module",
-            "Cached package at '" + cacheRoot.string() +
-            "' does not match paw.lock: it declares name '" +
-            config.name + "', version " + config.version +
-            ", entry \"" + config.entry + "\", but the lock "
-            "pins '" + name + " " + entry.version +
-            "' as a library package. Hint: the cache is "
-            "immutable; run `paw fetch` to restore it, or "
-            "delete that cache folder and fetch again.",
-            span);
-    }
-    if (!std::filesystem::is_regular_file(cacheRoot / "lib.cat", ec)) {
-        throwDiagnostic(importerPath, "module",
-            "Cached package '" + name + "' at '" +
-            cacheRoot.string() +
-            "' has no root lib.cat. Hint: run `paw fetch` to "
-            "restore the cache package.",
-            span);
-    }
-    // The cached manifest's own version dependencies must be
-    // exactly the locked graph edges: a cache package that
-    // declares more (or different) version dependencies than
-    // paw.lock covers is not the locked package.
-    std::vector<std::string> declared;
-    for (const auto& [depName, depSpec] : config.dependencies) {
-        if (depSpec.path.empty()) {
-            declared.push_back(depName + " " + depSpec.version);
-        }
-    }
-    std::sort(declared.begin(), declared.end());
-    if (declared != entry.dependencies) {
-        throwDiagnostic(importerPath, "module",
-            "Cached package '" + name +
-            "' declares version dependencies that paw.lock "
-            "does not cover for it; the lockfile must cover "
-            "the whole graph. Hint: run `paw fetch` to "
-            "re-resolve and restore the cache.",
-            span);
     }
     if (!registerPackage) return 0;
     LoadedPackage package;
@@ -528,7 +708,7 @@ size_t ProjectLoader::ensureVersionDependency(
     return index;
 }
 
-void ProjectLoader::validateRootVersionDependencies(
+void ProjectLoader::validateRootLockedDependencies(
     const std::filesystem::path& root) {
     if (!project.config.has_value()) return;
     // Sorted for a deterministic first diagnostic.
@@ -542,32 +722,19 @@ void ProjectLoader::validateRootVersionDependencies(
         // Validate without registering: an unused declared
         // dependency must not pull its [link] libraries or
         // sources into the build (same rule as path deps).
-        ensureVersionDependency(0, name, root / "claw.toml",
+        ensureLockedDependency(0, name, root / "claw.toml",
                                 SourceSpan{}, false);
     }
-    // The whole locked graph must be in the cache, not only
-    // the direct dependencies: `paw fetch` fills all of it,
-    // and a half-filled cache fails here by name instead of
-    // halfway through a later import.
+    // The whole locked graph must be in the cache with its
+    // locked identity, not only the direct dependencies:
+    // `paw fetch` fills all of it, and a half-filled or
+    // mismatched cache fails here by name instead of halfway
+    // through a later import -- or never, when the mismatched
+    // package is declared but not imported.
     const auto& entries = pawLock(root / "claw.toml", SourceSpan{});
     for (const auto& entry : entries) {
-        const auto cacheRoot = normalizePath(
-            pawHomeDir() / "cache" / "packages" /
-            (entry.name + "-" + entry.version + "-" +
-             entry.sha256));
-        std::error_code ec;
-        if (!std::filesystem::is_directory(cacheRoot, ec) ||
-            !hasProjectManifest(cacheRoot)) {
-            throwDiagnostic(root / "claw.toml", "module",
-                "Locked package '" + entry.name + " " +
-                entry.version +
-                "' is not in the Paw cache at '" +
-                cacheRoot.string() +
-                "'. claw build is offline and never downloads "
-                "packages. Hint: run `paw fetch` to fill the "
-                "cache (PAW_HOME selects the cache home, "
-                "default ~/.paw), then build again.");
-        }
+        validateCachePackage(entry, root / "claw.toml",
+                             SourceSpan{});
     }
 }
 

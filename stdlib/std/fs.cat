@@ -78,6 +78,8 @@ foreign c {
     fn stat(path: raw cstr, buf: raw mutbytes) -> int32
 }
 
+import std.string.{ decode_utf8 }
+
 // The honest category of an `IoError`, from its OS code:
 // ENOENT (2) is `not_found`, EPERM (1) and EACCES (13) are
 // `permission_denied`, EINTR (4) is `interrupted`, EEXIST
@@ -339,80 +341,26 @@ implements File {
     }
 
     // Read to end of file as text. The bytes are validated as
-    // strict UTF-8 (overlong forms, surrogates, values above
-    // U+10FFFF and truncated sequences are `invalid_utf8`,
-    // never a `String` with a broken invariant) and decoded
-    // scalar by scalar, so a multibyte character split across
-    // the internal chunk boundary is exact.
+    // strict UTF-8 by the one shared `std.string` decoder
+    // (overlong forms, surrogates, values above U+10FFFF and
+    // truncated sequences are `invalid_utf8`, never a
+    // `String` with a broken invariant), so a multibyte
+    // character split across the internal chunk boundary is
+    // exact. Decoding the assembled bytes through
+    // `StringBuilder` keeps this linear; appending one scalar
+    // at a time to a growing `String` would recopy the whole
+    // text per scalar.
     share fn read_text(self: ref) -> result[string, IoError] {
         val bytes = self.read_bytes()
         pick bytes {
             Fail(e) { return Fail(e) }
             Ok(data) {
-                var out = "".to_string()
-                var code: uint32 = 0
-                var need: int32 = 0
-                var low: uint32 = 128
-                var high: uint32 = 191
-                var index: usize = 0
-                loop index < data.len() {
-                    val b: uint32 = data[index] as uint32
-                    index += 1
-                    if need > 0 {
-                        if b < low or b > high {
-                            return Fail(invalid_utf8)
-                        }
-                        code = (code << 6) | (b & 63)
-                        need -= 1
-                        low = 128
-                        high = 191
-                        if need == 0 {
-                            val scalar = char.from(code)
-                            pick scalar {
-                                Some(c) { out = f"{out}{c}" }
-                                None { return Fail(invalid_utf8) }
-                            }
-                        }
-                    } else if b < 128 {
-                        val scalar = char.from(b)
-                        pick scalar {
-                            Some(c) { out = f"{out}{c}" }
-                            None { return Fail(invalid_utf8) }
-                        }
-                    } else if b >= 194 and b <= 223 {
-                        code = b & 31
-                        need = 1
-                    } else if b == 224 {
-                        code = b & 15
-                        need = 2
-                        low = 160
-                    } else if b >= 225 and b <= 236 {
-                        code = b & 15
-                        need = 2
-                    } else if b == 237 {
-                        code = b & 15
-                        need = 2
-                        high = 159
-                    } else if b >= 238 and b <= 239 {
-                        code = b & 15
-                        need = 2
-                    } else if b == 240 {
-                        code = b & 7
-                        need = 3
-                        low = 144
-                    } else if b >= 241 and b <= 243 {
-                        code = b & 7
-                        need = 3
-                    } else if b == 244 {
-                        code = b & 7
-                        need = 3
-                        high = 143
-                    } else {
-                        return Fail(invalid_utf8)
-                    }
+                val view = data.span()
+                val decoded = decode_utf8(view)
+                pick decoded {
+                    Some(text) { return Ok(text) }
+                    None { return Fail(invalid_utf8) }
                 }
-                if need != 0 { return Fail(invalid_utf8) }
-                return Ok(out)
             }
         }
     }

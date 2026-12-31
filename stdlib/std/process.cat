@@ -48,6 +48,37 @@ share choice ProcessError {
     current_dir_failed(int32)
 }
 
+// Size `buffer` to exactly `n` bytes after a copy-out call
+// reported the value's real length: grow with placeholder
+// bytes when the value is longer than the buffer offered,
+// shrink by popping when it is shorter. Returns true when
+// the buffer now holds the whole value (the reported length
+// matched what was offered, or the shrink finished it) and
+// false when it only grew, so the caller must copy again
+// into the larger buffer -- a value that grows between the
+// sizing call and the copy call is re-fetched, never
+// truncated. There is no `Vec` resize/truncate surface yet,
+// so the sizing is spelled with push/pop.
+fn resize_to_reported(buffer: ref mut vec[uint8], n: int64) -> bool {
+    if (n as usize) == buffer.len() {
+        return true
+    }
+    if (n as usize) > buffer.len() {
+        loop buffer.len() < (n as usize) {
+            buffer.push(0)
+        }
+        return false
+    }
+    loop buffer.len() > (n as usize) {
+        val dropped = buffer.pop()
+        pick dropped {
+            Some(_) { }
+            None { }
+        }
+    }
+    return true
+}
+
 // Copy argument `index` out as owned bytes; `None` when the
 // runtime has no such argument.
 fn fetch_arg(index: int64) -> maybe[vec[uint8]] {
@@ -57,22 +88,7 @@ fn fetch_arg(index: int64) -> maybe[vec[uint8]] {
         var n: int64 = 0 - 1
         raw { n = cat_process_arg_copy(index, buffer.as_mut_bytes()) }
         if n < 0 { return None }
-        if (n as usize) == buffer.len() {
-            done = true
-        } else if (n as usize) > buffer.len() {
-            loop buffer.len() < (n as usize) {
-                buffer.push(0)
-            }
-        } else {
-            loop buffer.len() > (n as usize) {
-                val dropped = buffer.pop()
-                pick dropped {
-                    Some(_) { }
-                    None { }
-                }
-            }
-            done = true
-        }
+        done = resize_to_reported(ref mut buffer, n)
     }
     return Some(buffer)
 }
@@ -92,22 +108,7 @@ fn fetch_env(name: ref str) -> maybe[vec[uint8]] {
             Ok(p) { raw { n = cat_process_env_copy(p, buffer.as_mut_bytes()) } }
         }
         if n < 0 { return None }
-        if (n as usize) == buffer.len() {
-            done = true
-        } else if (n as usize) > buffer.len() {
-            loop buffer.len() < (n as usize) {
-                buffer.push(0)
-            }
-        } else {
-            loop buffer.len() > (n as usize) {
-                val dropped = buffer.pop()
-                pick dropped {
-                    Some(_) { }
-                    None { }
-                }
-            }
-            done = true
-        }
+        done = resize_to_reported(ref mut buffer, n)
     }
     return Some(buffer)
 }
@@ -244,22 +245,7 @@ share fn current_dir() -> result[string, ProcessError] {
             // length.
             return Fail(current_dir_failed(((0 as int64) - n - (1 as int64)) as int32))
         }
-        if (n as usize) == buffer.len() {
-            done = true
-        } else if (n as usize) > buffer.len() {
-            loop buffer.len() < (n as usize) {
-                buffer.push(0)
-            }
-        } else {
-            loop buffer.len() > (n as usize) {
-                val dropped = buffer.pop()
-                pick dropped {
-                    Some(_) { }
-                    None { }
-                }
-            }
-            done = true
-        }
+        done = resize_to_reported(ref mut buffer, n)
     }
     val view = buffer.span()
     val decoded = decode_utf8(view)

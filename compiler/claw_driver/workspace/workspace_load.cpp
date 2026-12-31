@@ -408,7 +408,7 @@ LoadedProject ProjectLoader::load(const std::filesystem::path& inputPath) {
         // and the Paw cache before any source loads: claw is
         // offline, so a missing lock/cache is the `paw fetch`
         // tutor here, not an opaque binding later.
-        validateRootVersionDependencies(root);
+        validateRootLockedDependencies(root);
         std::filesystem::path entry;
         bool entryIsLibraryRoot = false;
         if (entryFile != nullptr) {

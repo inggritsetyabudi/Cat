@@ -138,6 +138,20 @@ implements StringBuilder {
     }
 
     share fn append_char(self: ref mut, c: Char) {
+        // Coalesce directly into the last chunk when it has
+        // room: one allocation for the merged chunk instead
+        // of a one-Char `String` that is then copied again
+        // into the merge. `decode_utf8` appends one Char per
+        // scalar, so this is the hot path of text decoding.
+        if not self.chunks.is_empty() {
+            val last = self.chunks.len() - 1
+            if self.chunks[last].len() < coalesce_threshold {
+                val merged = f"{self.chunks[last]}{c}"
+                self.len_bytes += merged.len() - self.chunks[last].len()
+                val _ = self.chunks.replace(last, merged)
+                return
+            }
+        }
         self.push_chunk(f"{c}")
     }
 
@@ -161,8 +175,23 @@ implements StringBuilder {
         if self.chunks.is_empty() {
             return "".to_string()
         }
+        // The common small builder coalesced into one chunk:
+        // move it out with no copy at all. Partial moves of a
+        // shape field are not supported, so the multi-chunk
+        // path below still clones the chunk list into the
+        // first join level; the odd element of a level and
+        // the final result move out through `replace`/`pop`
+        // instead of cloning again.
+        var builder = self
+        if builder.chunks.len() == 1 {
+            val only = builder.chunks.pop()
+            pick only {
+                Some(text) { return text }
+                None { return "".to_string() }
+            }
+        }
         var level: Vec[String] = Vec[String].default()
-        scan chunk over self.chunks {
+        scan chunk over builder.chunks {
             level.push(chunk.clone())
         }
         loop level.len() > 1 {
@@ -173,13 +202,17 @@ implements StringBuilder {
                     next.push(f"{level[i]}{level[i + 1]}")
                     i += 2
                 } else {
-                    next.push(level[i].clone())
+                    next.push(level.replace(i, "".to_string()))
                     i += 1
                 }
             }
             level = next
         }
-        return f"{level[0]}"
+        val joined = level.pop()
+        pick joined {
+            Some(text) { return text }
+            None { return "".to_string() }
+        }
     }
 
     fn push_chunk(self: ref mut, chunk: String) {
@@ -203,6 +236,50 @@ implements StringBuilder {
 // the rendering is exactly `value.show()`.
 share fn append_show[T](builder: ref mut StringBuilder, value: ref T) with T: Show {
     builder.append_string(value.show())
+}
+
+// One non-ASCII UTF-8 lead byte, classified once for the
+// three decoders in this module (`chars`, `decode_utf8`,
+// `decode_utf8_lossy`): how many continuation bytes follow,
+// the scalar bits the lead carries, and the allowed range
+// of the first continuation byte. The narrowed ranges are
+// what reject overlong forms (224, 240), surrogates (237)
+// and values above U+10FFFF (244) before any scalar is
+// built. `None` is a byte that can never lead a scalar
+// (a continuation byte, 192/193, or 245 and above).
+shape LeadByte {
+    need: Int32
+    code: UInt32
+    low: UInt32
+    high: UInt32
+}
+
+fn classify_lead(b: UInt32) -> Maybe[LeadByte] {
+    if b >= 194 and b <= 223 {
+        return Some(LeadByte { need: 1, code: b & 31, low: 128, high: 191 })
+    }
+    if b == 224 {
+        return Some(LeadByte { need: 2, code: b & 15, low: 160, high: 191 })
+    }
+    if b >= 225 and b <= 236 {
+        return Some(LeadByte { need: 2, code: b & 15, low: 128, high: 191 })
+    }
+    if b == 237 {
+        return Some(LeadByte { need: 2, code: b & 15, low: 128, high: 159 })
+    }
+    if b >= 238 and b <= 239 {
+        return Some(LeadByte { need: 2, code: b & 15, low: 128, high: 191 })
+    }
+    if b == 240 {
+        return Some(LeadByte { need: 3, code: b & 7, low: 144, high: 191 })
+    }
+    if b >= 241 and b <= 243 {
+        return Some(LeadByte { need: 3, code: b & 7, low: 128, high: 191 })
+    }
+    if b == 244 {
+        return Some(LeadByte { need: 3, code: b & 7, low: 128, high: 143 })
+    }
+    return None
 }
 
 // The Unicode scalar values of `text`, in order. Cat has no
@@ -254,56 +331,20 @@ share fn chars(text: Str) -> Vec[Char] {
             }
             if b < 128 {
                 push_scalar(ref mut out, b)
-            } else if b >= 194 and b <= 223 {
-                code = b & 31
-                need = 1
-                pending = 1
-                low = 128
-                high = 191
-            } else if b == 224 {
-                code = b & 15
-                need = 2
-                pending = 1
-                low = 160
-                high = 191
-            } else if b >= 225 and b <= 236 {
-                code = b & 15
-                need = 2
-                pending = 1
-                low = 128
-                high = 191
-            } else if b == 237 {
-                code = b & 15
-                need = 2
-                pending = 1
-                low = 128
-                high = 159
-            } else if b >= 238 and b <= 239 {
-                code = b & 15
-                need = 2
-                pending = 1
-                low = 128
-                high = 191
-            } else if b == 240 {
-                code = b & 7
-                need = 3
-                pending = 1
-                low = 144
-                high = 191
-            } else if b >= 241 and b <= 243 {
-                code = b & 7
-                need = 3
-                pending = 1
-                low = 128
-                high = 191
-            } else if b == 244 {
-                code = b & 7
-                need = 3
-                pending = 1
-                low = 128
-                high = 143
             } else {
-                out.push('�')
+                val lead = classify_lead(b)
+                pick lead {
+                    Some(found) {
+                        code = found.code
+                        need = found.need
+                        pending = 1
+                        low = found.low
+                        high = found.high
+                    }
+                    None {
+                    out.push('�')
+                    }
+                }
             }
         }
     }
@@ -330,11 +371,10 @@ fn push_scalar(out: ref mut Vec[Char], code: UInt32) {
 // overlong forms, surrogates, values above U+10FFFF and
 // truncated sequences are `None`, never a `String` with a
 // broken invariant. This is the one decoder the stdlib
-// shares (std.process arguments/environment, std.io stdin);
-// `std.fs` read_text predates it and keeps its own copy
-// until the author ratifies the 0.4 surface.
+// shares (std.fs read_text, std.process
+// arguments/environment, std.io stdin).
 share fn decode_utf8(data: ref Span[UInt8]) -> Maybe[String] {
-    var out = StringBuilder.new()
+    var out = StringBuilder.with_capacity(data.len())
     var code: UInt32 = 0
     var need: Int32 = 0
     var low: UInt32 = 128
@@ -364,36 +404,17 @@ share fn decode_utf8(data: ref Span[UInt8]) -> Maybe[String] {
                 Some(c) { out.append_char(c) }
                 None { return None }
             }
-        } else if b >= 194 and b <= 223 {
-            code = b & 31
-            need = 1
-        } else if b == 224 {
-            code = b & 15
-            need = 2
-            low = 160
-        } else if b >= 225 and b <= 236 {
-            code = b & 15
-            need = 2
-        } else if b == 237 {
-            code = b & 15
-            need = 2
-            high = 159
-        } else if b >= 238 and b <= 239 {
-            code = b & 15
-            need = 2
-        } else if b == 240 {
-            code = b & 7
-            need = 3
-            low = 144
-        } else if b >= 241 and b <= 243 {
-            code = b & 7
-            need = 3
-        } else if b == 244 {
-            code = b & 7
-            need = 3
-            high = 143
         } else {
-            return None
+            val lead = classify_lead(b)
+            pick lead {
+                Some(found) {
+                    code = found.code
+                    need = found.need
+                    low = found.low
+                    high = found.high
+                }
+                None { return None }
+            }
         }
     }
     if need != 0 { return None }
@@ -410,7 +431,7 @@ share fn decode_utf8(data: ref Span[UInt8]) -> Maybe[String] {
 // promise; prefer the strict form when invalid input must
 // be a named failure instead of replacement text.
 share fn decode_utf8_lossy(data: ref Span[UInt8]) -> String {
-    var out = StringBuilder.new()
+    var out = StringBuilder.with_capacity(data.len())
     var code: UInt32 = 0
     var need: Int32 = 0
     var pending: Int32 = 0
@@ -442,56 +463,20 @@ share fn decode_utf8_lossy(data: ref Span[UInt8]) -> String {
             }
             if b < 128 {
                 append_scalar(ref mut out, b)
-            } else if b >= 194 and b <= 223 {
-                code = b & 31
-                need = 1
-                pending = 1
-                low = 128
-                high = 191
-            } else if b == 224 {
-                code = b & 15
-                need = 2
-                pending = 1
-                low = 160
-                high = 191
-            } else if b >= 225 and b <= 236 {
-                code = b & 15
-                need = 2
-                pending = 1
-                low = 128
-                high = 191
-            } else if b == 237 {
-                code = b & 15
-                need = 2
-                pending = 1
-                low = 128
-                high = 159
-            } else if b >= 238 and b <= 239 {
-                code = b & 15
-                need = 2
-                pending = 1
-                low = 128
-                high = 191
-            } else if b == 240 {
-                code = b & 7
-                need = 3
-                pending = 1
-                low = 144
-                high = 191
-            } else if b >= 241 and b <= 243 {
-                code = b & 7
-                need = 3
-                pending = 1
-                low = 128
-                high = 191
-            } else if b == 244 {
-                code = b & 7
-                need = 3
-                pending = 1
-                low = 128
-                high = 143
             } else {
-                out.append_char('�')
+                val lead = classify_lead(b)
+                pick lead {
+                    Some(found) {
+                        code = found.code
+                        need = found.need
+                        pending = 1
+                        low = found.low
+                        high = found.high
+                    }
+                    None {
+                    out.append_char('�')
+                    }
+                }
             }
         }
     }

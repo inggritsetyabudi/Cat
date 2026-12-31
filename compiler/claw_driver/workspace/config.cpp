@@ -370,11 +370,92 @@ std::vector<std::string> splitInlineTableEntries(std::string_view text) {
     return entries;
 }
 
-// A dependency inline table carries configuration only (today:
-// `version`). Foreign signatures are not config: they live only
-// in code, in `foreign c { ... }` blocks (PRD section 22.6), so
-// any other key is a generic unknown-key error tutoring that
-// form -- there is no special case for a signature-shaped entry.
+// Git dependency source validation, mirroring Paw's manifest
+// reader (claw_tools/package_manager/paw_manifest.cpp): the
+// same one-source, pinned-exactly rules on both sides, so a
+// declaration Paw fetches is a declaration claw resolves.
+bool isFullRevision(const std::string& text) {
+    if (text.size() != 40) return false;
+    for (const char ch : text) {
+        const bool ok = (ch >= '0' && ch <= '9') ||
+                        (ch >= 'a' && ch <= 'f');
+        if (!ok) return false;
+    }
+    return true;
+}
+
+bool isValidGitTag(const std::string& tag) {
+    if (tag.empty() || tag.front() == '-' || tag.front() == '/' ||
+        tag.back() == '/' || tag.back() == '.') {
+        return false;
+    }
+    if (tag.find("..") != std::string::npos ||
+        tag.find("//") != std::string::npos ||
+        tag.find("@{") != std::string::npos) {
+        return false;
+    }
+    for (const char ch : tag) {
+        const bool ok = (ch >= 'a' && ch <= 'z') ||
+                        (ch >= 'A' && ch <= 'Z') ||
+                        (ch >= '0' && ch <= '9') || ch == '.' ||
+                        ch == '_' || ch == '-' || ch == '/' ||
+                        ch == '+';
+        if (!ok) return false;
+    }
+    return true;
+}
+
+// A git URL Paw hands to `git clone` as one argv entry and
+// records in paw.lock as git+<url>#<revision>: no option shape
+// (leading '-'), no ext:: transport (it runs a command), no
+// unknown scheme, nothing the lock source form cannot carry.
+bool isValidGitUrl(const std::string& url, std::string* why) {
+    const auto fail = [why](const std::string& reason) {
+        *why = reason;
+        return false;
+    };
+    if (url.empty()) return fail("is empty");
+    if (url.front() == '-') {
+        return fail("starts with '-', which git would read as an option");
+    }
+    for (const char ch : url) {
+        const auto byte = static_cast<unsigned char>(ch);
+        if (byte <= 0x20 || byte == 0x7F || ch == '"' || ch == '\'' ||
+            ch == '\\' || ch == '#') {
+            return fail("contains a character the paw.lock source "
+                        "form git+<url>#<revision> cannot carry");
+        }
+    }
+    const size_t schemeEnd = url.find("://");
+    if (schemeEnd != std::string::npos) {
+        const std::string scheme = url.substr(0, schemeEnd);
+        if (scheme != "https" && scheme != "http" &&
+            scheme != "git" && scheme != "ssh" && scheme != "file") {
+            return fail("uses scheme '" + scheme +
+                        "', which Paw does not fetch (https, http, "
+                        "git, ssh and file are the fetched forms; "
+                        "the ext:: transport runs a command and is "
+                        "never accepted)");
+        }
+        if (schemeEnd + 3 >= url.size()) {
+            return fail("has nothing after '" + scheme + "://'");
+        }
+        return true;
+    }
+    if (url.find("::") != std::string::npos) {
+        return fail("uses a '::' transport, which Paw does not "
+                    "fetch (the ext:: transport runs a command)");
+    }
+    return true;
+}
+
+// A dependency inline table carries exactly one source
+// (ratified 2026-12-31): `path`, a registry `version`, or
+// `git` pinned by exactly one of `tag` / `rev`; a `branch`
+// moves and is rejected by name. Foreign signatures are not
+// config: they live only in code, in `foreign c { ... }`
+// blocks (PRD section 22.6), so any other key is a generic
+// unknown-key error tutoring that form.
 bool parseTomlDependencyInlineSpec(
     const std::filesystem::path& path,
     size_t lineNumber,
@@ -382,15 +463,17 @@ bool parseTomlDependencyInlineSpec(
     const std::string& dependencyName,
     std::string_view value,
     std::vector<Diagnostic>* diagnostics,
-    std::string* version,
-    std::string* pathValue) {
-    if (!version || value.size() < 2 || value.front() != '{' || value.back() != '}') {
+    DependencySpec* spec) {
+    if (!spec || value.size() < 2 || value.front() != '{' || value.back() != '}') {
         pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), "Dependency inline tables must use '{ ... }'. Hint: write foo = { version = \"0.1.0\" }.");
         return false;
     }
+    const auto fail = [&](const std::string& message) {
+        pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), message);
+        return false;
+    };
 
-    std::string parsedVersion;
-    std::string parsedPath;
+    DependencySpec parsed;
     const auto entries = splitInlineTableEntries(trim(value.substr(1, value.size() - 2)));
     std::unordered_set<std::string> seenKeys;
     for (const auto& entry : entries) {
@@ -418,19 +501,29 @@ bool parseTomlDependencyInlineSpec(
             return false;
         }
 
-        if (key == "path") {
-            std::string stringError;
-            if (!parseTomlString(entryValue, &parsedPath, &stringError)) {
-                pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), "Dependency inline table key 'path' " + stringError + ". Hint: write path = \"../mylib\".");
-                return false;
-            }
-            continue;
+        if (key == "branch") {
+            return fail("Dependency '" + dependencyName +
+                "' pins a branch, which moves; a dependency "
+                "source is pinned exactly. Hint: pin a tag "
+                "instead: " + dependencyName +
+                " = { git = \"...\", tag = \"v0.1.0\" }, or a "
+                "full revision: " + dependencyName +
+                " = { git = \"...\", rev = \"<40-hex "
+                "revision>\" }.");
         }
-        if (key == "version") {
+        std::string* slot = nullptr;
+        const char* slotHint = nullptr;
+        if (key == "path") { slot = &parsed.path; slotHint = "../mylib"; }
+        if (key == "version") { slot = &parsed.version; slotHint = "0.1.0"; }
+        if (key == "git") { slot = &parsed.git; slotHint = "https://example.invalid/mylib.git"; }
+        if (key == "tag") { slot = &parsed.tag; slotHint = "v0.1.0"; }
+        if (key == "rev") { slot = &parsed.rev; slotHint = "<40-hex revision>"; }
+        if (slot != nullptr) {
             std::string stringError;
-            if (!parseTomlString(entryValue, &parsedVersion, &stringError)) {
-                pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), "Dependency inline table key 'version' " + stringError + ". Hint: write version = \"0.1.0\".");
-                return false;
+            if (!parseTomlString(entryValue, slot, &stringError)) {
+                return fail("Dependency inline table key '" + key +
+                    "' " + stringError + ". Hint: write " + key +
+                    " = \"" + slotHint + "\".");
             }
             continue;
         }
@@ -444,20 +537,82 @@ bool parseTomlDependencyInlineSpec(
             std::max<size_t>(1, value.size()),
             "Unknown dependency config key: '" + key +
                 "'. Hint: a dependency entry in claw.toml holds "
-                "exactly one source (for example `path = \"../mylib\"` "
-                "or a registry `version`); foreign "
+                "exactly one source (`path = \"../mylib\"`, a "
+                "registry `version`, or `git = \"...\"` pinned "
+                "by `tag` or `rev`); foreign "
                 "signatures belong in code, in a "
                 "`foreign c { fn name(...) -> Type }` block, called "
                 "inside `raw { }` behind a safe wrapper.");
         return false;
     }
 
-    if (parsedVersion.empty() && parsedPath.empty()) {
-        pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), "Dependency '" + dependencyName + "' declares no source. Hint: write " + dependencyName + " = { path = \"../" + dependencyName + "\" } for a local library package, or " + dependencyName + " = \"0.1.0\" for a version dependency (resolved by Paw into paw.lock; claw build stays offline).");
-        return false;
+    if (parsed.version.empty() && parsed.path.empty() &&
+        parsed.git.empty()) {
+        return fail("Dependency '" + dependencyName +
+            "' declares no source. Hint: write " + dependencyName +
+            " = { path = \"../" + dependencyName +
+            "\" } for a local library package, " + dependencyName +
+            " = \"0.1.0\" for a registry version dependency, or " +
+            dependencyName +
+            " = { git = \"...\", tag = \"v0.1.0\" } for a "
+            "pinned git dependency (Paw resolves locked forms "
+            "into paw.lock; claw build stays offline).");
     }
-    *version = std::move(parsedVersion);
-    if (pathValue) *pathValue = std::move(parsedPath);
+    if (!parsed.git.empty() && !parsed.path.empty()) {
+        return fail("Dependency '" + dependencyName +
+            "' declares two sources (path and git); a "
+            "dependency has exactly one source. Hint: keep the "
+            "one that should resolve.");
+    }
+    if (!parsed.git.empty() && !parsed.version.empty()) {
+        return fail("Dependency '" + dependencyName +
+            "' declares two sources (git and version); a "
+            "dependency has exactly one source, and a git pin's "
+            "version is whatever the pinned revision declares, "
+            "recorded in paw.lock. Hint: drop version, or use "
+            "the registry form " + dependencyName + " = \"" +
+            parsed.version + "\".");
+    }
+    if (parsed.git.empty() &&
+        (!parsed.tag.empty() || !parsed.rev.empty())) {
+        const std::string pinKey = !parsed.tag.empty() ? "tag" : "rev";
+        return fail("Dependency '" + dependencyName + "' pins a " +
+            pinKey + " without a git source. Hint: write " +
+            dependencyName + " = { git = \"...\", " + pinKey +
+            " = \"...\" }.");
+    }
+    if (!parsed.git.empty()) {
+        std::string why;
+        if (!isValidGitUrl(parsed.git, &why)) {
+            return fail("Dependency '" + dependencyName +
+                "' git URL " + why + ". Hint: write git = "
+                "\"https://example.invalid/" + dependencyName +
+                ".git\".");
+        }
+        if (parsed.tag.empty() == parsed.rev.empty()) {
+            return fail("Dependency '" + dependencyName +
+                "' git source must be pinned by exactly one of "
+                "tag or rev; an unpinned git dependency would "
+                "drift. Hint: write " + dependencyName +
+                " = { git = \"" + parsed.git +
+                "\", tag = \"v0.1.0\" }.");
+        }
+        if (!parsed.tag.empty() && !isValidGitTag(parsed.tag)) {
+            return fail("Dependency '" + dependencyName + "' tag '" +
+                parsed.tag +
+                "' is not a plain tag name. Hint: pin a tag "
+                "like \"v0.1.0\".");
+        }
+        if (!parsed.rev.empty() && !isFullRevision(parsed.rev)) {
+            return fail("Dependency '" + dependencyName + "' rev '" +
+                parsed.rev +
+                "' is not a full 40-hex revision; a short or "
+                "symbolic rev is not a pin. Hint: use the full "
+                "revision from `git rev-parse HEAD`, or pin a "
+                "tag.");
+        }
+    }
+    *spec = std::move(parsed);
     return true;
 }
 
@@ -700,24 +855,23 @@ ProjectConfig parseTomlConfig(
             continue;
         }
 
-        std::string dependencyVersion;
-        std::string dependencyPath;
+        DependencySpec dependencySpec;
         std::string stringError;
         if (!value.empty() && (value.front() == '"' || value.front() == '\'')) {
-            if (!parseTomlString(value, &dependencyVersion, &stringError)) {
+            if (!parseTomlString(value, &dependencySpec.version, &stringError)) {
                 pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), "Dependency '" + key + "' " + stringError + ". Hint: write " + key + " = \"0.1.0\".");
                 continue;
             }
         } else if (value.front() == '{' && value.back() == '}') {
-            if (!parseTomlDependencyInlineSpec(path, lineNumber, valueColumn, key, value, diagnostics, &dependencyVersion, &dependencyPath)) {
+            if (!parseTomlDependencyInlineSpec(path, lineNumber, valueColumn, key, value, diagnostics, &dependencySpec)) {
                 continue;
             }
         } else {
-            pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), "Dependency values must be a quoted version string or an inline table. Hint: write foo = { path = \"../foo\" } or foo = \"0.1.0\".");
+            pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), "Dependency values must be a quoted version string or an inline table. Hint: write foo = { path = \"../foo\" }, foo = \"0.1.0\", or foo = { git = \"...\", tag = \"v0.1.0\" }.");
             continue;
         }
 
-        config.dependencies[key] = DependencySpec{dependencyVersion, dependencyPath};
+        config.dependencies[key] = std::move(dependencySpec);
     }
 
     if (!sawProjectSection) {

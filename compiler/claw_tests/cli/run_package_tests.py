@@ -294,6 +294,160 @@ def main():  # run_package_tests.py fixture+runner in one
             "unused version dep without lock rejected", r)
         print("[pkg/pass] declared version dep validated unused too")
 
+        # --- Adversarial paw.lock/cache audit (i73): identity
+        # is validated for the whole locked graph, the cache
+        # cannot link or path-depend out of itself, and a
+        # cyclic lock is invalid even unimported. ---
+        write(base, "vapp/paw.lock", lock_text)
+        write(base, "vapp/main.cat",
+              "import mylib.{ answer }\n"
+              "fn main() { println(answer()) }\n")
+        # Transitive identity mismatch, declared but not
+        # imported by mylib: presence is not identity.
+        write(my_cache, "lib.cat",
+              "share fn answer() -> Int32 { return 42 }\n")
+        write(other_cache, "claw.toml",
+              '[project]\nname = "otherlib"\nversion = "9.9.9"\n'
+              'edition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n')
+        r = run(claw, "check", str(base / "vapp"), env=env)
+        req(r.returncode != 0 and "does not match paw.lock" in r.stderr,
+            "transitive cache version mismatch rejected unimported", r)
+        write(other_cache, "claw.toml",
+              '[project]\nname = "otherlib"\nversion = "0.2.0"\n'
+              'edition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n'
+              'extralib = "0.1.0"\n')
+        r = run(claw, "check", str(base / "vapp"), env=env)
+        req(r.returncode != 0 and "does not cover" in r.stderr,
+            "transitive cache extra declared dep rejected", r)
+        write(other_cache, "claw.toml",
+              '[project]\nname = "otherlib"\nversion = "0.2.0"\n'
+              'edition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n')
+        (other_cache / "lib.cat").rename(other_cache / "lib.cat.bak")
+        r = run(claw, "check", str(base / "vapp"), env=env)
+        req(r.returncode != 0 and "no root lib.cat" in r.stderr,
+            "transitive cache missing lib.cat rejected", r)
+        (other_cache / "lib.cat.bak").rename(other_cache / "lib.cat")
+        # A path dependency inside the cache escapes the locked
+        # graph; rejected declared or imported.
+        write(base, "evil/claw.toml",
+              '[project]\nname = "evil"\nversion = "0.1.0"\n'
+              'edition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n')
+        write(base, "evil/lib.cat",
+              "share fn secret() -> Int32 { return 7 }\n")
+        rel_evil = os.path.relpath(base / "evil", my_cache)
+        write(my_cache, "claw.toml",
+              '[project]\nname = "mylib"\nversion = "0.1.0"\n'
+              'edition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n'
+              'otherlib = "0.2.0"\n'
+              f'evil = {{ path = "{rel_evil}" }}\n')
+        write(my_cache, "lib.cat",
+              "import evil.{ secret }\n"
+              "share fn answer() -> Int32 { return secret() }\n")
+        r = run(claw, "run", str(base / "vapp"), env=env)
+        req(r.returncode != 0 and "path dependency" in r.stderr,
+            "cache path-dep escape rejected", r)
+        write(my_cache, "claw.toml",
+              '[project]\nname = "mylib"\nversion = "0.1.0"\n'
+              'edition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n'
+              'otherlib = "0.2.0"\n')
+        write(my_cache, "lib.cat",
+              "import otherlib.{ base }\n"
+              "share fn answer() -> Int32 { return base() + 2 }\n")
+        # Symlinks: cache root, lib.cat and a submodule may not
+        # link out of the checksum-named folder.
+        real_other = base / "real-other"
+        shutil.copytree(other_cache, real_other)
+        shutil.rmtree(other_cache)
+        other_cache.symlink_to(real_other, target_is_directory=True)
+        r = run(claw, "check", str(base / "vapp"), env=env)
+        req(r.returncode != 0 and "not in the Paw cache" in r.stderr,
+            "symlinked cache root rejected", r)
+        other_cache.unlink()
+        shutil.copytree(real_other, other_cache)
+        (other_cache / "lib.cat").unlink()
+        (other_cache / "lib.cat").symlink_to(real_other / "lib.cat")
+        r = run(claw, "check", str(base / "vapp"), env=env)
+        req(r.returncode != 0 and "not a regular file" in r.stderr,
+            "symlinked lib.cat in cache rejected", r)
+        (other_cache / "lib.cat").unlink()
+        write(other_cache, "lib.cat",
+              "share fn base() -> Int32 { return 40 }\n")
+        write(base, "outside.cat",
+              "share fn answer() -> Int32 { return 42 }\n")
+        (my_cache / "src").mkdir()
+        (my_cache / "src" / "api.cat").symlink_to(
+            base / "outside.cat")
+        write(my_cache, "lib.cat", "share import src.api.{ answer }\n")
+        r = run(claw, "check", str(base / "vapp"), env=env)
+        req(r.returncode != 0 and "not a regular file" in r.stderr,
+            "symlinked submodule in cache rejected", r)
+        shutil.rmtree(my_cache / "src")
+        write(my_cache, "lib.cat",
+              "import otherlib.{ base }\n"
+              "share fn answer() -> Int32 { return base() + 2 }\n")
+        # Cyclic locked graph, duplicate name at two versions,
+        # and traversal spellings are invalid locks.
+        cyclic = lock_text.replace(
+            'name = "otherlib"\nversion = "0.2.0"\n'
+            'source = "registry"\n'
+            f'sha256 = "{sha_b}"\ndependencies = []',
+            'name = "otherlib"\nversion = "0.2.0"\n'
+            'source = "registry"\n'
+            f'sha256 = "{sha_b}"\n'
+            'dependencies = ["mylib 0.1.0"]')
+        write(other_cache, "claw.toml",
+              '[project]\nname = "otherlib"\nversion = "0.2.0"\n'
+              'edition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n'
+              'mylib = "0.1.0"\n')
+        write(base, "vapp/paw.lock", cyclic)
+        r = run(claw, "check", str(base / "vapp"), env=env)
+        req(r.returncode != 0 and "cycle" in r.stderr,
+            "cyclic paw.lock rejected", r)
+        write(other_cache, "claw.toml",
+              '[project]\nname = "otherlib"\nversion = "0.2.0"\n'
+              'edition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n')
+        for label, text in {
+            "duplicate name versions": lock_text.replace(
+                'name = "otherlib"', 'name = "mylib"'),
+            "traversal name": lock_text.replace(
+                'name = "mylib"', 'name = "../mylib"'),
+            "traversal sha": lock_text.replace(
+                sha_a, "../" + sha_a[3:]),
+        }.items():
+            write(base, "vapp/paw.lock", text)
+            r = run(claw, "check", str(base / "vapp"), env=env)
+            req(r.returncode != 0 and "paw.lock" in r.stderr,
+                f"invalid paw.lock rejected: {label}", r)
+        write(base, "vapp/paw.lock", lock_text)
+        # Cache folder under a different checksum: the locked
+        # folder is simply absent, tutored by name.
+        wrong = cache / f"otherlib-0.2.0-{'0' * 64}"
+        other_cache.rename(wrong)
+        r = run(claw, "check", str(base / "vapp"), env=env)
+        req(r.returncode != 0 and "not in the Paw cache" in r.stderr
+            and sha_b in r.stderr,
+            "checksum folder mismatch tutors locked folder", r)
+        wrong.rename(other_cache)
+        # Read-only cache: claw only reads it.
+        for p in sorted(paw_home.rglob("*"), reverse=True):
+            p.chmod(0o555 if p.is_dir() else 0o444)
+        try:
+            r = run(claw, "run", str(base / "vapp"), env=env)
+            req(r.returncode == 0 and r.stdout.strip() == "42",
+                "read-only cache runs exact", r)
+        finally:
+            for p in sorted(paw_home.rglob("*")):
+                p.chmod(0o755 if p.is_dir() else 0o644)
+        # Relative and tilde PAW_HOME resolve deterministically.
+        r = run(claw, "check", str(base / "vapp"),
+                env={"PAW_HOME": "pawhome"}, cwd=str(base))
+        req(r.returncode == 0, "relative PAW_HOME resolves from cwd", r)
+        r = run(claw, "check", str(base / "vapp"),
+                env={"PAW_HOME": "~/pawhome", "HOME": str(base)},
+                cwd=str(base / "evil"))
+        req(r.returncode == 0, "tilde PAW_HOME expands to HOME", r)
+        print("[pkg/pass] paw.lock/cache adversarial audit")
+
         # --- Stdlib resolution: env override, portable, .claw
         # (run_package_tests.py) ---
         repo_stdlib = claw.parent.parent / "stdlib"
@@ -344,6 +498,14 @@ def main():  # run_package_tests.py fixture+runner in one
                 env={"CLAW_HOME": str(claw_home)})
         req(r.returncode == 0 and r.stdout.strip() == "claw",
             "config.toml default-toolchain selects stdlib", r)
+        # A key merely starting with default-toolchain is not
+        # the selection; with two toolchains that means none.
+        write(claw_home, "config.toml",
+              'default-toolchain-foo = "0.5.0-test"\n')
+        r = run(iso_claw, "check", str(base / "uses_std.cat"),
+                env={"CLAW_HOME": str(claw_home)})
+        req(r.returncode != 0 and "std.string" in r.stderr,
+            "default-toolchain-foo prefix key is not a selection", r)
         print("[pkg/pass] stdlib env/portable/CLAW_HOME resolution")
 
     print("Package tests passed")
