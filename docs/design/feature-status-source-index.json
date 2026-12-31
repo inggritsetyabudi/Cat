@@ -3407,6 +3407,13 @@
       "source_excerpt": "a version-only dependency is never an opaque binding"
     },
     {
+      "id": "G2-PAW-FETCH",
+      "source": "PRD:17",
+      "source_anchor": "docs/design/prd/PRD.md#17-modularity",
+      "requirement_description": "Paw fetch stage one: git dependencies pinned by tag or full revision fetched transitively into the immutable checksum-named Paw cache with a deterministic paw.lock; registry staged and rejected by name; claw resolves the git form offline through lock + cache.",
+      "source_excerpt": "`paw fetch` (i73, separate `paw` binary) fetches git dependencies pinned by tag or full revision"
+    },
+    {
       "id": "G2-STATIC-TAKE",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-final-decisions-of-19-december-2026-13-decisions-and-the-arena-revision",

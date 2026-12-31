@@ -17,6 +17,7 @@
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
+#include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -2086,10 +2087,29 @@ void writeStructuredAuxiliary(
             : "main.cat";
     std::string dependencyInfo;
     if (project.config.has_value()) {
+        // Sorted by name: the prior-artifact proof
+        // (looksLikePriorDependencyInfo) requires sorted,
+        // non-empty version tokens, so every dependency form
+        // writes one -- a git pin has no version in the
+        // manifest and must not write an empty token, or the
+        // next build would refuse its own build-info.
+        std::vector<std::pair<std::string, std::string>> deps;
         for (const auto& [name, spec] : project.config->dependencies) {
-            dependencyInfo += name + " " +
-                (spec.path.empty() ? spec.version
-                                   : "path:" + spec.path) + "\n";
+            std::string token;
+            if (!spec.path.empty()) {
+                token = "path:" + spec.path;
+            } else if (!spec.git.empty()) {
+                token = "git:" + spec.git + "#" +
+                        (spec.tag.empty() ? spec.rev
+                                          : "tag:" + spec.tag);
+            } else {
+                token = spec.version;
+            }
+            deps.emplace_back(name, std::move(token));
+        }
+        std::sort(deps.begin(), deps.end());
+        for (const auto& [name, token] : deps) {
+            dependencyInfo += name + " " + token + "\n";
         }
     }
 #ifndef CLAW_VERSION

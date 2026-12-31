@@ -29,7 +29,7 @@ two folders plus their `PATH` entries.
 
 ```text
 ~/.claw/
-  bin/claw[.exe]            shim on PATH (installer, staged)
+  bin/claw[.exe]            shim on PATH (installer)
   toolchains/
     <version>-<triple>/
       bin/claw[.exe]        the real compiler of that version
@@ -66,19 +66,61 @@ The project tree is never searched: a project folder named
 `std/` does not shadow the bundled library. A missing stdlib
 module is a diagnostic naming every searched root.
 
+### Installing into `~/.claw`
+
+`compiler/claw_scripts/packaging/install_claw.py` is the
+first-stage installer (GNU/Linux x86_64 proven; the layout
+rule is the same on every OS, the Windows shim is staged).
+It installs from a build, an extracted tarball folder, or
+the tarball itself:
+
+```bash
+python3 compiler/claw_scripts/packaging/install_claw.py \
+    install --claw-binary build/claw
+python3 compiler/claw_scripts/packaging/install_claw.py \
+    install --tarball claw-v0.4.0-x86_64-unknown-linux-gnu.tar.gz
+python3 compiler/claw_scripts/packaging/install_claw.py list
+python3 compiler/claw_scripts/packaging/install_claw.py \
+    set-default --toolchain 0.4.0-x86_64-unknown-linux-gnu
+python3 compiler/claw_scripts/packaging/install_claw.py \
+    uninstall --toolchain 0.4.0-x86_64-unknown-linux-gnu
+```
+
+The toolchain lands in `toolchains/<version>-<triple>/`
+(`bin/claw`, `stdlib/`, and `lib/` only when the source
+ships it), with an installer manifest recording every
+file's SHA-256. Versions sit side by side without symlinks;
+`bin/claw` is a small shim script that execs the selected
+toolchain (`CLAW_TOOLCHAIN`, else `default-toolchain` in
+`config.toml`, else the only installed toolchain — several
+with no selection is an error, never a guess). Reinstalling
+the same version with identical content is a no-op; the
+same version with different content is refused by name.
+No `cache/`, `logs/`, `tmp/` or empty `lib/` is created as
+decoration. The installer never edits shell startup files:
+it prints the one `PATH` line to add. Uninstall removes
+only what the installer owns (the toolchain carrying its
+manifest, its shim, its `default-toolchain` line, falling
+back to a remaining toolchain) and leaves foreign files in
+the home untouched. The portable tarball form stays valid
+without installing.
+
 ## `~/.paw` — everything Paw
 
 ```text
 ~/.paw/
-  bin/paw[.exe]             the package manager on PATH (staged)
+  bin/paw[.exe]             the package manager on PATH
+                            (installer staged; the paw binary
+                            itself is built beside claw)
   config.toml               registry/proxy preferences (Paw)
   cache/packages/
     <name>-<version>-<sha256>/
       claw.toml             immutable, checksum-named source
       lib.cat               package; read-only after fetch
       ...
+  tmp/                      fetch scratch, removed after use
   cache/index/  cache/git/  lazy, Paw-owned (staged)
-  audit/  tmp/              lazy, Paw-owned (staged)
+  audit/                    lazy, Paw-owned (staged)
 ```
 
 Cache packages are immutable and checksum-named: changed
@@ -92,8 +134,20 @@ Exactly one source per dependency:
 ```toml
 [dependencies]
 mylib = { path = "../mylib" }   # local library package
-other = "0.2.0"                 # version dependency (Paw)
+other = "0.2.0"                 # registry version (staged)
+third = { git = "https://example.invalid/third.git", tag = "v0.3.0" }
+fourth = { git = "https://example.invalid/fourth.git", rev = "0123456789abcdef0123456789abcdef01234567" }
 ```
+
+A git dependency is pinned exactly: one of `tag` or a full
+40-hex `rev`, never a `branch` (a branch moves; both Paw and
+Claw reject it by name, tutoring the pinned forms) and never
+combined with a second source. The version of a git pin is
+whatever the pinned revision's `claw.toml` declares;
+`paw.lock` records it. Git URLs use `https`, `http`, `git`,
+`ssh` or `file` (plus scp-like `user@host:path` and plain
+local paths); the `ext::` transport, which runs a command,
+is never accepted.
 
 A library package declares `entry = "lib.cat"`; its root
 `lib.cat` is the public API gate (only `share` declarations
@@ -110,9 +164,66 @@ re-exported items with the `///` from their origin module.
 A version dependency declares an exact `MAJOR.MINOR.PATCH`
 version today; version ranges are resolved by Paw into the
 exact version `paw.lock` pins, and Claw only reads the pinned
-result. Every declared version dependency — imported or not —
-is validated against `paw.lock` and the cache before source
-loads, so it cannot silently drift.
+result. Every declared locked dependency (registry or git
+form) — imported or not — is validated against `paw.lock`
+and the cache before source loads, so it cannot silently
+drift: a registry declaration must match the locked version,
+a git declaration must match the locked source URL (and the
+pinned revision, when `rev`-pinned; a tag declaration accepts
+the revision Paw resolved at fetch time, and a moved tag is
+only visible to the next `paw fetch`).
+
+## `paw fetch`
+
+`paw fetch [folder]` (default: the current folder) is Paw's
+first implemented command. It reads the project's
+`claw.toml`, fetches every git dependency — transitively,
+including git dependencies declared by fetched packages and
+by local path dependencies (walked read-only, so their git
+dependencies are locked too; path packages themselves are
+never copied or locked) — installs each package into the
+cache, and writes a deterministic `paw.lock`. A registry
+(version-only) dependency is rejected by name: the registry
+does not exist yet, and Paw never pretends otherwise. On any
+failure `paw.lock` is left untouched.
+
+Fetching one package, in order:
+
+1. Clone with the system `git` (argv only, never a shell;
+   credentials are never prompted for) and check out the
+   pinned tag's commit or the pinned revision.
+2. Verify it is the library package it claims to be:
+   `claw.toml` present, `project.name` matching the
+   dependency name, `entry = "lib.cat"` with a root
+   `lib.cat`, and an exact `MAJOR.MINOR.PATCH` version.
+3. Enforce the extraction rules: plain source files only —
+   symlinks, non-regular files, prebuilt binaries
+   (`.o`/`.obj`/`.so`/`.a`/`.lib`/`.dll`/`.dylib`/`.exe`),
+   and `.gitmodules` (submodules are staged) are rejected by
+   name; at most 10000 files, 64 MiB per file, 256 MiB total.
+4. Compute the canonical tree checksum: SHA-256 over every
+   regular file except the top-level `.git`, in byte-sorted
+   relative-path order (POSIX `/` separators), each file
+   framed as `path NUL decimal-size NUL contents NUL`. The
+   framing makes path/content boundaries unambiguous. File
+   modes are not part of the checksum.
+5. Install atomically (staged copy verified against the
+   checksum, made read-only, renamed) into
+   `cache/packages/<name>-<version>-<sha256>/`. Re-fetching
+   is idempotent: an existing cache folder must still hash
+   to the checksum its name pins, or the fetch fails naming
+   the tampered cache. A name+version already locked with a
+   different checksum — a tag moved under a published
+   version — is likewise a named conflict, never a silent
+   rewrite; bump the package version, or delete `paw.lock`
+   and fetch again to re-pin explicitly.
+
+One name has one version in a graph: the same dependency
+pinned two different ways, or a dependency cycle, is a named
+error. A fetched package may declare only git dependencies
+(a path dependency cannot resolve inside the immutable
+cache; a registry dependency waits for the registry) — both
+are rejected by name with the chain that declared them.
 
 ## `paw.lock` (format version 1)
 
@@ -148,23 +259,37 @@ another locked package at that exact version, and a cached
 package's own declared version dependencies must match its
 locked edges exactly.
 
-Claw verifies identity offline: the lock entry matches the
-manifest version, the cache folder name carries the locked
+Claw verifies identity offline for the whole locked graph,
+imported or not: the lock entry matches the manifest
+declaration (exact version for the registry form; git URL,
+and the pinned revision when rev-pinned, for the git form --
+a tag declaration accepts the revision Paw resolved at fetch
+time), the cache folder name carries the locked
 name/version/checksum, and the cached `claw.toml` agrees
-(name, version, `entry = "lib.cat"`, root `lib.cat` present).
+(name, version, `entry = "lib.cat"`, root `lib.cat` present,
+declared dependencies exactly the locked edges, with a git
+edge's locked source matching its declared URL/rev). A cache
+package may not declare a path dependency or contain links:
+nothing inside the immutable, checksum-named folder may
+reach outside it. A cyclic locked graph is an invalid
+lockfile. `PAW_HOME`/`CLAW_HOME` may be relative (resolved
+against the working directory, and diagnostics name the
+absolute path searched) or start with `~/`.
 Verifying that cached contents hash to the locked SHA-256 is
-Paw's fetch-time job, defined with Paw's extraction rules;
-Claw does not pretend to re-verify bytes it has no canonical
-tree hash for yet. `paw.lock` enters the build fingerprint,
-so a lock change invalidates cached builds like a manifest
-change.
+Paw's fetch-time job (canonical tree checksum above); Claw
+does not re-hash bytes at build time. `paw.lock` enters the
+build fingerprint, so a lock change invalidates cached
+builds like a manifest change.
 
 ## Staged, not yet implemented
 
-Paw itself (`paw fetch`/`add`/`update`, registry, git
-fetching, audit), the `~/.claw` installer and multi-toolchain
-shim, rename/alias dependencies, and multi-version graphs.
-Until Paw ships, a version dependency resolves only when a
-valid `paw.lock` and its cache packages are already present;
-otherwise the error says so and tutors `paw fetch` honestly
+The registry (so a version-only dependency cannot be fetched
+yet and is rejected by name), `paw add`/`update`/audit,
+credentials for private repositories beyond the system git
+configuration, submodules, the Windows installer/shim form,
+rename/alias dependencies, version ranges, and multi-version
+graphs. `paw fetch` on Windows is staged (GNU/Linux x86_64
+is the proven target).
+A locked dependency whose `paw.lock` entry or cache package
+is missing fails offline, tutoring `paw fetch` honestly
 instead of binding an opaque placeholder.

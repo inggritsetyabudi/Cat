@@ -31,3 +31,12 @@ python3 compiler/claw_scripts/packaging/make_alpha_tarball.py \
 guard around a dummy binary without writing outside a
 temporary directory. This is an alpha packaging aid, not a
 supported release distribution or installer.
+
+`install_claw.py` is the first-stage `~/.claw` installer: it
+installs a build, an extracted tarball folder, or the tarball
+itself into `$CLAW_HOME/toolchains/<version>-<triple>/`
+(default `~/.claw`), writes the `bin/claw` shim and the
+`default-toolchain` config line, and uninstalls only what it
+owns. Reinstalling identical content is a no-op; the same
+version with different content is refused. See
+`docs/getting_started/PACKAGES.md` for the layout contract.

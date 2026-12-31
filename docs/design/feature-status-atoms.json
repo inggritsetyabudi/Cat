@@ -3483,6 +3483,22 @@
       }
     ]
   },
+  "G2-PAW-FETCH": {
+    "source_anchor": "docs/design/prd/PRD.md#17-modularity",
+    "fixtures": [
+      "compiler/claw_tests/cli/run_paw_fetch_tests.py"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/cli/run_paw_fetch_tests.py",
+        "text": "[paw/pass] offline consumer run exact (42)"
+      },
+      {
+        "path": "compiler/claw_tests/cli/run_paw_fetch_tests.py",
+        "text": "[paw/pass] tampered cache rejected, restore exact"
+      }
+    ]
+  },
   "G2-STATIC-TAKE": {
     "source_anchor": "docs/design/prd/PRD.md#22-final-decisions-of-19-december-2026-13-decisions-and-the-arena-revision",
     "fixtures": [

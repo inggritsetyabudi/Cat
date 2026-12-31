@@ -122,8 +122,10 @@ class TestRoadmapInventory(unittest.TestCase):
         # (514 ID, 106/284/124); std.path/fs scalar/process
         # G2-STDLIB-PATH-FS added accepted 2026-12-31 i72
         # (515 ID, 107/284/124); Paw foundation G2-PAW-LOCK added
-        # accepted 2026-12-31 i72 (516 ID, 108/284/124)
-        self.assertEqual(counts['[diterima compiler]'], 108)
+        # accepted 2026-12-31 i72 (516 ID, 108/284/124); Paw fetch
+        # G2-PAW-FETCH added accepted 2026-12-31 i73
+        # (517 ID, 109/284/124)
+        self.assertEqual(counts['[diterima compiler]'], 109)
         self.assertEqual(counts['[diputuskan]'], 284)
         self.assertEqual(counts['[diusulkan]'], 16 + len(SPECS))
         self.assertIn(f'**{len(self.row_map)} ID**', self.ledger)

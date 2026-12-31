@@ -544,9 +544,9 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
         // import dep.mod (re-exported module only), direct
         // item import dep.name. The lib.cat gate decides what
         // is visible; internal submodules are not reachable.
-        // A path dependency resolves to its folder; a
-        // version-only dependency resolves through paw.lock
-        // and the Paw cache, offline, or fails with the
+        // A path dependency resolves to its folder; a locked
+        // dependency (registry or git form) resolves through
+        // paw.lock and the Paw cache, offline, or fails with the
         // `paw fetch` tutor -- never an opaque binding.
         if (!workPrefixed && !baseSegments.empty() &&
             project.config.has_value()) {
@@ -565,7 +565,7 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
                 }
                 const size_t depPackage =
                     depIt->second.path.empty()
-                        ? ensureVersionDependency(
+                        ? ensureLockedDependency(
                               importerPackage, depName,
                               importerPath, pathSpanOf(imp))
                         : ensurePathDependency(
