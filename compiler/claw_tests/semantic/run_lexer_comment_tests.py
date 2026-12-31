@@ -107,7 +107,9 @@ def main() -> int:
             if mode in BUILDS:
                 args += [str(exe)]
             result = run(args, valid)
-            if result.returncode != 0 or (mode not in BUILDS and result.stderr):
+            # doc explains an empty result on stderr (never silent).
+            doc_note = mode == "doc" and b"no documented share items" in result.stderr
+            if result.returncode != 0 or (mode not in BUILDS and result.stderr and not doc_note):
                 raise AssertionError(f"valid/{mode}: {result.returncode}\n{result.stdout!r}\n{result.stderr!r}")
             if mode in BUILDS:
                 assert exe.is_file() and not exe.with_suffix(".ll").exists()

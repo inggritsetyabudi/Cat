@@ -1148,14 +1148,13 @@ if (cd "$matrix_dir/proj/src" && "$CLAW_EXE" build >"$matrix_out" 2>"$matrix_err
 fi
 grep -Fq "is not the project root" "$matrix_err" \
   || fail "folder matrix: bare claw build subfolder rejection lacks the tutor"
-if (cd "$matrix_dir/proj" && "$CLAW_EXE" doc >"$matrix_out" 2>"$matrix_err"); then
-  fail "folder matrix: bare claw doc accepted a workspace default"
-fi
-grep -Fq "missing <source.cat> for 'claw doc'" "$matrix_err" \
-  || fail "folder matrix: bare claw doc rejection lacks the tutor"
+(cd "$matrix_dir/proj" && "$CLAW_EXE" doc >"$matrix_out" 2>"$matrix_err") \
+  || fail "folder matrix: bare claw doc in a project root failed"
+grep -Fq "no documented share items" "$matrix_err" \
+  || fail "folder matrix: bare claw doc empty result must explain itself"
 # fmt/doc file-tool forms: fmt formats an explicit file as
-# given and a folder recursively; doc rejects a folder with
-# the single-file tutor and renders one .cat file.
+# given and a folder recursively; doc takes a project folder
+# (entry file) or one .cat file.
 if fmt_notes_out="$("$CLAW_EXE" fmt --check "$matrix_dir/alone/notes.txt")"; then
   fail "folder matrix: fmt --check of an unformatted explicit file passed"
 fi
@@ -1165,11 +1164,10 @@ fmt_matrix_out="$("$CLAW_EXE" fmt --check "$matrix_dir/proj")" \
   || fail "folder matrix: fmt --check of a project folder failed"
 [[ "$fmt_matrix_out" == "Would format 0 files" ]] \
   || fail "folder matrix: fmt folder traversal changed: $fmt_matrix_out"
-if "$CLAW_EXE" doc "$matrix_dir/proj" >"$matrix_out" 2>"$matrix_err"; then
-  fail "folder matrix: doc accepted a folder"
-fi
-grep -Fq "claw doc expects one regular .cat source file" "$matrix_err" \
-  || fail "folder matrix: doc folder rejection lacks the tutor"
+"$CLAW_EXE" doc "$matrix_dir/proj" >"$matrix_out" 2>"$matrix_err" \
+  || fail "folder matrix: doc of a project folder failed"
+grep -Fq "no documented share items" "$matrix_err" \
+  || fail "folder matrix: doc folder empty result must explain itself"
 "$CLAW_EXE" doc "$matrix_dir/proj/src/util.cat" >"$matrix_out" 2>"$matrix_err" \
   || fail "folder matrix: doc of a module file failed"
 grep -Fqx "# answer" "$matrix_out" \

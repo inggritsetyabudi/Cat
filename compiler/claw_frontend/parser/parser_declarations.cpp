@@ -148,6 +148,15 @@ std::unique_ptr<ModuleDecl> Parser::parseFile() {
                 module->imports.push_back(parseImportDeclaration());
                 continue;
             }
+            if (check(TokenKind::KwShare) &&
+                checkAhead(1, TokenKind::KwImport)) {
+                advance(); // share
+                advance(); // import
+                auto imp = parseImportDeclaration();
+                imp.isShared = true;
+                module->imports.push_back(std::move(imp));
+                continue;
+            }
 
             auto decl = parseDeclaration();
             if (decl) {

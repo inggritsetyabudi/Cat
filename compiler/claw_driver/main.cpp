@@ -204,7 +204,7 @@ int runClawMain(int argc, char** argv) {
     // documentation is not generated yet, so its file stays
     // required. fmt/clean/init already default to the current
     // folder in their own commands above.
-    const bool inputRequired = command == "doc";
+    const bool inputRequired = false; // doc defaults to the project entry
     const std::string usageForm =
         isRun ? "claw run [--release] [input] [output]"
               : command == "build"
@@ -212,7 +212,7 @@ int runClawMain(int argc, char** argv) {
                     : command == "llvm" ? "claw llvm [--release] [input]"
                     : command == "ast"
                           ? "claw ast [--json] [input] [output]"
-                          : command == "doc" ? "claw doc <source.cat>"
+                          : command == "doc" ? "claw doc [source.cat | project]"
                                              : "claw " + topic + " [input]";
     const auto usageError = [&](const std::string& message) {
         if (command == "build") {
@@ -280,7 +280,7 @@ int runClawMain(int argc, char** argv) {
         positional.size() > maxPositional) {
         const std::string message =
             positional.empty()
-                ? "missing <source.cat> for 'claw doc'"
+                ? "missing input for 'claw " + topic + "'"
                 : "unexpected extra argument '" +
                       positional[maxPositional] + "' for 'claw " + topic +
                       "'";
@@ -492,29 +492,82 @@ int runClawMain(int argc, char** argv) {
 
     try {
         if (command == "doc") {
-            if (!std::filesystem::is_regular_file(openedPath) || openedPath.extension() != ".cat") {
+            // One .cat file, or a project (folder / claw.toml /
+            // no input = current folder) whose entry file is
+            // documented: root lib.cat for a library package
+            // (its API gate), root main.cat otherwise.
+            std::filesystem::path docPath = openedPath;
+            if (std::filesystem::is_directory(openedPath) ||
+                openedPath.filename() == "claw.toml") {
+                const auto root = std::filesystem::is_directory(openedPath)
+                    ? openedPath : openedPath.parent_path();
+                if (!std::filesystem::is_regular_file(root / "claw.toml")) {
+                    std::cerr << cliErrorPrefix()
+                              << "claw doc: '" << root.string()
+                              << "' is not a project folder (no claw.toml).\n"
+                              << cliHelpPrefix()
+                              << "pass one .cat file, or a project folder "
+                                 "containing claw.toml\n";
+                    return 1;
+                }
+                docPath = std::filesystem::is_regular_file(root / "lib.cat") &&
+                                  !std::filesystem::is_regular_file(root / "main.cat")
+                              ? root / "lib.cat"
+                              : root / "main.cat";
+                if (!std::filesystem::is_regular_file(docPath)) {
+                    std::cerr << cliErrorPrefix()
+                              << "claw doc: project at '" << root.string()
+                              << "' has no root main.cat or lib.cat to "
+                                 "document.\n";
+                    return 1;
+                }
+                source = readFileBestEffort(docPath.string());
+                diagnosticPath = docPath.string();
+            } else if (!std::filesystem::is_regular_file(openedPath) ||
+                       openedPath.extension() != ".cat") {
                 std::cerr << cliErrorPrefix()
-                          << "claw doc expects one regular .cat source file; '"
-                          << openedPath.string() << "' is "
-                          << (std::filesystem::is_directory(openedPath)
-                                  ? "a folder"
-                                  : "not a .cat file")
-                          << ".\n"
+                          << "claw doc expects one regular .cat source file "
+                             "or a project folder; '"
+                          << openedPath.string() << "' is not a .cat file.\n"
                           << cliHelpPrefix()
                           << "pass one .cat file (a module file inside a "
-                             "project works); workspace-wide documentation "
-                             "is not generated yet\n";
+                             "project works) or the project folder\n";
                 return 1;
             }
 
             claw::frontend::Lexer lexer(source);
             claw::frontend::Parser parser(lexer.tokenize());
             auto module = parser.parseFile();
-            auto warnings = attachPath(module->warnings, openedPath);
+            auto warnings = attachPath(module->warnings, docPath);
             if (!warnings.empty()) {
                 std::cerr << formatDiagnosticsWithSources(warnings, diagnosticPath, source, command == "build") << "\n";
             }
-            std::cout << renderDocumentation(*module);
+            const std::string rendered = renderDocumentation(*module);
+            std::cout << rendered;
+            if (rendered.empty()) {
+                // Never succeed silently: an empty result used
+                // to be indistinguishable from the command not
+                // running at all.
+                size_t shareUndocumented = 0;
+                size_t shareTotal = 0;
+                for (const auto& decl : module->declarations) {
+                    if (decl && decl->isShared) {
+                        ++shareTotal;
+                        if (!decl->documentation.has_value())
+                            ++shareUndocumented;
+                    }
+                }
+                std::cerr << cliHelpPrefix()
+                          << "claw doc: no documented share items in '"
+                          << docPath.string() << "' (" << shareTotal
+                          << " share item(s), " << shareUndocumented
+                          << " without a /// comment). Hint: put a /// "
+                             "comment directly above a share fn/shape/"
+                             "choice/contract, for example:\n"
+                          << "  /// Adds two numbers.\n"
+                          << "  share fn add(a: Int32, b: Int32) -> Int32 "
+                             "{ return a + b }\n";
+            }
             return 0;
         }
 
@@ -527,6 +580,25 @@ int runClawMain(int argc, char** argv) {
             buildProgress.setPackage(projectName, project.config.has_value() && !project.config->version.empty() ? project.config->version : "0.1.0");
             buildProgress.setTotal(2 * project.units.size() + 4);
             buildProgress.setContext(buildUnitContext(project, project.units[project.entryIndex], projectName));
+        }
+        if (project.isLibrary &&
+            (command == "build" || command == "validate" ||
+             (command == "llvm" && releaseFlagSeen))) {
+            const std::string verb =
+                isRun ? "run"
+                      : command == "llvm" ? "llvm --release" : command;
+            std::cerr << cliErrorPrefix() << "'" << projectName
+                      << "' is a library package (entry = \"lib.cat\"); "
+                      << "`claw " << verb
+                      << "` needs an application with fn main in root "
+                         "main.cat.\n"
+                      << cliHelpPrefix()
+                      << "check the library with `claw check`, document "
+                         "it with `claw doc`, or depend on it from an "
+                         "application: name = { path = \"...\" } under "
+                         "[dependencies] in the application's claw.toml\n";
+            if (command == "build") printBuildFailure(projectName);
+            return 1;
         }
         if (command == "ast") {
             // Parse-stage inspection: dump the tree exactly as

@@ -382,13 +382,15 @@ bool parseTomlDependencyInlineSpec(
     const std::string& dependencyName,
     std::string_view value,
     std::vector<Diagnostic>* diagnostics,
-    std::string* version) {
+    std::string* version,
+    std::string* pathValue) {
     if (!version || value.size() < 2 || value.front() != '{' || value.back() != '}') {
         pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), "Dependency inline tables must use '{ ... }'. Hint: write foo = { version = \"0.1.0\" }.");
         return false;
     }
 
     std::string parsedVersion;
+    std::string parsedPath;
     const auto entries = splitInlineTableEntries(trim(value.substr(1, value.size() - 2)));
     std::unordered_set<std::string> seenKeys;
     for (const auto& entry : entries) {
@@ -416,6 +418,14 @@ bool parseTomlDependencyInlineSpec(
             return false;
         }
 
+        if (key == "path") {
+            std::string stringError;
+            if (!parseTomlString(entryValue, &parsedPath, &stringError)) {
+                pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), "Dependency inline table key 'path' " + stringError + ". Hint: write path = \"../mylib\".");
+                return false;
+            }
+            continue;
+        }
         if (key == "version") {
             std::string stringError;
             if (!parseTomlString(entryValue, &parsedVersion, &stringError)) {
@@ -434,14 +444,20 @@ bool parseTomlDependencyInlineSpec(
             std::max<size_t>(1, value.size()),
             "Unknown dependency config key: '" + key +
                 "'. Hint: a dependency entry in claw.toml holds "
-                "configuration only (for example `version`); foreign "
+                "exactly one source (for example `path = \"../mylib\"` "
+                "or a registry `version`); foreign "
                 "signatures belong in code, in a "
                 "`foreign c { fn name(...) -> Type }` block, called "
                 "inside `raw { }` behind a safe wrapper.");
         return false;
     }
 
+    if (parsedVersion.empty() && parsedPath.empty()) {
+        pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), "Dependency '" + dependencyName + "' declares no source. Hint: write " + dependencyName + " = { path = \"../" + dependencyName + "\" } for a local library package, or " + dependencyName + " = \"0.1.0\" for a registry version (Paw, staged).");
+        return false;
+    }
     *version = std::move(parsedVersion);
+    if (pathValue) *pathValue = std::move(parsedPath);
     return true;
 }
 
@@ -662,13 +678,17 @@ ProjectConfig parseTomlConfig(
             else if (key == "license") config.license = parsedValue;
             else if (key == "entry") {
                 config.entry = parsedValue;
-                if (parsedValue != "main.cat") pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), "Project entry must be \"main.cat\" in the project root; fn main lives only in root main.cat. Hint: move the entry file to main.cat in the root and set entry = \"main.cat\".");
+                if (parsedValue != "main.cat" && parsedValue != "lib.cat") pushConfigDiagnostic(diagnostics, path, lineNumber, 1, line.size(), "Project entry must be \"main.cat\" (an application; fn main lives only in root main.cat) or \"lib.cat\" (a library package whose root lib.cat is its public API gate). Hint: set entry = \"main.cat\" or entry = \"lib.cat\" and keep that file in the project root.");
             }
             continue;
         }
 
-        if (!isIdentifier(key)) {
-            pushConfigDiagnostic(diagnostics, path, lineNumber, 1, std::max<size_t>(1, equalPos), "Dependency names must be valid identifiers so they can be imported as module roots. Hint: rename the dependency to a plain identifier such as my_lib.");
+        if (!isIdentifier(key) || key.empty() ||
+            !(key.front() >= 'a' && key.front() <= 'z') ||
+            key == "work" || key == "std" || key == "core" ||
+            key == "sys" || key == "main" || key == "lib" ||
+            key == "super") {
+            pushConfigDiagnostic(diagnostics, path, lineNumber, 1, std::max<size_t>(1, equalPos), "Dependency names are lowercase import roots and must not shadow a reserved root (work, std, core, sys, main, lib, super). Hint: rename the dependency to a plain lowercase identifier such as my_lib, matching its project name.");
             continue;
         }
         if (!seenDependencies.insert(key).second) {
@@ -676,11 +696,12 @@ ProjectConfig parseTomlConfig(
             continue;
         }
         if (value.empty()) {
-            pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, 1, "Dependency values must be a quoted version string or an inline table. Hint: write foo = \"0.1.0\" or foo = { version = \"0.1.0\" }.");
+            pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, 1, "Dependency values must be a quoted version string or an inline table. Hint: write foo = { path = \"../foo\" } or foo = \"0.1.0\".");
             continue;
         }
 
         std::string dependencyVersion;
+        std::string dependencyPath;
         std::string stringError;
         if (!value.empty() && (value.front() == '"' || value.front() == '\'')) {
             if (!parseTomlString(value, &dependencyVersion, &stringError)) {
@@ -688,15 +709,15 @@ ProjectConfig parseTomlConfig(
                 continue;
             }
         } else if (value.front() == '{' && value.back() == '}') {
-            if (!parseTomlDependencyInlineSpec(path, lineNumber, valueColumn, key, value, diagnostics, &dependencyVersion)) {
+            if (!parseTomlDependencyInlineSpec(path, lineNumber, valueColumn, key, value, diagnostics, &dependencyVersion, &dependencyPath)) {
                 continue;
             }
         } else {
-            pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), "Dependency values must be a quoted version string or an inline table. Hint: write foo = \"0.1.0\" or foo = { version = \"0.1.0\" }.");
+            pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), "Dependency values must be a quoted version string or an inline table. Hint: write foo = { path = \"../foo\" } or foo = \"0.1.0\".");
             continue;
         }
 
-        config.dependencies[key] = dependencyVersion;
+        config.dependencies[key] = DependencySpec{dependencyVersion, dependencyPath};
     }
 
     if (!sawProjectSection) {

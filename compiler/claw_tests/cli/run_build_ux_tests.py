@@ -1782,8 +1782,8 @@ def run_workspace_default_tests(root: Path, frontend_only: bool) -> None:
     included, exactly like `claw run` already did. A folder
     without claw.toml (a lone .cat file, a project subfolder) is
     rejected with the init/single-file/project-root tutor on
-    every verb, never searched for an entry. `claw doc` is the
-    one exception: its .cat file stays required. fmt/clean/init
+    every verb, never searched for an entry. `claw doc`
+    defaults to the project entry file. fmt/clean/init
     already defaulted to the current folder."""
     project = root / "wsdefault-folder"
     (project / "src").mkdir(parents=True)
@@ -1832,15 +1832,13 @@ def run_workspace_default_tests(root: Path, frontend_only: bool) -> None:
         fail("bare claw fmt --check in a project root changed",
              formatted)
 
-    # doc keeps its required file: no workspace default, named
-    # usage error plus the one usage form, plain through a pipe.
+    # doc defaults to the project entry like every verb; an
+    # undocumented entry explains itself on stderr, never silent.
     doc = run("doc", cwd=project)
-    if doc.returncode != 1 or doc.stdout \
-            or "error: missing <source.cat> for 'claw doc'" \
-            not in doc.stderr \
-            or "claw doc <source.cat>" not in doc.stderr \
+    if doc.returncode != 0 or doc.stdout \
+            or "no documented share items" not in doc.stderr \
             or "\x1b" in doc.stderr:
-        fail("bare claw doc must tutor its required file", doc)
+        fail("bare claw doc must document the entry or explain", doc)
 
     if frontend_only:
         # The frontend-only variant rejects bare build/run/llvm

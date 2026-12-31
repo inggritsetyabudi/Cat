@@ -27,6 +27,23 @@ struct LoadedUnit {
     std::string source;
     std::unique_ptr<ModuleDecl> ast;
     std::vector<ImportedBinding> importedBindings;
+    // Owning package (index into LoadedProject::packages);
+    // 0 is the root project / standalone file.
+    size_t packageIndex = 0;
+    // Portable identity for fingerprints: package-relative
+    // path, prefixed with the dependency name for path
+    // dependency units (never an absolute checkout path).
+    std::string logicalPath;
+    // True for a package root lib.cat (the API gate).
+    bool isLibraryRoot = false;
+};
+
+struct DependencySpec {
+    std::string version;
+    // Path dependency root as written, relative to the
+    // declaring manifest's folder; empty for a version-only
+    // (registry, staged opaque) dependency.
+    std::string path;
 };
 
 struct ProjectConfig {
@@ -40,12 +57,19 @@ struct ProjectConfig {
     // dependency configuration plus linking options; foreign
     // signatures live only in code, in `foreign c { ... }`
     // blocks (PRD section 22.6).
-    std::unordered_map<std::string, std::string> dependencies;
+    std::unordered_map<std::string, DependencySpec> dependencies;
     // `[link] libraries = [...]` (ratified design decision, 2026-12-26): bare
     // library names in written order, duplicates removed
     // keeping the first occurrence. Each becomes one `-l<name>`
     // argv entry after the program object on the LLD link line.
     std::vector<std::string> linkLibraries;
+};
+
+struct LoadedPackage {
+    std::string name;
+    std::filesystem::path root;
+    std::optional<ProjectConfig> config;
+    bool isLibrary = false;
 };
 
 struct LoadedProject {
@@ -58,8 +82,16 @@ struct LoadedProject {
     // root main.cat, or a module file inside the project);
     // false for a standalone single .cat file.
     bool structuredPackage = false;
+    // Root project is a library package (entry = "lib.cat").
+    bool isLibrary = false;
     size_t entryIndex = 0;
     std::vector<LoadedUnit> units;
+    // packages[0] is the root project; path dependencies
+    // follow in registration order.
+    std::vector<LoadedPackage> packages;
+    // [link] libraries aggregated over loaded packages,
+    // root first, duplicates removed keeping first use.
+    std::vector<std::string> linkLibraries;
 };
 
 class ProjectLoader {
@@ -75,6 +107,8 @@ private:
     std::unordered_map<std::string, size_t> unitIndexByPath;
     std::unordered_map<std::string, ExportSummary> exportCache;
     std::unordered_set<std::string> loadStack;
+    std::unordered_map<std::string, size_t> packageIndexByName;
+    std::unordered_map<std::string, size_t> packageIndexByRoot;
 
     std::filesystem::path normalizePath(const std::filesystem::path& path) const;
     // A project is exactly a folder containing claw.toml (see
@@ -90,7 +124,19 @@ private:
                             const std::string& moduleNameOverride = {}) const;
     ExportSummary buildExportSummary(const LoadedUnit& unit);
     size_t loadUnitRecursive(const std::filesystem::path& sourcePath,
-                             const std::string& moduleNameOverride = {});
+                             const std::string& moduleNameOverride = {},
+                             size_t packageIndex = 0,
+                             bool isLibraryRoot = false);
+    // Resolve (registering on first use) the path dependency
+    // `name` declared by package `importerPackage`; returns
+    // its package index. Named diagnostics on a missing
+    // folder/manifest/lib.cat, an app target, a name or
+    // version mismatch, or a graph conflict (one name, one
+    // root, one version per graph).
+    size_t ensurePathDependency(size_t importerPackage,
+                                const std::string& name,
+                                const std::filesystem::path& importerPath,
+                                SourceSpan span);
     std::vector<ImportedBinding> resolveImports(const LoadedUnit& unit);
 
     std::filesystem::path resolveWorkspaceEntryPath(const std::filesystem::path& workspaceRoot) const;
