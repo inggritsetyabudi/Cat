@@ -34,6 +34,17 @@
 // with small appends to about total_bytes / threshold.
 static coalesce_threshold: USize = 64
 
+// One `reserve` call grows the chunk index by at most this
+// many slots (about 4 MiB of coalesced text at the threshold
+// above). `reserve` is a hint, not a contract -- there is no
+// `capacity()` query and appends grow the list geometrically
+// whenever they need to -- so an absurd request (up to
+// `USize` maximum) reserves this bound and returns instead
+// of pushing placeholder chunks until the process hangs or
+// runs out of memory. The accumulated text and its length
+// are unchanged either way.
+static max_reserve_chunks: USize = 65536
+
 share shape StringBuilder {
     chunks: Vec[String]
     len_bytes: USize
@@ -71,13 +82,21 @@ implements StringBuilder {
     // coalesce threshold, so the estimate is one chunk slot
     // per threshold bytes plus one; a stream of large
     // appends uses one slot per append regardless of size
-    // and may still grow the list. Reserving never changes
+    // and may still grow the list. One call reserves at
+    // most `max_reserve_chunks` additional slots, so a huge
+    // `extra_bytes` is a bounded hint, never a hang or an
+    // out-of-memory abort; appends past the bound grow the
+    // list geometrically as usual. Reserving never changes
     // the accumulated text or its length. There is no
     // `capacity()` query: the exact chunk capacity is an
     // implementation detail, not a program contract (the
     // same rule as `Vec.capacity()`).
     share fn reserve(self: ref mut, extra_bytes: USize) {
-        val wanted = self.chunks.len() + extra_bytes / coalesce_threshold + 1
+        var extra_chunks = extra_bytes / coalesce_threshold + 1
+        if extra_chunks > max_reserve_chunks {
+            extra_chunks = max_reserve_chunks
+        }
+        val wanted = self.chunks.len() + extra_chunks
         if self.chunks.capacity() >= wanted {
             return
         }

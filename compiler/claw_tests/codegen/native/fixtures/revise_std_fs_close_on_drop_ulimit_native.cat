@@ -1,0 +1,38 @@
+// std.fs close-on-drop under a descriptor limit (i68): open
+// and drop a `File` 5000 times without an explicit `close`.
+// Before the builtin `Drop` contract this leaked one
+// descriptor per iteration and every open failed once the
+// process limit was reached (measured 4093 opens under
+// `ulimit -n 4096` at i67). The ulimit runner executes this
+// fixture under `ulimit -n 64` in debug and release; exact
+// stdout proves the leak is gone. The probe file removes
+// itself.
+import std.fs.{ File, remove_file }
+
+fn main() {
+    val path = "i68-close-on-drop-ulimit.txt"
+    var opened: int32 = 0
+    var failed: int32 = 0
+    var index: int32 = 0
+    loop index < 5000 {
+        val created = File.create(path)
+        pick created {
+            Ok(f) {
+                opened += 1
+                val written = f.write_text("x")
+                pick written {
+                    Ok(_) { }
+                    Fail(_) { failed += 1 }
+                }
+            }
+            Fail(_) { failed += 1 }
+        }
+        index += 1
+    }
+    println(f"opened={opened} failed={failed}")
+    val removed = remove_file(path)
+    pick removed {
+        Ok(_) { println("removed") }
+        Fail(e) { println(e.show()) }
+    }
+}

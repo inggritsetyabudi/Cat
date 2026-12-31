@@ -376,6 +376,13 @@ std::optional<DirectTypeInfo> resolve_shape(
     if (!resolved.has_value()) {
         return std::nullopt;
     }
+    if (!shape.isViewShape &&
+        direct_drop_method(program, normalized) != nullptr) {
+        // A `Drop` shape has owned-drop glue however plain its
+        // fields (a zero-size guard, an fd handle): the user
+        // drop runs exactly once, before the fields.
+        resolved->owned_drop = true;
+    }
     if (shape.typeParams.empty()) {
         // The emitter names the struct by symbol and trusts the declared
         // layout; without one it cannot lower the shape at all.

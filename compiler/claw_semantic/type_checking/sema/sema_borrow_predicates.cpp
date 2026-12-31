@@ -128,6 +128,16 @@ bool isPlainCopyTypeInner(
     bool plain = false;
     if (const ShapeInfo* shape = sema.lookupShapeForType(type);
         shape && !shape->isViewShape) {
+        // A `Drop` shape is never plain-copy, however plain
+        // its fields: copying it out of a borrow would create
+        // a second owner whose drop runs twice.
+        if (sema.typeImplementsContract(type, "Drop", {})) {
+            visiting.erase(key);
+            if (taints == taintsBefore) {
+                memo[key] = false;
+            }
+            return false;
+        }
         const auto bindings =
             buildTypeBindings(shape->typeParams, type.params);
         plain = std::all_of(

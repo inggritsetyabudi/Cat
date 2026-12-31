@@ -36,7 +36,8 @@ bool isBuiltinContractName(const std::string& name) {
     const std::string canonical = canonicalTypeName(name);
     return canonical == "Show" || canonical == "Default" ||
            canonical == "Hash" || canonical == "Equal" ||
-           canonical == "Send" || canonical == "Sync";
+           canonical == "Send" || canonical == "Sync" ||
+           canonical == "Drop";
 }
 
 // Builtin `Hash`/`Equal` types (ratified design decision, 2026-12-24): the integer
@@ -402,6 +403,27 @@ void SemanticAnalyzer::registerBuiltinContracts() {
     analysisResult.contractsByName["Equal"] = equal;
     analysisResult.contractMethods["Equal.equal"] = equalSig;
 
+    // `Drop` (i68) is the compiler-called cleanup contract:
+    // `fn drop(self: ref mut)` runs exactly once per owned
+    // value when the value is dropped (scope exit, move
+    // receiver, assign-over, container drop), before the
+    // fields drop in declaration order. Only a normal shape
+    // may implement it, and the method is never called
+    // explicitly by user code.
+    ContractInfo drop;
+    drop.name = "Drop";
+    drop.identity = "builtin::Drop";
+    drop.isBuiltin = true;
+    FunctionSignature dropSig;
+    ResolvedType dropSelf = makeOwnedType("Self");
+    dropSelf.isGeneric = true;
+    dropSig.receiverType = asViewType(dropSelf, "ref mut");
+    dropSig.returnType = makePlainType("Unit");
+    drop.methods["drop"] = dropSig;
+    drop.methodOrder.push_back("drop");
+    analysisResult.contractsByName["Drop"] = drop;
+    analysisResult.contractMethods["Drop.drop"] = dropSig;
+
     for (const char* name : {"Send", "Sync"}) {
         ContractInfo info;
         info.name = name;
@@ -442,7 +464,7 @@ std::vector<BoundInfo> SemanticAnalyzer::resolveBounds(
                     " { ... }` in this module, import a `share contract " +
                     bound.contract + "` from its defining module, or use "
                     "a builtin contract such as `Show`, `Default`, "
-                    "`Hash`, `Equal`, `Send`, or `Sync`.", "CAT0109");
+                    "`Hash`, `Equal`, `Send`, `Sync`, or `Drop`.", "CAT0109");
             continue;
         }
         BoundInfo info;
@@ -1072,6 +1094,13 @@ void SemanticAnalyzer::checkBoundChecks(
                    " { ... }` in the module that defines '" +
                    check.actual.name + "' or the contract.";
             }
+        } else if (check.contract == "Drop") {
+            hint = " Hint: only a shape can implement `Drop`, "
+                   "in the module that defines it: write "
+                   "`implements " + check.actual.describeDiagnostic() +
+                   " with Drop { fn drop(self: ref mut) { ... } }` "
+                   "there, or wrap the value in your own shape "
+                   "that implements `Drop`.";
         } else if (check.contract == "Send" || check.contract == "Sync") {
             hint = " Hint: '" + check.contract +
                    "' is derived automatically from the contents of '" +

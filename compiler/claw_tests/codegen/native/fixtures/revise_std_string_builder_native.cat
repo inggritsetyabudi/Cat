@@ -93,5 +93,16 @@ fn main() -> Int32 {
         rebuilt.append_char(scalar)
     }
     println(rebuilt.finish().as_str() == text.as_str())
+
+    // A huge reserve is a bounded hint, never a hang or an
+    // out-of-memory abort (i68 residual): `USize` maximum
+    // through `with_capacity` and a trillion bytes through
+    // `reserve` both return, and the text stays exact.
+    var huge = StringBuilder.with_capacity(18446744073709551615)
+    huge.append_str("ok")
+    huge.reserve(1000000000000)
+    huge.append_char('!')
+    println(huge.len())
+    println(huge.finish().as_str())
     return 0
 }

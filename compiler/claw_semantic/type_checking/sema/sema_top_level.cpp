@@ -206,6 +206,14 @@ bool SemanticAnalyzer::typeNeedsDrop(
     bool needs = false;
     std::unordered_map<std::string, ResolvedType> bindings;
     if (const ShapeInfo* shape = lookupShapeForType(type)) {
+        // A `Drop` shape needs drop however plain its fields:
+        // the user drop is an effect a static (never dropped)
+        // cannot honour.
+        if (!shape->isViewShape &&
+            satisfiesContract(type, "Drop", {}, currentBounds,
+                              "builtin::Drop")) {
+            needs = true;
+        }
         for (std::size_t i = 0; i < shape->typeParams.size() &&
                                 i < type.params.size(); ++i) {
             bindings[shape->typeParams[i]] = type.params[i];
@@ -567,25 +575,6 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
         }
     }
 
-    for (const auto& [stat, poolType] : pendingStaticPools) {
-        std::vector<NominalExpansion> visiting;
-        std::unordered_map<std::string, bool> dropMemo;
-        int dropTaints = 0;
-        if (!poolType.params.empty() &&
-            typeNeedsDrop(poolType.params.front(), visiting, dropMemo,
-                          dropTaints)) {
-            reportError(
-                stat,
-                "Static '" + stat->name + "' type '" + poolType.describeDiagnostic() +
-                    "' needs drop: payload '" +
-                    poolType.params.front().describeDiagnostic() +
-                    "' must be dropped exactly once, and a static is never "
-                    "dropped. Hint: use a payload with no drop effect, for "
-                    "example `Pool[Node, N]` with plain fields, or keep the "
-                    "pool in a local `var` so its payloads drop at scope exit.", "CAT0111");
-        }
-    }
-
     // `@derive(Show, Default)` implementations register before the
     // manual `implements` blocks below, so a manual block for the
     // same (type, contract) pair meets the overlap check.
@@ -850,7 +839,29 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
             }
             if (impl->contractName.has_value()) {
                 const std::string& contractName = *impl->contractName;
-                if (contractName == "Send" || contractName == "Sync") {
+                if (contractName == "Drop" &&
+                    !(localType && lookupShape(impl->typeName) &&
+                      !lookupShape(impl->typeName)->isViewShape)) {
+                    // Only a normal shape defined in this module
+                    // may implement `Drop`: the compiler calls
+                    // `drop` exactly once per owned value, so a
+                    // choice, a view shape (borrowed fields), a
+                    // builtin type, or an imported type cannot
+                    // carry it. A payload/field that is itself
+                    // a `Drop` shape still drops through the
+                    // aggregate glue.
+                    reportError(
+                        impl,
+                        "Only a shape can implement `Drop`, and "
+                        "only in the module that defines it: '" +
+                            impl->typeName +
+                            "' is not a shape defined in this "
+                            "module. Hint: wrap the value in your "
+                            "own shape and write `implements "
+                            "YourShape with Drop { fn drop(self: "
+                            "ref mut) { ... } }` in the module "
+                            "that defines `YourShape`.", "CAT0109");
+                } else if (contractName == "Send" || contractName == "Sync") {
                     reportError(
                         impl,
                         "'" + contractName +
@@ -1089,6 +1100,29 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                                                targetType);
                 analysisResult.shapeContracts[impl->typeName].push_back(*impl->contractName);
             }
+        }
+    }
+
+    // Static Pool drop check runs only now, with every manual
+    // implementation registered: a payload shape implementing
+    // `Drop` needs drop however plain its fields, and that
+    // fact is invisible before the implements blocks above.
+    for (const auto& [stat, poolType] : pendingStaticPools) {
+        std::vector<NominalExpansion> visiting;
+        std::unordered_map<std::string, bool> dropMemo;
+        int dropTaints = 0;
+        if (!poolType.params.empty() &&
+            typeNeedsDrop(poolType.params.front(), visiting, dropMemo,
+                          dropTaints)) {
+            reportError(
+                stat,
+                "Static '" + stat->name + "' type '" + poolType.describeDiagnostic() +
+                    "' needs drop: payload '" +
+                    poolType.params.front().describeDiagnostic() +
+                    "' must be dropped exactly once, and a static is never "
+                    "dropped. Hint: use a payload with no drop effect, for "
+                    "example `Pool[Node, N]` with plain fields, or keep the "
+                    "pool in a local `var` so its payloads drop at scope exit.", "CAT0111");
         }
     }
 

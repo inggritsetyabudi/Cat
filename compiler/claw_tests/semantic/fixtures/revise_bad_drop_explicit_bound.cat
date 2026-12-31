@@ -1,0 +1,8 @@
+fn consume[T](value: T) with T: Drop {
+    var held = value
+    held.drop()
+}
+
+fn main() {
+    println(1)
+}

@@ -1,0 +1,18 @@
+import src.lib.{ Guard, Wrap, make_guard, wrap_guard, guard_id, wrap_id }
+
+fn main() -> Int32 {
+    if true {
+        val guard: Guard = make_guard(1)
+        println(guard_id(ref guard))
+        println("guard-live")
+    }
+    println("after-guard")
+    if true {
+        val wrapped: Wrap[Guard] = wrap_guard(2)
+        println(wrap_id(ref wrapped))
+        println("wrap-live")
+    }
+    println("after-wrap")
+    println("done")
+    return 0
+}

@@ -1,0 +1,14 @@
+shape Guard {
+    id: Int32
+}
+
+implements Guard {
+    fn drop(self: ref mut) {
+        println(self.id)
+    }
+}
+
+fn main() {
+    var guard = Guard { id: 1 }
+    guard.drop()
+}

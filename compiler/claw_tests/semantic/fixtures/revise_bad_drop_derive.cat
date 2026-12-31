@@ -1,0 +1,8 @@
+@derive(Drop)
+shape Guard {
+    id: Int32
+}
+
+fn main() {
+    println(1)
+}

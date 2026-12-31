@@ -1,0 +1,18 @@
+shape Guard {
+    id: Int32
+}
+
+implements Guard with Drop {
+    fn drop(self: ref mut) {
+        println(self.id)
+    }
+}
+
+fn consume[T](value: T) with T: Drop {
+    val items = vec[value]
+    println(items.len())
+}
+
+fn main() {
+    consume(Guard { id: 1 })
+}

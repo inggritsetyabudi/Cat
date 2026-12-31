@@ -1,8 +1,7 @@
-// i65 file I/O probe blocker: there is no builtin Drop
-// contract, so a shape holding an fd cannot close it on scope
-// exit; a forgotten explicit close leaks the fd until process
-// exit. A user-declared contract named Drop is ordinary and is
-// never called automatically.
+// i65 file I/O probe shape, closed at i68: the builtin
+// `Drop` contract exists, so a shape holding an fd closes it
+// on scope exit. The compiler calls `drop` exactly once;
+// exact stdout `3` then `3` in debug and release.
 shape ProbeFile {
     fd: Int32
 }

@@ -426,6 +426,27 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
     }
 
     if (auto* assign = dynamic_cast<AssignStmt*>(stmt)) {
+        if (currentSignature &&
+            currentSignature->contractIdentity == "builtin::Drop" &&
+            assign->op == "=") {
+            if (const auto* ident =
+                    dynamic_cast<const IdentExpr*>(assign->target.get());
+                ident && ident->name == "self") {
+                // Replacing the whole value inside its own drop
+                // would drop the old value re-entrantly and
+                // leave the replacement's user drop unrun (only
+                // its fields would drop). Mutate fields to a
+                // sentinel instead, as `std.fs` `File` does.
+                reportError(
+                    assign,
+                    "The whole value cannot be replaced inside "
+                    "its own `drop`: the replacement would never "
+                    "be dropped. Hint: mutate the fields to a "
+                    "sentinel instead, for example "
+                    "`self.fd = -1`, and let the fields drop "
+                    "after `drop` returns.", "CAT0109");
+            }
+        }
         const ResolvedType targetType = assign->target ? analyzeExpr(assign->target.get()) : makeUnknownType();
         // A field read through a `ref mut` owner carries the
         // adapted view type (`ref mut String`), which is the

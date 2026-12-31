@@ -515,6 +515,25 @@ void FunctionBuilder::emit_owned_drop(std::string_view type_text, llvm::Value* a
         return;
     }
     if (info.kind == DirectTypeKind::Tuple || info.kind == DirectTypeKind::Shape) {
+        if (info.kind == DirectTypeKind::Shape) {
+            // The user `Drop` runs first, exactly once, with
+            // `ref mut self` over the still-live fields; the
+            // fields then drop in declaration order. A defect
+            // inside the user drop aborts by name and nothing
+            // after it drops (no unwinding).
+            if (const LirFunction* drop = direct_drop_method(
+                    module_builder.program, normalized)) {
+                llvm::Function* callee = module_builder.functions_by_symbol.at(
+                    drop->linkage.symbol);
+                const LirParam& receiver = drop->params.front();
+                llvm::Value* argument =
+                    param_is_address(module_builder.program, receiver)
+                        ? address
+                        : load_from(address, receiver.type,
+                                    temp_name("drop.self"));
+                builder.CreateCall(callee, {argument});
+            }
+        }
         for (std::size_t i = 0; i < info.fields.size(); ++i) {
             if (!type_info(info.fields[i].type).owned_drop) {
                 continue;

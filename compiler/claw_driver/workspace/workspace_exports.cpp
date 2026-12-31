@@ -68,7 +68,8 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
     const auto contractIdentityFor =
         [&](const std::string& name) -> std::string {
         if (name == "Show" || name == "Default" || name == "Hash" ||
-            name == "Equal" || name == "Send" || name == "Sync") {
+            name == "Equal" || name == "Send" || name == "Sync" ||
+            name == "Drop") {
             return "builtin::" + name;
         }
         const auto imported = importedContracts.find(name);
@@ -86,7 +87,7 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
     // private local contract must not leak through a shared shape.
     const auto contractExportable = [&](const std::string& name) {
         if (name == "Show" || name == "Default" || name == "Hash" ||
-            name == "Equal") {
+            name == "Equal" || name == "Drop") {
             return true;
         }
         if (importedContracts.contains(name)) {

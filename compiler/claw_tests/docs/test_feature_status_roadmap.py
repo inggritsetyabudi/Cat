@@ -115,8 +115,8 @@ class TestRoadmapInventory(unittest.TestCase):
         # 101/284/124); std.string G2-STDLIB-STRING added
         # accepted 2026-12-30 integrasi65 (510 ID, 102/284/124);
         # std.process/std.io G2-STDLIB-PROCESS-IO added accepted
-        # 2026-12-30 i67 (511 ID, 103/284/124)
-        self.assertEqual(counts['[diterima compiler]'], 103)
+        # 2026-12-31 i68 (512 ID, 104/284/124)
+        self.assertEqual(counts['[diterima compiler]'], 104)
         self.assertEqual(counts['[diputuskan]'], 284)
         self.assertEqual(counts['[diusulkan]'], 16 + len(SPECS))
         self.assertIn(f'**{len(self.row_map)} ID**', self.ledger)

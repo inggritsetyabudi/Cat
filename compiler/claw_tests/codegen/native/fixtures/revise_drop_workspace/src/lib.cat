@@ -1,0 +1,40 @@
+// Cross-module `Drop` (i68): a `share shape` implementing
+// the builtin `Drop` contract drops in the importing module
+// exactly once, and a generic `share shape` Drop
+// instantiates at the importer's concrete type.
+share shape Guard {
+    id: Int32
+}
+
+implements Guard with Drop {
+    fn drop(self: ref mut) {
+        println(f"drop {self.id}")
+    }
+}
+
+share fn make_guard(id: Int32) -> Guard {
+    return Guard { id: id }
+}
+
+share shape Wrap[T] {
+    value: T
+}
+
+implements Wrap[T] with Drop {
+    fn drop(self: ref mut) {
+        println("wrap")
+    }
+}
+
+share fn wrap_guard(id: Int32) -> Wrap[Guard] {
+    return Wrap { value: Guard { id: id } }
+}
+
+
+share fn guard_id(guard: ref Guard) -> Int32 {
+    return guard.id
+}
+
+share fn wrap_id(wrapped: ref Wrap[Guard]) -> Int32 {
+    return wrapped.value.id
+}

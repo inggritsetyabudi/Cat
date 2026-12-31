@@ -3372,6 +3372,13 @@
       "source_excerpt": "`Char` is one Unicode scalar value, not a byte"
     },
     {
+      "id": "G2-DROP-CONTRACT",
+      "source": "PRD:22",
+      "source_anchor": "docs/design/prd/PRD.md#22-final-decisions-of-19-december-2026-13-decisions-and-the-arena-revision",
+      "requirement_description": "Builtin Drop contract: a normal shape implements fn drop(self: ref mut) in its defining module and the compiler calls it exactly once per owned value before its fields drop; std.fs File close-on-drop.",
+      "source_excerpt": "`Char` is one Unicode scalar value, not a byte"
+    },
+    {
       "id": "G2-STATIC-TAKE",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-final-decisions-of-19-december-2026-13-decisions-and-the-arena-revision",

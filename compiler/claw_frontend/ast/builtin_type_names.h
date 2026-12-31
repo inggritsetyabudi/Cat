@@ -21,7 +21,7 @@
 
 namespace claw::frontend {
 
-inline constexpr std::array<std::pair<std::string_view, std::string_view>, 47>
+inline constexpr std::array<std::pair<std::string_view, std::string_view>, 48>
     builtinTypeNames{{
         {"bool", "Bool"},
         {"char", "Char"},
@@ -70,6 +70,7 @@ inline constexpr std::array<std::pair<std::string_view, std::string_view>, 47>
         {"equal", "Equal"},
         {"send", "Send"},
         {"sync", "Sync"},
+        {"drop", "Drop"},
     }};
 
 inline std::string foldBuiltinName(std::string_view name) {

@@ -580,7 +580,14 @@ plus the MIR gate (§3.4) enforce, not the final specification.
   The builder drops exactly the values admission proves `Live`,
   including collection elements in reverse order and closure environments
   exactly once; values already moved into storage are not dropped
-  again from their source (L2).
+  again from their source (L2). Since i68 the builtin `Drop`
+  contract makes this directly observable: a shape's user
+  `drop(self: ref mut)` runs exactly once per owned value, before
+  its fields in declaration order, through the same schedule and
+  glue; a `Drop` shape is never plain-copy (no second owner can
+  be copied out of a borrow) and never static, explicit `drop()`
+  is rejected, and a defect inside the user drop aborts by name
+  with no unwinding.
 - **B6 — Modules verified before objects.** `verifyModule` over the
   program module and the runtime module; failure stops the build.
   This catches malformed IR, not Cat semantic errors —
@@ -800,7 +807,7 @@ existing today. Evidence kinds must not be conflated:
 | B1 | Runtime bounds/traps in every mode | False-accept audit: 25 named traps + 11 messageless SIGILL traps — those 11 are now named with index/length (2026-12-23 slice); exact stderr boundary-trap matrix in debug+release |
 | B2 | `mallocOrFatal` / `try_*` | `native-alloc-fault` fault injection; full-Pool audit. True large-scale OOM not probed |
 | B3 | Runtime generation/tag/bounds checks | arena_final + native fixtures; audit: `try_get` Fail in every mode, release `get` bounds-only per contract |
-| B5 | Drop schedule + L2 | Exact native fixtures; target sanitizer subset. Exactly-once drop not yet observed through a user destructor (no such surface); subtle leaks only tested for no-crash/no-double-free |
+| B5 | Drop schedule + L2 | Exact native fixtures; whole-program sanitizer subset. Since i68 exactly-once drop is observed directly through the user `Drop` destructor (core/container/generic/workspace exact debug+release+sanitizer, panic-in-drop abort, `std.fs` close-on-drop 5000 open/drop under `ulimit -n 64`); subtle leaks beyond those paths still tested only for no-crash/no-double-free |
 | B6, D1–D3 | LLVM verifier, driver | Product ctest; legacy-token fixtures as generic unknown options; Linux CI |
 
 ## 5. Explicit guarantee limits
@@ -1030,10 +1037,16 @@ regression fixture.
    pressures users into workarounds and signals analysis precision
    is not final — the same precision that, wrong in the other direction, becomes a
    false-accept.
-8. **Indirect drop/leak evidence.** There is no user
-   destructor to observe exactly-once drop; the evidence is no-crash,
-   the sanitizer subset, and OOM fault injection. Leaks on subtle
-   conditional joins and large-scale OOM are not yet measured.
+8. **Drop/leak evidence.** Since i68 the user `Drop`
+   destructor observes exactly-once drop directly on the paths
+   its fixtures cover (scope/move/assign-over/containers/
+   generic/cross-module, panic abort, descriptor leak under a
+   hard limit); beyond those paths the evidence is still
+   no-crash, the sanitizer subset, and OOM fault injection.
+   Leaks on subtle conditional joins and large-scale OOM are
+   not yet measured. Indirect whole-value replacement during
+   drop through a `ref mut self` helper is not rejected (the
+   direct form is), so that one path can skip a user drop.
 9. **Not covered by the 2026-12-23 audit:** borrows through deeper generic
    shape/contract bounds, `view shape[s]` escape beyond
    assignment, deep Anchor aliasing, DA/move across

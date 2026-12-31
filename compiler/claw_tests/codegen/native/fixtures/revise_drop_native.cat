@@ -1,0 +1,260 @@
+// Builtin `Drop` contract (i68): a shape implementing
+// `implements Guard with Drop { fn drop(self: ref mut) { ... } }`
+// has its drop called by the compiler exactly once per owned
+// value -- at scope exit (reverse declaration order), on move
+// (the receiver drops, the moved-from binding does not), on
+// assign-over (the old value, after the right-hand side), and
+// through field/index stores, early return, `try` propagation,
+// loop iteration, `stop`/`skip`, and conditional (maybe-moved /
+// deferred) bindings. The user drop runs before the fields drop,
+// in field declaration order. Exact stdout in debug and release;
+// the sanitizer gate relinks this fixture whole-program.
+shape Guard {
+    id: int32
+}
+
+implements Guard with drop {
+    fn drop(self: ref mut) {
+        println(f"drop {self.id}")
+    }
+}
+
+shape Outer {
+    id: int32
+    first: Guard
+    second: Guard
+}
+
+implements Outer with drop {
+    fn drop(self: ref mut) {
+        println(f"outer {self.id}")
+    }
+}
+
+shape Holder {
+    guard: Guard
+}
+
+shape Empty {
+}
+
+implements Empty with drop {
+    fn drop(self: ref mut) {
+        println("drop empty")
+    }
+}
+
+implements Empty {
+    fn touch(self: ref) -> int32 {
+        return 1
+    }
+}
+
+choice Held {
+    empty
+    has(Guard)
+}
+
+fn make_guard(id: int32) -> Guard {
+    return Guard { id: id }
+}
+
+fn consume(guard: Guard) {
+    println(f"consume {guard.id}")
+}
+
+fn peek(guard: ref Guard) {
+    println(f"peek {guard.id}")
+}
+
+fn early() {
+    val guard = make_guard(16)
+    println(f"early {guard.id}")
+    return
+}
+
+fn step(flag: bool) -> result[int32, string] {
+    if flag {
+        return Ok(37)
+    }
+    return Fail("step-failed".to_string())
+}
+
+fn propagate() -> result[int32, string] {
+    val guard = make_guard(17)
+    println(f"propagate {guard.id}")
+    val value = try step(false)
+    return Ok(value)
+}
+
+fn main() {
+    // Scope exit: reverse declaration order.
+    if true {
+        val first = make_guard(1)
+        val second = make_guard(2)
+        println(f"inner {first.id} {second.id}")
+    }
+    println("after-inner")
+
+    // Move into a binding, then into a consuming call: the
+    // value drops in the callee, exactly once.
+    val moved = make_guard(3)
+    val received = moved
+    println(received.id)
+    consume(received)
+    println("after-consume")
+
+    // Return by value moves out; the caller's binding drops.
+    if true {
+        val returned = make_guard(4)
+        println(returned.id)
+    }
+    println("after-return")
+
+    // A borrowed value drops at its scope exit, after the
+    // borrow ends.
+    if true {
+        val temp = make_guard(5)
+        peek(ref temp)
+        println("after-peek")
+    }
+    println("after-temp")
+
+    // Explicit discard drops exactly once, at scope exit.
+    if true {
+        val _ = make_guard(6)
+        println("discard-live")
+    }
+    println("after-discard")
+
+    // Assign-over: the old value drops, then the new value
+    // drops at scope exit.
+    if true {
+        var guard = make_guard(7)
+        guard = make_guard(8)
+        println(f"assigned {guard.id}")
+    }
+    println("after-assign")
+
+    // Field assign-over drops the old field value.
+    if true {
+        var holder = Holder { guard: make_guard(9) }
+        holder.guard = make_guard(10)
+        println(f"field {holder.guard.id}")
+    }
+    println("after-field")
+
+    // Index assign-over drops the old element (Array, then Vec).
+    if true {
+        var fixed: array[Guard, 1] = [make_guard(11)]
+        fixed[0] = make_guard(12)
+        println(f"array {fixed[0].id}")
+    }
+    if true {
+        var items = vec[make_guard(13)]
+        items[0] = make_guard(14)
+        println(f"vec {items[0].id}")
+    }
+    println("after-index")
+
+    // User drop first, then fields in declaration order.
+    if true {
+        val outer = Outer {
+            id: 1,
+            first: make_guard(21),
+            second: make_guard(22)
+        }
+        println(f"outer-live {outer.id} {outer.first.id} {outer.second.id}")
+    }
+    println("after-outer")
+
+    // A holder without its own Drop still drops its field.
+    if true {
+        val holder = Holder { guard: make_guard(23) }
+        println(f"holder {holder.guard.id}")
+    }
+
+    // Choice payload and Maybe payload.
+    if true {
+        val held: Held = has(make_guard(24))
+        pick held {
+            empty { println("held-empty") }
+            has(guard) { println(f"held {guard.id}") }
+        }
+        println("after-pick")
+    }
+    if true {
+        val maybe: maybe[Guard] = Some(make_guard(25))
+        pick maybe {
+            Some(guard) { println(f"maybe {guard.id}") }
+            None { println("maybe-none") }
+        }
+        println("after-maybe-pick")
+    }
+    println("after-aggregates")
+
+    // Early return and try propagation drop live locals.
+    early()
+    println("after-early")
+    val propagated = propagate()
+    pick propagated {
+        Ok(value) { println(value) }
+        Fail(error) { println(error.as_str()) }
+    }
+    println("after-propagate")
+
+    // Maybe-moved: the conditional drop fires exactly once on
+    // the path that did not move.
+    if true {
+        var guard = make_guard(28)
+        peek(ref guard)
+        var flag = false
+        if flag {
+            consume(guard)
+        }
+        println("maybe-moved-live")
+    }
+    println("after-maybe-moved")
+
+    // Deferred assignment: present on one path only.
+    if true {
+        var guard: Guard
+        var flag = true
+        if flag {
+            guard = make_guard(29)
+            peek(ref guard)
+        }
+        println("deferred-live")
+    }
+    println("after-deferred")
+
+    // Loop iteration, skip, and stop each drop the iteration's
+    // value exactly once.
+    var index: int32 = 0
+    loop index < 2 {
+        val guard = make_guard(30 + index)
+        println(f"loop {guard.id}")
+        index += 1
+    }
+    println("after-loop")
+    var rounds: int32 = 0
+    loop rounds < 3 {
+        rounds += 1
+        val guard = make_guard(32 + rounds)
+        if rounds < 3 {
+            println(f"skip {guard.id}")
+            skip
+        }
+        println(f"stop {guard.id}")
+        stop
+    }
+    println("after-stop")
+
+    // Zero-size Drop shape: the value has no bytes, the drop
+    // still runs exactly once per value.
+    if true {
+        val empty = Empty {}
+        println(f"empty-live {empty.touch()}")
+    }
+    println("done")
+}

@@ -64,6 +64,17 @@ CASES = {
         "170141183460469231731687303715884105727\n"
         "1000\n199990000\narena-heap-ok\n"),
 }
+# Builtin `Drop` (i68): the exact stdout is pinned once in
+# run_llvm_direct_tests.ADMITTED; this gate relinks the same
+# fixtures whole-program under ASan/UBSan/LSan so a double
+# drop, a missed field/container drop, or a leaked descriptor
+# buffer fails with leak detection on.
+from run_llvm_direct_tests import ADMITTED as _DIRECT_ADMITTED  # noqa: E402
+for _name in ("drop-native", "drop-container-native",
+              "drop-generic-native", "drop-workspace",
+              "std-fs-close-on-drop-native"):
+    CASES[_name] = _DIRECT_ADMITTED[_name]
+del _name
 # Branching recursion from run_stack_guard_tests.py: cannot be
 # rewritten into a loop by the release optimizer.
 STACK_OVERFLOW_SOURCE = """fn dive(n: Int64) -> Int64 {

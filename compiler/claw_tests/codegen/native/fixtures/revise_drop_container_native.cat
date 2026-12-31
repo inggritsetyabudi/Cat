@@ -1,0 +1,206 @@
+// Builtin `Drop` through containers (i68): elements of a
+// `Drop` shape drop exactly once when the container drops
+// (reverse live order), when an element is removed/popped/
+// replaced (the removed value drops with its new owner), when
+// an insert is refused as a duplicate, and through Arena/Pool
+// reset and scope drop, Anchor, nested containers, and a
+// move-capturing closure. Exact stdout in debug and release;
+// the sanitizer gate relinks this fixture whole-program.
+shape Guard {
+    id: Int32
+}
+
+implements Guard with Drop {
+    fn drop(self: ref mut) {
+        println(f"drop {self.id}")
+    }
+}
+
+implements Guard with Hash {
+    fn hash(self: ref) -> UInt64 {
+        return 7
+    }
+}
+
+implements Guard with Equal {
+    fn equal(self: ref, other: ref Guard) -> Bool {
+        return self.id == other.id
+    }
+}
+
+shape Empty {
+}
+
+implements Empty with Drop {
+    fn drop(self: ref mut) {
+        println("drop empty")
+    }
+}
+
+fn make_guard(id: Int32) -> Guard {
+    return Guard { id: id }
+}
+
+fn main() {
+    // Vec: pop moves out, replace returns the old element,
+    // the rest drop in reverse order at scope exit.
+    if true {
+        var items = vec[make_guard(1), make_guard(2), make_guard(3)]
+        val popped = items.pop()
+        pick popped {
+            Some(guard) { println(f"popped {guard.id}") }
+            None { println("popped none") }
+        }
+        println("after-pop")
+        val replaced = items.replace(0, make_guard(4))
+        println(f"replaced {replaced.id}")
+        println("after-replace")
+        items.push(make_guard(5))
+        println("vec-live")
+    }
+    println("after-vec")
+
+    // Array: reverse order.
+    if true {
+        val fixed: Array[Guard, 2] = [make_guard(6), make_guard(7)]
+        println(f"array {fixed[0].id} {fixed[1].id}")
+    }
+    println("after-array")
+
+    // Set: a refused duplicate drops exactly once, remove
+    // drops the stored element, the rest drop in reverse
+    // insertion order.
+    if true {
+        var guards = set(make_guard(8), make_guard(9))
+        println(guards.insert(make_guard(8)))
+        println("after-duplicate")
+        val probe = make_guard(8)
+        println(guards.remove(ref probe))
+        println("after-remove")
+    }
+    println("after-set")
+
+    // Map value: insert-replace returns the old value, remove
+    // returns the stored value, the rest drop in reverse
+    // insertion order.
+    if true {
+        var table: Map[Int32, Guard] = Map[Int32, Guard].default()
+        val first = table.insert(1, make_guard(10))
+        pick first {
+            Some(old) { println(f"insert-old {old.id}") }
+            None { println("insert-none") }
+        }
+        val second = table.insert(2, make_guard(11))
+        pick second {
+            Some(old) { println(f"insert-old {old.id}") }
+            None { println("insert-none") }
+        }
+        val replaced = table.insert(1, make_guard(12))
+        pick replaced {
+            Some(old) { println(f"map-replaced {old.id}") }
+            None { println("map-replaced none") }
+        }
+        println("after-map-replace")
+        val one = 1
+        val removed = table.remove(ref one)
+        pick removed {
+            Some(old) { println(f"map-removed {old.id}") }
+            None { println("map-removed none") }
+        }
+        println("map-live")
+    }
+    println("after-map")
+
+    // Map key: the key drops with its entry.
+    if true {
+        var keyed: Map[Guard, Int32] = Map[Guard, Int32].default()
+        val inserted = keyed.insert(make_guard(13), 1)
+        pick inserted {
+            Some(old) { println(old) }
+            None { println("keyed-none") }
+        }
+        println("keyed-live")
+    }
+    println("after-keyed")
+
+    // Queue: pop moves out, the rest drop in reverse order.
+    if true {
+        var queue = Queue[Guard].default()
+        queue.push(make_guard(14))
+        queue.push(make_guard(15))
+        queue.push(make_guard(16))
+        val popped = queue.pop()
+        pick popped {
+            Some(guard) { println(f"queue-popped {guard.id}") }
+            None { println("queue-popped none") }
+        }
+        println("queue-live")
+    }
+    println("after-queue")
+
+    // Arena: reset drops in reverse allocation order; values
+    // allocated after reset drop at scope exit.
+    if true {
+        var arena: Arena[Guard] = Arena[Guard].new()
+        val _ = arena.alloc(make_guard(17))
+        val _ = arena.alloc(make_guard(18))
+        arena.reset()
+        println("after-arena-reset")
+        val _ = arena.alloc(make_guard(19))
+        println("arena-live")
+    }
+    println("after-arena")
+
+    // Pool: reset drops in reverse allocation order; the
+    // remaining value drops at scope exit.
+    if true {
+        var pool: Pool[Guard, 3] = Pool[Guard, 3].new()
+        val _ = pool.alloc(make_guard(20))
+        val _ = pool.alloc(make_guard(21))
+        pool.reset()
+        println("after-pool-reset")
+        val _ = pool.alloc(make_guard(22))
+        println("pool-live")
+    }
+    println("after-pool")
+
+    // Anchor payload drops with the anchor.
+    if true {
+        val anchor = Anchor.new(make_guard(23))
+        println(f"anchor-live {anchor.get().id}")
+    }
+    println("after-anchor")
+
+    // Nested containers drop inside-out, reverse at each level.
+    if true {
+        val nested = vec[vec[make_guard(24)], vec[make_guard(25), make_guard(26)]]
+        println(f"nested-live {nested.len()}")
+    }
+    println("after-nested")
+
+    // Container assign-over drops the whole old container.
+    if true {
+        var items = vec[make_guard(27)]
+        items = vec[make_guard(28)]
+        println(f"container-assigned {items.len()}")
+    }
+    println("after-container-assign")
+
+    // Zero-size Drop elements: one drop per element.
+    if true {
+        val empties = vec[Empty { }, Empty { }]
+        println(f"empties {empties.len()}")
+    }
+    println("after-empties")
+
+    // Move-captured guards drop with the closure, in reverse
+    // capture order.
+    if true {
+        val first = make_guard(29)
+        val second = make_guard(30)
+        val closure = move || first.id + second.id
+        println(closure())
+        println("closure-live")
+    }
+    println("done")
+}

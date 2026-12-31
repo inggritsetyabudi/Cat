@@ -83,6 +83,7 @@ add_library(claw_native_object STATIC
     compiler/claw_backend/codegen/direct/admission_instructions.cpp
     compiler/claw_backend/codegen/direct/admission_builtin.cpp
     compiler/claw_backend/codegen/direct/admission_show.cpp
+    compiler/claw_backend/codegen/direct/admission_drop.cpp
     compiler/claw_backend/codegen/direct/admission_hash_equal.cpp
     compiler/claw_backend/codegen/direct/admission_closure.cpp
     compiler/claw_backend/codegen/direct/admission_foreign.cpp
@@ -255,6 +256,15 @@ if(BUILD_TESTING)
         --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-eintr-fault-artifacts"
         ${claw_alloc_fault_cc_args})
     set_tests_properties(native-eintr-fault PROPERTIES TIMEOUT 240)
+    # std.fs close-on-drop leak proof (i68): 5000 open/drop
+    # without explicit close under ulimit -n 64, debug+release
+    # exact; before the builtin Drop contract every open past
+    # the descriptor limit failed.
+    add_test(NAME native-drop-ulimit COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/compiler/claw_tests/codegen/native/run_drop_ulimit_tests.py"
+        --compiler "$<TARGET_FILE:claw>"
+        --artifacts "${CMAKE_CURRENT_BINARY_DIR}/native-drop-ulimit-artifacts")
+    set_tests_properties(native-drop-ulimit PROPERTIES TIMEOUT 240)
     # Set/Map dense berlubang model fuzz (i48): seeded mixed
     # insert/remove/get/get_mut vs a naive insertion-order
     # model, exact in debug+release.

@@ -1,0 +1,20 @@
+import std.fs.{ File }
+
+fn main() {
+    val created = File.create("i68-double-close.txt")
+    pick created {
+        Fail(_) { println("fail") }
+        Ok(f) {
+            val first = f.close()
+            pick first {
+                Ok(_) { println("closed") }
+                Fail(_) { println("fail") }
+            }
+            val second = f.close()
+            pick second {
+                Ok(_) { println("closed") }
+                Fail(_) { println("fail") }
+            }
+        }
+    }
+}

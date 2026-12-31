@@ -1,0 +1,27 @@
+shape Inner {
+    id: Int32
+}
+
+implements Inner with Drop {
+    fn drop(self: ref mut) {
+        println(self.id)
+    }
+}
+
+shape Outer {
+    inner: Inner
+}
+
+fn consume(inner: Inner) {
+    println(inner.id)
+}
+
+implements Outer with Drop {
+    fn drop(self: ref mut) {
+        consume(self.inner)
+    }
+}
+
+fn main() {
+    println(1)
+}

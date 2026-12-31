@@ -1219,6 +1219,115 @@ struct Monomorphizer {
         }
     }
 
+    // Every concrete type a drop of `type` recurses through:
+    // container elements/pairs, tuple/shape fields, and choice
+    // payloads, each once (a recursive type cycles through a
+    // heap indirection, so the visited set terminates).
+    void collect_drop_types(
+        const std::string& type, std::set<std::string>& visited,
+        std::vector<std::string>& out) const {
+        const std::string target = strip_ref_prefix(type);
+        if (!visited.insert(target).second) {
+            return;
+        }
+        out.push_back(target);
+        const auto resolved = resolve_direct_type(types, target);
+        if (!resolved.has_value()) {
+            return;
+        }
+        switch (resolved->kind) {
+        case DirectTypeKind::Anchor:
+        case DirectTypeKind::Arena:
+        case DirectTypeKind::Pool:
+        case DirectTypeKind::Vec:
+        case DirectTypeKind::Set:
+        case DirectTypeKind::Queue:
+        case DirectTypeKind::Array:
+            collect_drop_types(resolved->element_type, visited, out);
+            break;
+        case DirectTypeKind::Map:
+            collect_drop_types(resolved->key_type, visited, out);
+            collect_drop_types(resolved->value_type, visited, out);
+            break;
+        case DirectTypeKind::Tuple:
+        case DirectTypeKind::Shape:
+            for (const DirectFieldInfo& field : resolved->fields) {
+                collect_drop_types(field.type, visited, out);
+            }
+            break;
+        case DirectTypeKind::Choice:
+            for (const DirectCaseInfo& item : resolved->cases) {
+                for (const std::string& payload : item.payload_types) {
+                    collect_drop_types(payload, visited, out);
+                }
+            }
+            break;
+        default:
+            break;
+        }
+    }
+
+    // A hand-written generic `implements Wrap[T] with Drop`
+    // has no direct call to instantiate it: the drop glue
+    // (builder_ownership.cpp) calls the concrete copy exactly
+    // once per owned value, so emit that copy here for every
+    // concrete type a scheduled drop, a discard, or a closure
+    // capture can reach, deduplicated with any other seeding.
+    // An ambiguous or undetermined match emits nothing and
+    // stays rejected by name at admission.
+    void instantiate_handwritten_drop(
+        LirFunction& caller, LirCallInst& call, const std::string& type) {
+        std::set<std::string> visited;
+        std::vector<std::string> candidates;
+        collect_drop_types(type, visited, candidates);
+        for (const std::string& candidate : candidates) {
+            const auto candidate_head = parse_type_head(candidate);
+            if (!candidate_head.has_value()) {
+                continue;
+            }
+            const LirFunction* chosen = nullptr;
+            Substitution chosen_subst;
+            bool ambiguous = false;
+            for (const LirFunction* fn : methods) {
+                const bool builtin_drop =
+                    fn->contractIdentity == "builtin::Drop" ||
+                    (fn->contractIdentity.empty() &&
+                     fn->contractName == "Drop");
+                if (fn->typeParams.empty() || !builtin_drop ||
+                    fn->params.size() != 1 ||
+                    normalize_direct_type(fn->returnType) != "Unit" ||
+                    tail_segment(fn->name) != "drop") {
+                    continue;
+                }
+                const std::set<std::string> params(
+                    fn->typeParams.begin(), fn->typeParams.end());
+                const auto pattern_head = parse_type_head(
+                    strip_ref_prefix(fn->params.front().type));
+                if (!pattern_head.has_value() ||
+                    params.contains(pattern_head->base) ||
+                    base_tail(pattern_head->base) !=
+                        base_tail(candidate_head->base)) {
+                    continue;
+                }
+                Substitution subst;
+                if (!unify_self_pattern(
+                        fn->params.front().type, candidate, params, subst) ||
+                    subst.size() != fn->typeParams.size()) {
+                    continue;
+                }
+                if (chosen != nullptr && chosen != fn) {
+                    ambiguous = true;
+                    break;
+                }
+                chosen = fn;
+                chosen_subst = subst;
+            }
+            if (chosen != nullptr && !ambiguous) {
+                instantiate_template(caller, call, chosen, chosen_subst);
+            }
+        }
+    }
+
     // Every concrete type a derived Hash/Equal of `type`
     // recurses through: the type itself plus derived-shape
     // fields, each once. Containers and choices stop the walk
@@ -1450,9 +1559,36 @@ struct Monomorphizer {
         (void)subst;
         for (LirBlock& block : function.blocks) {
             for (LirInst& inst : block.insts) {
+                // A scheduled drop or discard is where a generic
+                // `Drop` impl becomes concrete: seed its copy
+                // for every type the drop glue can reach.
+                if (const auto* drop = std::get_if<LirDropInst>(&inst)) {
+                    LirCallInst seed;
+                    seed.callee = "drop";
+                    instantiate_handwritten_drop(function, seed, drop->type);
+                    continue;
+                }
+                if (const auto* discard =
+                        std::get_if<LirDiscardInst>(&inst)) {
+                    LirCallInst seed;
+                    seed.callee = "drop";
+                    instantiate_handwritten_drop(
+                        function, seed, discard->value.type);
+                    continue;
+                }
                 auto* call = std::get_if<LirCallInst>(&inst);
                 if (call == nullptr) {
                     continue;
+                }
+                if (call->builtinTag.value_or("") == "Closure.create" ||
+                    call->builtinTag.value_or("") ==
+                        "Closure.create_move") {
+                    // Move captures drop with the closure
+                    // environment; their types appear only here.
+                    for (const LirValue& arg : call->args) {
+                        instantiate_handwritten_drop(
+                            function, *call, arg.type);
+                    }
                 }
                 const std::string tag = call->builtinTag.value_or("");
                 if (tag == "Generic.call") {

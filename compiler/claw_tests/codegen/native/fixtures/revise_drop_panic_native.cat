@@ -1,0 +1,36 @@
+// Panic during `Drop` (i68): a defect inside the user drop
+// aborts the process with the named fatal message. There is
+// no unwinding past it: the fields after the user drop and
+// the bindings not yet dropped do not drop. Pinned exact in
+// debug and release by the panic table of the direct runner.
+shape Guard {
+    id: Int32
+}
+
+implements Guard with Drop {
+    fn drop(self: ref mut) {
+        println(f"drop {self.id}")
+    }
+}
+
+shape Panic {
+    guard: Guard
+}
+
+implements Panic with Drop {
+    fn drop(self: ref mut) {
+        println("panic-drop")
+        val big: Int32 = 2147483647
+        val overflowed = big + 1
+        println(overflowed)
+    }
+}
+
+fn main() {
+    val survivor = Guard { id: 1 }
+    if true {
+        val panic = Panic { guard: Guard { id: 2 } }
+        println(f"panic-live {panic.guard.id}")
+    }
+    println(f"unreachable {survivor.id}")
+}

@@ -1,0 +1,7 @@
+contract Drop {
+    fn drop(self: ref mut)
+}
+
+fn main() {
+    println(1)
+}

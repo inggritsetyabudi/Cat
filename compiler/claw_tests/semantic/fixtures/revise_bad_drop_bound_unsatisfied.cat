@@ -1,0 +1,7 @@
+fn consume[T](value: T) with T: Drop {
+    println(1)
+}
+
+fn main() {
+    consume(1)
+}

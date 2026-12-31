@@ -1,0 +1,14 @@
+choice Held {
+    empty
+    has(Int32)
+}
+
+implements Held with Drop {
+    fn drop(self: ref mut) {
+        println(1)
+    }
+}
+
+fn main() {
+    println(1)
+}

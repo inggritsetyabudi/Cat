@@ -149,6 +149,45 @@ fn main() {
         Fail(e) { println(e.show()) }
         Ok(f) { report_unit("close", f.close()) }
     }
+    // size() preserves the exact read position (i68
+    // residual): after reading 4 bytes and asking the size,
+    // the next chunk continues at byte 4, not byte 0. A
+    // seekable non-regular file reports its end offset
+    // (/dev/null: 0); a non-seekable one fails ESPIPE.
+    val positioned = File.open_read(path)
+    pick positioned {
+        Fail(e) { println(e.show()) }
+        Ok(f) {
+            var small: vec[uint8] = vec[uint8].default()
+            var k: usize = 0
+            loop k < 4 {
+                small.push(0)
+                k += 1
+            }
+            report_count("pos-first", f.read_chunk(ref mut small))
+            println(f"pos-first-bytes={small[0]} {small[3]}")
+            val sized = f.size()
+            pick sized {
+                Ok(n) { println(f"pos-size={n}") }
+                Fail(e) { println(e.show()) }
+            }
+            report_count("pos-second", f.read_chunk(ref mut small))
+            println(f"pos-second-bytes={small[0]} {small[3]}")
+            report_unit("close", f.close())
+        }
+    }
+    val devnull = File.open_read("/dev/null")
+    pick devnull {
+        Fail(e) { println(e.show()) }
+        Ok(f) {
+            val sized = f.size()
+            pick sized {
+                Ok(n) { println(f"devnull-size={n}") }
+                Fail(e) { println(e.show()) }
+            }
+            report_unit("close", f.close())
+        }
+    }
     report_unit("remove", remove_file(path))
     report_unit("remove-again", remove_file(path))
 }

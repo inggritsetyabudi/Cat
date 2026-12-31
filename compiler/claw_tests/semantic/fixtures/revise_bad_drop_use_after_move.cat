@@ -1,0 +1,19 @@
+shape Guard {
+    id: Int32
+}
+
+implements Guard with Drop {
+    fn drop(self: ref mut) {
+        println(self.id)
+    }
+}
+
+fn consume(guard: Guard) {
+    println(guard.id)
+}
+
+fn main() {
+    val guard = Guard { id: 1 }
+    consume(guard)
+    println(guard.id)
+}

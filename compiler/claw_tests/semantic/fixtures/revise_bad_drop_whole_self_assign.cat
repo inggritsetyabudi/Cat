@@ -1,0 +1,13 @@
+shape Guard {
+    id: Int32
+}
+
+implements Guard with Drop {
+    fn drop(self: ref mut) {
+        self = Guard { id: 2 }
+    }
+}
+
+fn main() {
+    println(1)
+}

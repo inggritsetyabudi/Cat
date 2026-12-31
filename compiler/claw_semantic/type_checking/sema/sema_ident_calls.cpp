@@ -389,6 +389,23 @@ std::optional<bool> SemanticAnalyzer::analyzeIdentCall(
                 return finishClosureCall(*fieldFnType);
             } else {
                 methodSignature = lookupMethodSignature(receiverType, member->member, call->args.size());
+                if (methodSignature.has_value() &&
+                    member->member == "drop" &&
+                    methodSignature->contractIdentity == "builtin::Drop") {
+                    // `drop` is compiler-called exactly once per
+                    // owned value; an explicit call would run it
+                    // twice (once here, once at the real drop).
+                    reportError(
+                        call,
+                        "`drop` cannot be called explicitly: the "
+                        "compiler calls it exactly once when the "
+                        "value is dropped. Hint: to drop a value "
+                        "earlier, end its scope sooner, assign over "
+                        "the binding, or move it into a consuming "
+                        "function; a `std.fs` `File` is closed "
+                        "early with its consuming `close()`.",
+                        "CAT0109");
+                }
                 if (methodSignature.has_value()) {
                     if (methodSignature->isUnratifiedBuiltin) {
                         reportError(

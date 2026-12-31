@@ -335,6 +335,17 @@ std::string direct_show_blocker(
 const frontend::LirFunction* direct_handwritten_show(
     const DirectProgram& program, std::string_view type_text);
 
+// The builtin `Drop.drop` method for one concrete shape type,
+// or nullptr when the shape does not implement `Drop` (or,
+// defensively, ambiguously). Identity is the receiver type
+// text plus the `builtin::Drop` contract identity, so a
+// same-spelled user contract never dispatches. Admission
+// (owned_drop) and the builder (the call before the fields
+// drop) share this one definition; a generic impl reaches
+// here as its concrete monomorphized copy.
+const frontend::LirFunction* direct_drop_method(
+    const DirectProgram& program, std::string_view type_text);
+
 // Native `Hash.hash() -> UInt64` / `Equal.equal(ref Self) ->
 // Bool` surface (Set/Map key contract): builtin integers,
 // Bool, Char, USize, Str and String hash/compare structurally

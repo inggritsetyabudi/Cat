@@ -16,8 +16,10 @@
 // `as_c_str()`), an errno value (`__errno_location` cannot be
 // declared: foreign names are snake_case and there is no
 // linkage alias, so every failure collapses to -1), and
-// close-on-drop (there is no builtin `Drop` contract; a
-// forgotten `close` leaks the fd until process exit). The read
+// close-on-drop (there was no builtin `Drop` contract; a
+// forgotten `close` leaked the fd until process exit --
+// closed at i68 for `std.fs` `File`, this probe shape keeps
+// its explicit close). The read
 // path below additionally borrows a mutable `String` buffer
 // through the read-only `raw CStr` borrow and validates UTF-8
 // before exposing the text; that is a probe workaround, not a

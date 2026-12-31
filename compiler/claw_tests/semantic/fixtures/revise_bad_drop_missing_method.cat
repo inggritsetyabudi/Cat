@@ -1,0 +1,10 @@
+shape Guard {
+    id: Int32
+}
+
+implements Guard with Drop {
+}
+
+fn main() {
+    println(1)
+}

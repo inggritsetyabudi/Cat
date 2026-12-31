@@ -4,6 +4,8 @@ This folder holds the compiler and documentation change log by topic/date. The c
 
 This index is generated from file names (newest first; titles are taken from each file's first heading). Update it by regenerating, do not edit the list manually.
 ## 2026-12
+- [`2026-12-31-i68-drop-close-on-drop.md`](./2026-12-31-i68-drop-close-on-drop.md) — i68 builtin `Drop` contract and `std.fs` close-on-drop — 2026-12-31
+- [`2026-12-31-integrasi68-residual.md`](./2026-12-31-integrasi68-residual.md) — Integrasi68 residual: bounded StringBuilder reserve, position-preserving File.size — 2026-12-31
 - [`2026-12-30-i67-process-io.md`](./2026-12-30-i67-process-io.md) — i67 process I/O: arguments, environment, stdin/stdout/stderr — 2026-12-30
 - [`2026-12-30-i67-errno-close-on-drop.md`](./2026-12-30-i67-errno-close-on-drop.md) — i67 confined errno, `IoError` codes/categories, EINTR retry; close-on-drop blocker — 2026-12-30
 - [`2026-12-30-i66-fileio-bytes-std-fs.md`](./2026-12-30-i66-fileio-bytes-std-fs.md) — i66 file I/O: confined byte buffers and `std.fs` — 2026-12-30

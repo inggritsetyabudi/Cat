@@ -1,6 +1,6 @@
-# Canonical Cat syntax appendix (2026-12-30)
+# Canonical Cat syntax appendix (2026-12-31)
 
-Basis: commit `711fb858` (i66 head; the i67 union on it — the
+Basis: commit `895cd6c8` (main `9243ab66` + i67; the i68 Drop lane on it adds one group 2 N entry for the builtin `Drop` contract, 200 → 201 entries 131N/6C/62R/2?; before that the i67 union — the
 errno lane adds one group 9 N entry for the confined builtin
 `errno()`, 199 → 200 entries 130N/6C/62R/2?, and the
 process/io lane extends the bundled-stdlib entry to
@@ -164,6 +164,7 @@ mutable, uninitialized requires definite assignment.
 | method body inside a `contract` | implementations belong in `implements` | R | FFI F-DECL-08 |
 | `implements Name { fn ... }` (`self`/`self: ref`/`ref mut`) | inherent/contract methods, static dispatch | N | SFI; FFI F-DECL-09 |
 | concrete `implements Name with Contract { ... }` | contract implementation for a concrete type | N | SFI; STATUS Modules (cross-module native) |
+| `implements Name with Drop { fn drop(self: ref mut) { ... } }` | builtin cleanup contract (i68): only a normal shape in its defining module; compiler-called exactly once per owned value (scope reverse order, move receiver, assign-over, field/index store, early return/`try`/loop/`skip`/`stop`, maybe-moved/deferred, every container), user drop before fields in declaration order, generic impl per concrete instantiation, `T: Drop` bound, cross-module share; explicit `drop()` `CAT0109`, never plain-copy, never static, whole-`self` replacement in drop rejected, defect in drop aborts named with no unwinding; `std.fs` `File` close-on-drop | N | `revise_drop_native.cat` + `revise_drop_container_native.cat` + `revise_drop_generic_native.cat` + `revise_drop_workspace/` + `revise_std_fs_close_on_drop_native.cat` exact debug+release+sanitizer, `drop-panic` debug+release, `native-drop-ulimit` 5000 open/drop under `ulimit -n 64`, `revise_bad_drop_*` frontend negatives; changelog 2026-12-31-i68 |
 | `static name: Type = literal` scalar whitelist | program constant Bool/Char/Str/Unit/integer/USize/Float | N | SFI; FFI F-DECL-13 |
 | `static` `Pool[T, N]` drop-free payload + `take()` (including in a closure body) | exclusive access once per program lifetime, atomic flag, second panics; the static is not captured by the closure, the outlined body names the module static directly like a named `fn`, a same-named local binding stays a normal capture | N | STATUS Arena final; BM Pool; `revise_static_closure_take_native.cat` exact, integrasi 29 batch |
 | `static` of another type / non-literal initialization / Pool drop payload | a static is never dropped, so a drop payload is invalid | R | SFI; STATUS Arena final |
@@ -405,12 +406,12 @@ design decision 2026-12-23), forms outside the slice rejected by name.
 
 Count basis: this appendix's own table entries (one entry = one form
 boundary whose source names its status), counted mechanically from the
-Status column above on basis `711fb858` 2026-12-30 (i66 head
-plus the i67 union: the errno lane's new group 9 N entry and
+Status column above on basis `895cd6c8` 2026-12-31 (main plus
+the i67 union and the i68 Drop lane: the errno lane's new group 9 N entry and
 the process/io extension of the stdlib entry with no new
 entry/status; the count below includes the integrasi64 residual
 lane's R→N raise) —
-200 entries 130N/6C/62R/2?; the i67 errno lane added one
+201 entries 131N/6C/62R/2?; the i68 Drop lane added one group 2 N entry (builtin `Drop` contract); the i67 errno lane added one
 group 9 N entry (confined builtin `errno()`); the
 integrasi65 stdlib lane added one
 group 1 N entry (bundled `std`/`core` import resolution); the
@@ -442,18 +443,18 @@ and widened the already-N carrier/generic entries' coverage (owned-
 pointee `ref T` capture, view-shape guard, exact generic carrier
 return) with no other new entry; the chain of count changes from
 earlier bases is in the Status delta section. This is not the 110-row
-FFI count nor the 112-form SFI seed, and not the G2 ledger (511 IDs:
-103 `[diterima compiler]` / 284 `[diputuskan]` / 124 `[diusulkan]`,
+FFI count nor the 112-form SFI seed, and not the G2 ledger (512 IDs:
+104 `[diterima compiler]` / 284 `[diputuskan]` / 124 `[diusulkan]`,
 recomputed mechanically from the ledger table rows' Label column on
-basis `711fb858` 2026-12-30, matching the ledger summary; integrasi65
-added `G2-STDLIB-STRING`, i67 added `G2-STDLIB-PROCESS-IO`) — entry granularity here is chosen per status
+basis `895cd6c8` 2026-12-31, matching the ledger summary; integrasi65
+added `G2-STDLIB-STRING`, i67 added `G2-STDLIB-PROCESS-IO`, i68 added `G2-DROP-CONTRACT`) — entry granularity here is chosen per status
 boundary, so its percentages must not be read as language-completeness
 percentages.
 
 | Group | N | C | R | ? | Total |
 |---|---|---|---|---|---|
 | 1 Modules/share/import | 8 | 0 | 9 | 1 | 18 |
-| 2 Declarations | 16 | 2 | 9 | 0 | 27 |
+| 2 Declarations | 17 | 2 | 9 | 0 | 28 |
 | 3 Types and generics | 16 | 1 | 6 | 0 | 23 |
 | 4 Expressions/operators/auto-deref | 24 | 0 | 11 | 1 | 36 |
 | 5 Control flow and patterns | 16 | 0 | 5 | 0 | 21 |
@@ -462,7 +463,7 @@ percentages.
 | 8 Closures/f-strings | 14 | 0 | 3 | 0 | 17 |
 | 9 Foreign/raw | 5 | 0 | 5 | 0 | 10 |
 | 10 Annotations/derive | 7 | 2 | 3 | 0 | 12 |
-| **Total** | **130** | **6** | **62** | **2** | **200** |
+| **Total** | **131** | **6** | **62** | **2** | **201** |
 
 Honest count note: R is large because the appendix deliberately
 carries named rejections as first-class entries (frontend-first: a

@@ -13,9 +13,11 @@
 // A `File` is an opaque move-only handle: the descriptor is a
 // private field, copying the handle is a use-of-moved error,
 // and `close(self)` consumes it, so double-close is
-// unspellable. There is no close-on-drop yet (no builtin
-// `Drop` contract), so forgetting `close` leaks the descriptor
-// until process exit; that boundary is recorded, not hidden.
+// unspellable. `File` implements the builtin `Drop` contract
+// (i68): dropping a handle closes the descriptor exactly
+// once, so forgetting `close` no longer leaks it. The drop
+// close has nowhere to report a failure, so it ignores one;
+// the consuming explicit `close` stays the reporting path.
 //
 // Errors discriminate through the must-use
 // `Result[T, IoError]` choice. Every syscall failure carries
@@ -384,33 +386,57 @@ implements File {
         }
     }
 
-    // Current file size in bytes, restoring the read/write
-    // position to the start. This is `lseek` size, the only
-    // metadata reachable today (`stat` needs a struct buffer
-    // form that is not decided yet).
-    share fn size(self: ref) -> result[int64, IoError] {
-        var end: int64 = 0 - 1
+    // One `lseek` with the EINTR retry every seek in this
+    // module shares. Whence values are the Linux numbers:
+    // 0 start, 1 current, 2 end.
+    fn seek(self: ref, offset: int64, whence: int32) -> result[int64, IoError] {
+        var at: int64 = 0 - 1
         var code: int32 = 0
         var done = false
         loop not done {
             raw {
-                end = lseek(self.fd, 0, 2)
+                at = lseek(self.fd, offset, whence)
                 code = errno()
             }
-            if end >= 0 or code != 4 { done = true }
+            if at >= 0 or code != 4 { done = true }
         }
-        if end < 0 { return Fail(read_failed(code)) }
-        var back: int64 = 0 - 1
-        done = false
-        loop not done {
-            raw {
-                back = lseek(self.fd, 0, 0)
-                code = errno()
+        if at < 0 { return Fail(read_failed(code)) }
+        return Ok(at)
+    }
+
+    // Current file size in bytes. This is the `lseek`
+    // end offset, the only metadata reachable today (`stat`
+    // needs a struct buffer form that is not decided yet),
+    // so it is exact for a regular file and only there: a
+    // non-seekable descriptor (pipe, socket) fails with the
+    // exact OS code (ESPIPE, 29) before anything moves, and
+    // a seekable non-regular file (directory, device, proc
+    // entry) reports its end offset, which is not a byte
+    // size -- telling those apart needs the undecided
+    // `stat` form, recorded here instead of guessed. The
+    // read/write position is preserved exactly, never reset
+    // to the start: the current offset is saved first and
+    // restored after the end seek, a failed end seek still
+    // attempts the restore, and a failed restore is the
+    // reported failure (the position is then unknown, so
+    // `size` must not claim success).
+    share fn size(self: ref) -> result[int64, IoError] {
+        val saved = self.seek(0, 1)
+        pick saved {
+            Fail(e) { return Fail(e) }
+            Ok(position) {
+                val end = self.seek(0, 2)
+                val restored = self.seek(position, 0)
+                pick restored {
+                    Fail(e) { return Fail(e) }
+                    Ok(_) { }
+                }
+                pick end {
+                    Fail(e) { return Fail(e) }
+                    Ok(n) { return Ok(n) }
+                }
             }
-            if back >= 0 or code != 4 { done = true }
         }
-        if back < 0 { return Fail(read_failed(code)) }
-        return Ok(end)
     }
 
     // Close the file, consuming the handle. A failure is
@@ -428,8 +454,35 @@ implements File {
             c = close(self.fd)
             code = errno()
         }
+        // The handle is consumed either way; mark it closed so
+        // the drop of this parameter is a no-op and the
+        // descriptor is never closed twice. The consuming
+        // parameter itself is immutable, so the mark goes
+        // through a mutable move of it.
+        var consumed = self
+        consumed.fd = 0 - 1
         if c != 0 { return Fail(close_failed(code)) }
         return Ok(())
+    }
+}
+
+// Close-on-drop (i68): the compiler calls `drop` exactly
+// once per owned `File` -- scope exit, assign-over, container
+// drop -- and the descriptor closes with it. A failure here
+// has nowhere to be reported, so it is ignored; call the
+// consuming `close()` when the failure matters. The sentinel
+// keeps an explicit `close` (which marks `fd` -1) from
+// closing twice.
+implements File with Drop {
+    fn drop(self: ref mut) {
+        if self.fd >= 0 {
+            var ignored: int32 = 0
+            raw {
+                ignored = close(self.fd)
+            }
+            val _ = ignored
+            self.fd = 0 - 1
+        }
     }
 }
 

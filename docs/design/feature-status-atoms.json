@@ -3376,6 +3376,31 @@
       }
     ]
   },
+  "G2-DROP-CONTRACT": {
+    "source_anchor": "docs/design/prd/PRD.md#22-final-decisions-of-19-december-2026-13-decisions-and-the-arena-revision",
+    "fixtures": [
+      "compiler/claw_tests/codegen/native/fixtures/revise_drop_native.cat",
+      "compiler/claw_tests/codegen/native/fixtures/revise_drop_container_native.cat",
+      "compiler/claw_tests/codegen/native/fixtures/revise_drop_generic_native.cat",
+      "compiler/claw_tests/codegen/native/fixtures/revise_std_fs_close_on_drop_native.cat",
+      "compiler/claw_tests/codegen/native/fixtures/revise_std_fs_close_on_drop_ulimit_native.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_bad_drop_explicit_call.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"drop-native\": ("
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_drop_ulimit_tests.py",
+        "text": "revise_std_fs_close_on_drop_ulimit_native.cat"
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"drop/explicit_call\""
+      }
+    ]
+  },
   "G2-STATIC-TAKE": {
     "source_anchor": "docs/design/prd/PRD.md#22-final-decisions-of-19-december-2026-13-decisions-and-the-arena-revision",
     "fixtures": [

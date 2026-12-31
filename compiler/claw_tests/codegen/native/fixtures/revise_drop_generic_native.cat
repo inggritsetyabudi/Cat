@@ -1,0 +1,92 @@
+// Generic `Drop` (i68): a generic shape implementing `Drop`
+// drops at every concrete instantiation (user drop, then the
+// field), a generic function consuming a `Drop` value drops it
+// in the callee, a `T: Drop` bound admits exactly the shapes
+// that implement it, and a recursive shape drops its children
+// after its own drop. Exact stdout in debug and release; the
+// sanitizer gate relinks this fixture whole-program.
+shape Guard {
+    id: Int32
+}
+
+implements Guard with Drop {
+    fn drop(self: ref mut) {
+        println(f"drop {self.id}")
+    }
+}
+
+shape Wrap[T] {
+    value: T
+}
+
+implements Wrap[T] with Drop {
+    fn drop(self: ref mut) {
+        println("wrap")
+    }
+}
+
+shape Node {
+    id: Int32
+    kids: Vec[Node]
+}
+
+implements Node with Drop {
+    fn drop(self: ref mut) {
+        println(f"node {self.id}")
+    }
+}
+
+fn consume_any[T](value: T) {
+    val items = vec[value]
+    println(f"generic {items.len()}")
+}
+
+fn consume_bound[T](value: T) with T: Drop {
+    val items = vec[value]
+    println(f"bound {items.len()}")
+}
+
+fn make_wrap(id: Int32) -> Wrap[Guard] {
+    return Wrap { value: Guard { id: id } }
+}
+
+fn main() {
+    if true {
+        val wrapped: Wrap[Guard] = Wrap { value: Guard { id: 1 } }
+        println(f"wrapped {wrapped.value.id}")
+    }
+    println("after-wrap-guard")
+
+    if true {
+        val wrapped: Wrap[Int32] = Wrap { value: 2 }
+        println(f"wrapped {wrapped.value}")
+    }
+    println("after-wrap-int")
+
+    if true {
+        val nested: Wrap[Wrap[Guard]] = Wrap { value: Wrap { value: Guard { id: 3 } } }
+        println(f"nested-live {nested.value.value.id}")
+    }
+    println("after-nested")
+
+    consume_any(Guard { id: 4 })
+    println("after-generic")
+
+    consume_any(make_wrap(5))
+    println("after-generic-wrap")
+
+    consume_bound(Guard { id: 6 })
+    println("after-bound")
+
+    if true {
+        val root = Node {
+            id: 1,
+            kids: vec[
+                Node { id: 2, kids: vec[Node { id: 4, kids: vec[] }] },
+                Node { id: 3, kids: vec[] }
+            ]
+        }
+        println(f"root {root.id} {root.kids.len()}")
+    }
+    println("done")
+}

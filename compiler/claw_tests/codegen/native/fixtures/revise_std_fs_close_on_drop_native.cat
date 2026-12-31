@@ -1,0 +1,150 @@
+// std.fs close-on-drop (i68): `File` implements the builtin
+// `Drop` contract, so a forgotten `close` no longer leaks the
+// descriptor. Dropping a `File` closes it (ignoring a close
+// failure; the consuming explicit `close` stays the reporting
+// path and never double-closes). Scope exit, assign-over,
+// containers, return, and early return all close exactly
+// once. The probe file removes itself. Exact stdout in debug
+// and release; the sanitizer gate relinks this fixture.
+import std.fs.{ File, IoError, remove_file }
+
+fn report_unit(label: ref str, result: result[unit, IoError]) {
+    print(label)
+    print("=")
+    pick result {
+        Ok(_) { println("ok") }
+        Fail(e) { println(e.show()) }
+    }
+}
+
+fn make_file(path: str) -> result[File, IoError] {
+    val created = try File.create(path)
+    val written = try created.write_text("returned")
+    println(f"returned-write={written}")
+    return Ok(created)
+}
+
+fn early(path: str) -> result[unit, IoError] {
+    val created = try File.create(path)
+    val written = try created.write_text("early")
+    println(f"early-write={written}")
+    return Ok(())
+}
+
+fn main() {
+    val path = "i68-close-on-drop.txt"
+
+    // Scope exit without close: the file is flushed by the
+    // kernel on close and readable afterwards.
+    val created = File.create(path)
+    pick created {
+        Fail(e) { println(e.show()) }
+        Ok(f) {
+            val written = f.write_text("scope-drop")
+            pick written {
+                Ok(n) { println(f"write={n}") }
+                Fail(e) { println(e.show()) }
+            }
+            println("leaving-scope")
+        }
+    }
+    val reopened = File.open_read(path)
+    pick reopened {
+        Fail(e) { println(e.show()) }
+        Ok(f) {
+            val text = f.read_text()
+            pick text {
+                Ok(t) { println(t.as_str()) }
+                Fail(e) { println(e.show()) }
+            }
+            report_unit("close", f.close())
+        }
+    }
+
+    // Explicit close consumes; the drop afterwards is a no-op,
+    // so no second close and no error.
+    val explicit = File.create(path)
+    pick explicit {
+        Fail(e) { println(e.show()) }
+        Ok(f) {
+            val written = f.write_text("explicit")
+            pick written {
+                Ok(n) { println(f"explicit-write={n}") }
+                Fail(e) { println(e.show()) }
+            }
+            report_unit("explicit-close", f.close())
+        }
+    }
+
+    // Assign-over closes the old file before the new binding
+    // value drops at scope exit.
+    val first = File.create(path)
+    pick first {
+        Fail(e) { println(e.show()) }
+        Ok(f) {
+            var current = f
+            val second = File.create(path)
+            pick second {
+                Fail(e) { println(e.show()) }
+                Ok(g) {
+                    current = g
+                    val written = current.write_text("assign-over")
+                    pick written {
+                        Ok(n) { println(f"assign-write={n}") }
+                        Fail(e) { println(e.show()) }
+                    }
+                }
+            }
+            println("assign-scope-end")
+        }
+    }
+
+    // A Vec of files closes every element on drop.
+    if true {
+        var files: vec[File] = vec[File].default()
+        var index: int32 = 0
+        loop index < 3 {
+            val made = File.create(path)
+            pick made {
+                Fail(e) { println(e.show()) }
+                Ok(f) { files.push(f) }
+            }
+            index += 1
+        }
+        println(f"files={files.len()}")
+    }
+    println("after-vec")
+
+    // Maybe[File] and a returned File close on drop.
+    val maybe = make_file(path)
+    pick maybe {
+        Fail(e) { println(e.show()) }
+        Ok(f) {
+            val held: maybe[File] = Some(f)
+            pick ref held {
+                Some(_) { println("maybe-live") }
+                None { println("maybe-none") }
+            }
+        }
+    }
+    println("after-maybe")
+
+    // Early return drops (closes) the live file.
+    report_unit("early", early(path))
+
+    // The content of the last writer is intact and the probe
+    // file removes itself.
+    val final = File.open_read(path)
+    pick final {
+        Fail(e) { println(e.show()) }
+        Ok(f) {
+            val text = f.read_text()
+            pick text {
+                Ok(t) { println(t.as_str()) }
+                Fail(e) { println(e.show()) }
+            }
+            report_unit("final-close", f.close())
+        }
+    }
+    report_unit("remove", remove_file(path))
+}

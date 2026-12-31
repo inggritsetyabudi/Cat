@@ -1271,13 +1271,14 @@ run_check_fail "foreign_c/toml_signature_unknown_key" "$foreign_c_dir/revise_for
 run_check_fail "foreign_c/toml_signature_tutor" "$foreign_c_dir/revise_foreign_c_toml_signature" "foreign signatures belong in code, in a \`foreign c { fn name(...) -> Type }\` block"
 run_check_pass "foreign_c/workspace_wrappers" "$SCRIPT_DIR/../codegen/native/fixtures/revise_foreign_c_wrappers/main.cat"
 # i65 file I/O probe blockers (2026-12-30): byte buffers cannot
-# cross the foreign boundary, there is no builtin Drop contract
-# for close-on-drop, and main takes no program arguments. The
-# reachable text wrapper is the native i65-fileio-probe case;
-# see docs/changelog/2026-12-30-i65-fileio-probe.md.
+# cross the foreign boundary and main takes no program
+# arguments. The builtin Drop contract blocker closed at i68:
+# the probe shape now checks and drops natively. The reachable
+# text wrapper is the native i65-fileio-probe case; see
+# docs/changelog/2026-12-30-i65-fileio-probe.md.
 run_check_fail "foreign_c/i65_fileio_vec_buffer" "$foreign_c_dir/revise_i65_fileio_vec_buffer.cat" "parameter type 'Vec[UInt8]' is not a supported"
 run_check_fail "foreign_c/i65_fileio_span_buffer" "$foreign_c_dir/revise_i65_fileio_span_buffer.cat" "parameter type 'Span[UInt8]' is not a supported"
-run_check_fail "foreign_c/i65_fileio_drop_contract" "$foreign_c_dir/revise_i65_fileio_drop_contract.cat" "Unknown contract 'Drop'"
+run_check_pass "foreign_c/i65_fileio_drop_contract" "$foreign_c_dir/revise_i65_fileio_drop_contract.cat"
 run_check_fail "foreign_c/i65_fileio_main_args" "$foreign_c_dir/revise_i65_fileio_main_args.cat" "must take no parameters and return Unit or Int32"
 # i66 confined byte buffers (2026-12-30): `raw Bytes` /
 # `raw MutBytes` from as_bytes()/as_mut_bytes() are confined
@@ -1319,6 +1320,36 @@ run_check_fail "foreign_c/i67_errno_redefine" "$foreign_c_dir/revise_i67_errno_r
 run_check_fail "foreign_c/i67_errno_foreign_redefine" "$foreign_c_dir/revise_i67_errno_foreign_redefine.cat" "Duplicate declaration: errno"
 run_check_fail "foreign_c/i67_errno_as_value" "$foreign_c_dir/revise_i67_errno_as_value.cat" "\`errno\` is a function, not a value"
 run_check_fail "foreign_c/i67_errno_closure" "$foreign_c_dir/revise_i67_errno_closure.cat" "Builtin \`errno()\` may only be called inside a \`raw { }\` block"
+# i68 builtin Drop contract: only a normal shape in its
+# defining module implements it, `fn drop(self: ref mut)` is
+# compiler-called exactly once (never explicitly), a Drop
+# value is never plain-copy and never static, and std.fs
+# double-close stays unspellable.
+run_check_fail "drop/static" "$FIXTURE_DIR/revise_bad_drop_static.cat" "is not a supported static type"
+run_check_fail "drop/static_pool" "$FIXTURE_DIR/revise_bad_drop_static_pool.cat" "needs drop"
+run_check_fail "drop/static_holder" "$FIXTURE_DIR/revise_bad_drop_static_holder.cat" "is not a supported static type"
+run_check_fail "drop/explicit_call" "$FIXTURE_DIR/revise_bad_drop_explicit_call.cat" "cannot be called explicitly"
+run_check_fail "drop/explicit_bound" "$FIXTURE_DIR/revise_bad_drop_explicit_bound.cat" "cannot be called explicitly"
+run_check_fail "drop/choice" "$FIXTURE_DIR/revise_bad_drop_choice.cat" "Only a shape can implement"
+run_check_fail "drop/view_shape" "$FIXTURE_DIR/revise_bad_drop_view_shape.cat" "Only a shape can implement"
+run_check_fail "drop/builtin" "$FIXTURE_DIR/revise_bad_drop_builtin.cat" "Only a shape can implement"
+run_check_fail "drop/receiver_ref" "$FIXTURE_DIR/revise_bad_drop_receiver_ref.cat" "receiver type does not match contract 'Drop'"
+run_check_fail "drop/receiver_consuming" "$FIXTURE_DIR/revise_bad_drop_receiver_consuming.cat" "receiver type does not match contract 'Drop'"
+run_check_fail "drop/extra_param" "$FIXTURE_DIR/revise_bad_drop_extra_param.cat" "expected 0 parameters, got 1"
+run_check_fail "drop/return" "$FIXTURE_DIR/revise_bad_drop_return.cat" "return type does not match contract 'Drop'"
+run_check_fail "drop/missing_method" "$FIXTURE_DIR/revise_bad_drop_missing_method.cat" "missing method 'drop'"
+run_check_fail "drop/derive" "$FIXTURE_DIR/revise_bad_drop_derive.cat" "cannot be derived"
+run_check_fail "drop/contract_redeclare" "$FIXTURE_DIR/revise_bad_drop_contract_redeclare.cat" "Drop"
+run_check_fail "drop/duplicate_impl" "$FIXTURE_DIR/revise_bad_drop_duplicate_impl.cat" "Duplicate method 'Guard.drop'"
+run_check_fail "drop/inherent_and_contract" "$FIXTURE_DIR/revise_bad_drop_inherent_and_contract.cat" "Duplicate method 'Guard.drop'"
+run_check_fail "drop/whole_self_assign" "$FIXTURE_DIR/revise_bad_drop_whole_self_assign.cat" "cannot be replaced inside its own"
+run_check_fail "drop/move_field_out" "$FIXTURE_DIR/revise_bad_drop_move_field_out.cat" "expected Inner"
+run_check_fail "drop/copy_out_of_ref" "$FIXTURE_DIR/revise_bad_drop_copy_out_of_ref.cat" "expected Guard"
+run_check_fail "drop/use_after_move" "$FIXTURE_DIR/revise_bad_drop_use_after_move.cat" "Use of moved value"
+run_check_fail "drop/bound_unsatisfied" "$FIXTURE_DIR/revise_bad_drop_bound_unsatisfied.cat" "does not implement contract 'Drop'"
+run_check_fail "drop/double_close" "$FIXTURE_DIR/revise_bad_drop_double_close.cat" "Use of moved value"
+run_check_pass "drop/bound_pass" "$FIXTURE_DIR/revise_drop_bound_pass.cat"
+run_check_pass "drop/inherent_drop_pass" "$FIXTURE_DIR/revise_drop_inherent_drop_pass.cat"
 run_check_pass "pool/basic" "$arena_final_dir/revise_pool_basic.cat"
 run_check_pass "pool/field_param" "$arena_final_dir/revise_pool_field_param.cat"
 run_check_fail "pool/zero_capacity" "$arena_final_dir/revise_bad_pool_zero_capacity.cat" "Pool capacity must be a positive integer literal"

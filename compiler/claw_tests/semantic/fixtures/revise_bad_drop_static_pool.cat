@@ -1,0 +1,15 @@
+shape Guard {
+    id: Int32
+}
+
+implements Guard with Drop {
+    fn drop(self: ref mut) {
+        println(self.id)
+    }
+}
+
+static pool: Pool[Guard, 4] = Pool[Guard, 4].new()
+
+fn main() {
+    println(1)
+}

@@ -212,7 +212,7 @@ ADMITTED = {
         "true\n24\nfalse\nh\u00e9llo \u4e16" "42 owned(3, 4)\n24\n0\n"
         "0\ntrue\nkept!\n4000\n4000\ntrue\ntrue\ntrue\n110\n"
         "true\ntrue\n5\n[a]\n[\u00e9]\n[\u4e16]\n"
-        "[\U0001f642]\n[z]\n0\n5\n21\ntrue\n"),
+        "[\U0001f642]\n[z]\n0\n5\n21\ntrue\n3\nok!\n"),
     "std-string-workspace": (
         FIXTURES / "revise_std_string_workspace" / "main.cat",
         "workspace std\n13\n"),
@@ -461,7 +461,10 @@ ADMITTED = {
         "chunk-eof=0\nclose=ok\ninvalid_utf8\nclose=ok\n"
         "text-write=11\nclose=ok\ncaf\u00e9 \U0001f600\n"
         "text-len=11\nclose=ok\nremove-text=ok\n"
-        "open_failed(2)\nopen_failed(2)\nremove=ok\n"
+        "open_failed(2)\nopen_failed(2)\n"
+        "pos-first=4\npos-first-bytes=0 3\npos-size=519\n"
+        "pos-second=4\npos-second-bytes=4 7\nclose=ok\n"
+        "devnull-size=0\nclose=ok\nremove=ok\n"
         "remove-again=remove_failed(2)\n"),
     # i67 confined errno: builtin errno() inside raw { } reads
     # the OS code immediately after the failing foreign call
@@ -486,6 +489,110 @@ ADMITTED = {
         "remove=ok\n"
         "remove-again=remove_failed(2) code=2 category=not_found\n"
         "not_found\n"),
+    # Builtin `Drop` contract (i68): user drop exactly once at
+    # scope exit (reverse declaration), move, assign-over,
+    # field/index store, early return, try propagation, loop
+    # iteration/skip/stop, maybe-moved and deferred bindings;
+    # user drop before fields in declaration order; zero-size
+    # Drop. Exact debug and release.
+    "drop-native": (
+        FIXTURES / "revise_drop_native.cat",
+        "inner 1 2\ndrop 2\ndrop 1\nafter-inner\n"
+        "3\nconsume 3\ndrop 3\nafter-consume\n"
+        "4\ndrop 4\nafter-return\n"
+        "peek 5\nafter-peek\ndrop 5\nafter-temp\n"
+        "discard-live\ndrop 6\nafter-discard\n"
+        "drop 7\nassigned 8\ndrop 8\nafter-assign\n"
+        "drop 9\nfield 10\ndrop 10\nafter-field\n"
+        "drop 11\narray 12\ndrop 12\n"
+        "drop 13\nvec 14\ndrop 14\nafter-index\n"
+        "outer-live 1 21 22\nouter 1\ndrop 21\ndrop 22\nafter-outer\n"
+        "holder 23\ndrop 23\n"
+        "held 24\ndrop 24\nafter-pick\n"
+        "maybe 25\ndrop 25\nafter-maybe-pick\n"
+        "after-aggregates\n"
+        "early 16\ndrop 16\nafter-early\n"
+        "propagate 17\ndrop 17\nstep-failed\nafter-propagate\n"
+        "peek 28\nmaybe-moved-live\ndrop 28\nafter-maybe-moved\n"
+        "peek 29\ndeferred-live\ndrop 29\nafter-deferred\n"
+        "loop 30\ndrop 30\nloop 31\ndrop 31\nafter-loop\n"
+        "skip 33\ndrop 33\nskip 34\ndrop 34\n"
+        "stop 35\ndrop 35\nafter-stop\n"
+        "empty-live 1\ndrop empty\ndone\n"),
+    # `Drop` through containers (i68): Vec/Array/Set/Map/
+    # Queue/Arena/Pool/Anchor/nested/container assign-over/
+    # zero-size elements/move-capture closure, reverse live
+    # order, refused duplicate and removed/replaced values
+    # exactly once. Exact debug and release.
+    "drop-container-native": (
+        FIXTURES / "revise_drop_container_native.cat",
+        "popped 3\ndrop 3\nafter-pop\n"
+        "replaced 1\nafter-replace\n"
+        "vec-live\ndrop 1\ndrop 5\ndrop 2\ndrop 4\nafter-vec\n"
+        "array 6 7\ndrop 7\ndrop 6\nafter-array\n"
+        "drop 8\nfalse\nafter-duplicate\n"
+        "drop 8\ntrue\nafter-remove\ndrop 8\ndrop 9\nafter-set\n"
+        "insert-none\ninsert-none\n"
+        "map-replaced 10\ndrop 10\nafter-map-replace\n"
+        "map-removed 12\ndrop 12\nmap-live\ndrop 11\nafter-map\n"
+        "keyed-none\nkeyed-live\ndrop 13\nafter-keyed\n"
+        "queue-popped 14\ndrop 14\nqueue-live\n"
+        "drop 16\ndrop 15\nafter-queue\n"
+        "drop 18\ndrop 17\nafter-arena-reset\n"
+        "arena-live\ndrop 19\nafter-arena\n"
+        "drop 21\ndrop 20\nafter-pool-reset\n"
+        "pool-live\ndrop 22\nafter-pool\n"
+        "anchor-live 23\ndrop 23\nafter-anchor\n"
+        "nested-live 2\ndrop 26\ndrop 25\ndrop 24\nafter-nested\n"
+        "drop 27\ncontainer-assigned 1\ndrop 28\n"
+        "after-container-assign\n"
+        "empties 2\ndrop empty\ndrop empty\nafter-empties\n"
+        "59\nclosure-live\ndrop 30\ndrop 29\ndone\n"),
+    # Generic `Drop` (i68): generic shape impl at concrete
+    # instantiations (nested included), generic consuming
+    # function, `T: Drop` bound, recursive Node children after
+    # the user drop. Exact debug and release.
+    "drop-generic-native": (
+        FIXTURES / "revise_drop_generic_native.cat",
+        "wrapped 1\nwrap\ndrop 1\nafter-wrap-guard\n"
+        "wrapped 2\nwrap\nafter-wrap-int\n"
+        "nested-live 3\nwrap\nwrap\ndrop 3\nafter-nested\n"
+        "generic 1\ndrop 4\nafter-generic\n"
+        "generic 1\nwrap\ndrop 5\nafter-generic-wrap\n"
+        "bound 1\ndrop 6\nafter-bound\n"
+        "root 1 2\nnode 1\nnode 3\nnode 2\nnode 4\ndone\n"),
+    # Cross-module `Drop` (i68): a share shape and a generic
+    # share shape drop exactly once in the importer. Exact
+    # debug and release.
+    "drop-workspace": (
+        FIXTURES / "revise_drop_workspace" / "main.cat",
+        "1\nguard-live\ndrop 1\nafter-guard\n"
+        "2\nwrap-live\nwrap\ndrop 2\nafter-wrap\n"
+        "done\n"),
+    # std.fs close-on-drop (i68): scope exit, explicit close
+    # (no double-close), assign-over, Vec[File], Maybe[File],
+    # returned File, early return. Exact debug and release.
+    "std-fs-close-on-drop-native": (
+        FIXTURES / "revise_std_fs_close_on_drop_native.cat",
+        "write=10\nleaving-scope\nscope-drop\nclose=ok\n"
+        "explicit-write=8\nexplicit-close=ok\n"
+        "assign-write=11\nassign-scope-end\n"
+        "files=3\nafter-vec\n"
+        "returned-write=8\nmaybe-live\nafter-maybe\n"
+        "early-write=5\nearly=ok\nearly\n"
+        "final-close=ok\nremove=ok\n"),
+    # std.fs close-on-drop loop (i68): 5000 open/drop without
+    # explicit close; the dedicated ulimit runner executes
+    # this under `ulimit -n 64` in debug and release.
+    "std-fs-close-on-drop-ulimit-native": (
+        FIXTURES / "revise_std_fs_close_on_drop_ulimit_native.cat",
+        "opened=5000 failed=0\nremoved\n"),
+    # The i65 probe shape now implements the builtin `Drop`
+    # and its drop is called at scope exit (was: unknown
+    # contract). Exact debug and release.
+    "i65-fileio-drop-contract": (
+        FRONTEND / "foreign_c" / "revise_i65_fileio_drop_contract.cat",
+        "3\n3\n"),
     # std.process + std.io (i67): idle form here (no
     # CAT_I67_MODE, stdin untouched); controlled argv/env/
     # stdin scenarios, including invalid UTF-8 bytes and the
@@ -2733,6 +2840,17 @@ DEFECTS = {
 # the bounds check. Each run must abort (SIGABRT) with the pinned
 # stdout prefix and stderr diagnostic.
 PANICS = {
+    # Panic during `Drop` (i68): the defect inside the user
+    # drop aborts by name; fields after it and not-yet-dropped
+    # bindings do not drop (no unwinding), in both modes.
+    "drop-panic": (
+        FIXTURES / "revise_drop_panic_native.cat", False,
+        "panic-live 2\npanic-drop\n",
+        "fatal: integer overflow"),
+    "drop-panic-release": (
+        FIXTURES / "revise_drop_panic_native.cat", True,
+        "panic-live 2\npanic-drop\n",
+        "fatal: integer overflow"),
     "pool-full-abort": (
         FIXTURES / "revise_pool_full_abort.cat", False, "1\n",
         "fatal: Pool is full"),
