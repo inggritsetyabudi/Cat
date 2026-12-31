@@ -1,7 +1,8 @@
-// std.process -- program arguments and environment lookup,
-// written in Cat itself. Import it with
+// std.process -- program arguments, environment lookup,
+// the current directory, and process exit, written in Cat
+// itself. Import it with
 // `import std.process.{ args, args_lossy, env_get,
-// env_get_lossy, ProcessError }`; the compiler resolves the
+// env_get_lossy, current_dir, exit, ProcessError }`; the compiler resolves the
 // `std` root to this file in the bundled stdlib tree, in
 // single-file mode and in a project alike. The public names
 // in this module are provisional until the author ratifies
@@ -33,6 +34,8 @@ foreign c {
     fn cat_process_arg_count() -> int64
     fn cat_process_arg_copy(index: int64, buf: raw mutbytes) -> int64
     fn cat_process_env_copy(name: raw cstr, buf: raw mutbytes) -> int64
+    fn cat_process_current_dir_copy(buf: raw mutbytes) -> int64
+    fn cat_process_exit(code: int32) -> unit
 }
 
 import std.string.{ decode_utf8, decode_utf8_lossy }
@@ -42,6 +45,7 @@ share choice ProcessError {
     bad_name
     invalid_utf8
     unavailable
+    current_dir_failed(int32)
 }
 
 // Copy argument `index` out as owned bytes; `None` when the
@@ -212,4 +216,75 @@ share fn env_get_lossy(name: ref str) -> result[maybe[string], ProcessError] {
             return Ok(Some(decode_utf8_lossy(view)))
         }
     }
+}
+
+// The process current working directory as strict UTF-8
+// text, copied out of the runtime boundary like the
+// argument and environment bytes above: `getcwd` and its
+// allocated buffer stay inside the runtime helper, which
+// returns only the scalar length (or, on failure, the OS
+// error code encoded below zero), so no C pointer crosses
+// into Cat. A directory name that is not valid UTF-8 is
+// `invalid_utf8`, never a `String` with a broken invariant;
+// an OS failure (the directory was deleted under the
+// process, say) is `current_dir_failed(code)` with the
+// exact errno. The result is the absolute path the OS
+// reports; it is not normalized further here -- lexical
+// operations on it belong to `std.path`.
+share fn current_dir() -> result[string, ProcessError] {
+    var buffer: vec[uint8] = vec[uint8].default()
+    var done = false
+    loop not done {
+        var n: int64 = 0 - 1
+        raw { n = cat_process_current_dir_copy(buffer.as_mut_bytes()) }
+        if n < 0 {
+            // The helper encodes the errno as -1 - code, so
+            // every failure is below zero and code 0 (the OS
+            // reported no error) stays distinct from a real
+            // length.
+            return Fail(current_dir_failed(((0 as int64) - n - (1 as int64)) as int32))
+        }
+        if (n as usize) == buffer.len() {
+            done = true
+        } else if (n as usize) > buffer.len() {
+            loop buffer.len() < (n as usize) {
+                buffer.push(0)
+            }
+        } else {
+            loop buffer.len() > (n as usize) {
+                val dropped = buffer.pop()
+                pick dropped {
+                    Some(_) { }
+                    None { }
+                }
+            }
+            done = true
+        }
+    }
+    val view = buffer.span()
+    val decoded = decode_utf8(view)
+    pick decoded {
+        Some(text) { return Ok(text) }
+        None { return Fail(invalid_utf8) }
+    }
+}
+
+// Terminate the process immediately with `code` as the
+// exit status (the OS keeps the low 8 bits). This never
+// returns. It is the libc `exit`: C stdio buffers are
+// flushed and `atexit` handlers run, but no Cat cleanup
+// does -- owned values are not dropped, so an open
+// `std.fs` `File` is closed only by the OS reaping the
+// descriptor and a buffered `std.io` writer's pending
+// bytes are lost unless flushed first. Prefer returning
+// from `main` (or propagating a `Result` to it) whenever
+// cleanup matters; `exit` is for the point where the
+// program has decided its status and nothing may run
+// after it.
+share fn exit(code: int32) {
+    // Through the runtime helper, like the copy-out
+    // boundary above: the foreign name cannot be `exit`
+    // itself because Cat has one name per function in a
+    // module and this wrapper owns that name.
+    raw { cat_process_exit(code) }
 }

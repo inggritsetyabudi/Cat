@@ -20,6 +20,7 @@ your code.
 | See every syntax form with its native/check/rejected status | [Syntax appendix](language/syntax-appendix.md) |
 | Install a toolchain and compile the compiler | [Building](getting_started/BUILDING.md) |
 | Use commands, output files, and `claw doc` | [CLI reference](getting_started/CLI.md) |
+| Packages, Paw, `paw.lock`, and the `.claw`/`.paw` layout | [Packages](getting_started/PACKAGES.md) |
 | See what is implemented and what remains partial | [Implementation status](compiler/STATUS.md) |
 | Understand ownership without lifetime jargon | [Ownership](ownership/README.md) |
 | Understand compiler layers, ABI, and runtime | [Architecture](ARCHITECTURE.md) |

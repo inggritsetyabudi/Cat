@@ -493,10 +493,16 @@ int runClawMain(int argc, char** argv) {
     try {
         if (command == "doc") {
             // One .cat file, or a project (folder / claw.toml /
-            // no input = current folder) whose entry file is
-            // documented: root lib.cat for a library package
-            // (its API gate), root main.cat otherwise.
-            std::filesystem::path docPath = openedPath;
+            // no input = current folder). The project loader
+            // decides the entry file from the manifest
+            // (entry = "lib.cat" documents the library gate
+            // even when a stray main.cat sits beside it;
+            // entry = "main.cat" documents root main.cat) and
+            // resolves imports, so a gate that only re-exports
+            // (`share import src.api.{ ... }`) documents the
+            // re-exported items with their origin `///`.
+            // Body semantics are not validated: run `check`
+            // separately.
             if (std::filesystem::is_directory(openedPath) ||
                 openedPath.filename() == "claw.toml") {
                 const auto root = std::filesystem::is_directory(openedPath)
@@ -510,19 +516,6 @@ int runClawMain(int argc, char** argv) {
                                  "containing claw.toml\n";
                     return 1;
                 }
-                docPath = std::filesystem::is_regular_file(root / "lib.cat") &&
-                                  !std::filesystem::is_regular_file(root / "main.cat")
-                              ? root / "lib.cat"
-                              : root / "main.cat";
-                if (!std::filesystem::is_regular_file(docPath)) {
-                    std::cerr << cliErrorPrefix()
-                              << "claw doc: project at '" << root.string()
-                              << "' has no root main.cat or lib.cat to "
-                                 "document.\n";
-                    return 1;
-                }
-                source = readFileBestEffort(docPath.string());
-                diagnosticPath = docPath.string();
             } else if (!std::filesystem::is_regular_file(openedPath) ||
                        openedPath.extension() != ".cat") {
                 std::cerr << cliErrorPrefix()
@@ -535,35 +528,35 @@ int runClawMain(int argc, char** argv) {
                 return 1;
             }
 
-            claw::frontend::Lexer lexer(source);
-            claw::frontend::Parser parser(lexer.tokenize());
-            auto module = parser.parseFile();
-            auto warnings = attachPath(module->warnings, docPath);
+            claw::workspace::ProjectLoader docLoader;
+            auto docProject = docLoader.load(openedPath);
+            const auto& entryUnit =
+                docProject.units[docProject.entryIndex];
+            const std::filesystem::path docPath = entryUnit.path;
+            source = entryUnit.source;
+            diagnosticPath = docPath.string();
+            auto warnings = attachPath(entryUnit.ast->warnings, docPath);
             if (!warnings.empty()) {
                 std::cerr << formatDiagnosticsWithSources(warnings, diagnosticPath, source, command == "build") << "\n";
             }
-            const std::string rendered = renderDocumentation(*module);
-            std::cout << rendered;
-            if (rendered.empty()) {
+            const auto rendered = renderDocumentation(
+                *entryUnit.ast, entryUnit.importedBindings);
+            std::cout << rendered.markdown;
+            if (rendered.markdown.empty()) {
                 // Never succeed silently: an empty result used
                 // to be indistinguishable from the command not
                 // running at all.
-                size_t shareUndocumented = 0;
-                size_t shareTotal = 0;
-                for (const auto& decl : module->declarations) {
-                    if (decl && decl->isShared) {
-                        ++shareTotal;
-                        if (!decl->documentation.has_value())
-                            ++shareUndocumented;
-                    }
-                }
                 std::cerr << cliHelpPrefix()
                           << "claw doc: no documented share items in '"
-                          << docPath.string() << "' (" << shareTotal
-                          << " share item(s), " << shareUndocumented
+                          << docPath.string() << "' ("
+                          << rendered.shareTotal
+                          << " share item(s), "
+                          << rendered.shareUndocumented
                           << " without a /// comment). Hint: put a /// "
                              "comment directly above a share fn/shape/"
-                             "choice/contract, for example:\n"
+                             "choice/contract, or above the item where "
+                             "it is defined when lib.cat re-exports it "
+                             "with `share import`, for example:\n"
                           << "  /// Adds two numbers.\n"
                           << "  share fn add(a: Int32, b: Int32) -> Int32 "
                              "{ return a + b }\n";

@@ -2,7 +2,8 @@
 // foreign byte-buffer boundary (`raw Bytes` / `raw MutBytes`
 // from `as_bytes()` / `as_mut_bytes()`, plus `raw CStr` paths
 // from `as_c_str()`). Import it with
-// `import std.fs.{ File, IoError, IoErrorKind, remove_file }`;
+// `import std.fs.{ File, IoError, IoErrorKind, remove_file,
+// exists, is_file, is_dir, create_dir, remove_dir, rename }`;
 // the compiler
 // resolves the `std` root to this file in the bundled stdlib
 // tree, in single-file mode and in a project alike. The public
@@ -41,6 +42,24 @@
 // can never disagree with the buffer it describes, and the
 // errno pointer itself never reaches the surface.
 //
+// The scalar path operations at the end of this module
+// (`exists` / `is_file` / `is_dir` / `create_dir` /
+// `remove_dir` / `rename`) follow the same rules: confined
+// `raw CStr` paths, errno captured in the same `raw { }`
+// block, EINTR retried. The three queries share one `stat`
+// call whose result buffer is a Cat-owned byte vector: the
+// confined `raw MutBytes` pair carries pointer and length,
+// and only the `st_mode` word is read back out of it. That
+// word sits at byte offset 24 of the 144-byte Linux x86_64
+// `struct stat`, little-endian -- a layout fact of the one
+// proven target, stated here rather than hidden, to be
+// revisited when a portable `stat` form is decided. A
+// missing path is not a query failure: `exists`, `is_file`
+// and `is_dir` answer `Ok(false)` for ENOENT (2) and
+// ENOTDIR (20) and report every other OS code as
+// `stat_failed`, so "not there" is never confused with
+// "could not tell" (a permission-denied parent, say).
+//
 // Linux flag values (the only proven target is GNU/Linux
 // x86_64): O_RDONLY 0, O_WRONLY 1, O_CREAT 64, O_TRUNC 512,
 // O_APPEND 1024, mode 420 = 0644 before umask. `open` is
@@ -53,6 +72,10 @@ foreign c {
     fn lseek(fd: int32, offset: int64, whence: int32) -> int64
     fn close(fd: int32) -> int32
     fn unlink(path: raw cstr) -> int32
+    fn mkdir(path: raw cstr, mode: int32) -> int32
+    fn rmdir(path: raw cstr) -> int32
+    fn renameat(from_dir: int32, from: raw cstr, to_dir: int32, to: raw cstr) -> int32
+    fn stat(path: raw cstr, buf: raw mutbytes) -> int32
 }
 
 // The honest category of an `IoError`, from its OS code:
@@ -82,6 +105,10 @@ share choice IoError {
     write_failed(int32)
     close_failed(int32)
     remove_failed(int32)
+    stat_failed(int32)
+    create_dir_failed(int32)
+    remove_dir_failed(int32)
+    rename_failed(int32)
     invalid_utf8
 }
 
@@ -99,6 +126,10 @@ implements IoError {
             write_failed(c) { return Some(c) }
             close_failed(c) { return Some(c) }
             remove_failed(c) { return Some(c) }
+            stat_failed(c) { return Some(c) }
+            create_dir_failed(c) { return Some(c) }
+            remove_dir_failed(c) { return Some(c) }
+            rename_failed(c) { return Some(c) }
             invalid_utf8 { return None }
         }
     }
@@ -405,15 +436,16 @@ implements File {
     }
 
     // Current file size in bytes. This is the `lseek`
-    // end offset, the only metadata reachable today (`stat`
-    // needs a struct buffer form that is not decided yet),
-    // so it is exact for a regular file and only there: a
+    // end offset, so it is exact for a regular file and
+    // only there: a
     // non-seekable descriptor (pipe, socket) fails with the
     // exact OS code (ESPIPE, 29) before anything moves, and
     // a seekable non-regular file (directory, device, proc
     // entry) reports its end offset, which is not a byte
-    // size -- telling those apart needs the undecided
-    // `stat` form, recorded here instead of guessed. The
+    // size -- telling those apart by descriptor needs an
+    // `fstat` form, recorded here instead of guessed (the
+    // path queries below use `stat` on a path, which a bare
+    // descriptor does not have). The
     // read/write position is preserved exactly, never reset
     // to the start: the current offset is saved first and
     // restored after the end seek, a failed end seek still
@@ -504,5 +536,186 @@ share fn remove_file(path: ref str) -> result[unit, IoError] {
         }
     }
     if c != 0 { return Fail(remove_failed(code)) }
+    return Ok(())
+}
+
+// The `st_mode` word for `path` from one `stat` call, or
+// the failure with its OS code. The result buffer is a
+// Cat-owned 144-byte vector (the Linux x86_64
+// `struct stat` size) crossing as the confined
+// `raw MutBytes` pair; `st_mode` is the little-endian
+// 32-bit word at byte offset 24. Only that word is read
+// back, as a scalar -- no pointer or layout beyond the
+// stated offset reaches the surface. Symbolic links are
+// followed, as `stat` does; there is no `lstat` spelling
+// yet, so a dangling link answers like a missing path.
+fn stat_mode(path: ref str) -> result[int32, IoError] {
+    var buffer: vec[uint8] = vec[uint8].default()
+    loop buffer.len() < 144 {
+        buffer.push(0)
+    }
+    var c: int32 = 0 - 1
+    var code: int32 = 0
+    pick path.as_c_str() {
+        Fail(_) { return Fail(bad_path) }
+        Ok(p) {
+            var done = false
+            loop not done {
+                raw {
+                    c = stat(p, buffer.as_mut_bytes())
+                    code = errno()
+                }
+                if c == 0 or code != 4 { done = true }
+            }
+        }
+    }
+    if c != 0 { return Fail(stat_failed(code)) }
+    val mode: uint32 = (buffer[24] as uint32)
+        + (buffer[25] as uint32) * 256
+        + (buffer[26] as uint32) * 65536
+        + (buffer[27] as uint32) * 16777216
+    return Ok(mode as int32)
+}
+
+// Whether a `stat_failed` code means "not there" (ENOENT
+// 2, ENOTDIR 20) rather than "could not tell".
+fn stat_missing(error: ref IoError) -> bool {
+    val code = error.code()
+    pick code {
+        Some(c) { return c == 2 or c == 20 }
+        None { return false }
+    }
+}
+
+// Whether anything exists at `path` (following symbolic
+// links). `Ok(false)` means the OS said not-there; any
+// other failure -- a permission-denied parent directory,
+// a bad path with an interior NUL -- is reported, never
+// flattened into `false`.
+share fn exists(path: ref str) -> result[bool, IoError] {
+    val mode = stat_mode(path)
+    pick mode {
+        Ok(_) { return Ok(true) }
+        Fail(e) {
+            if stat_missing(ref e) { return Ok(false) }
+            return Fail(e)
+        }
+    }
+}
+
+// Whether `path` is a regular file (following symbolic
+// links): the `st_mode` file-type bits (mask 61440 =
+// 0o170000) equal 32768 (0o100000). Missing is `Ok(false)`;
+// other failures are reported like `exists`.
+share fn is_file(path: ref str) -> result[bool, IoError] {
+    val mode = stat_mode(path)
+    pick mode {
+        Ok(m) { return Ok((m & 61440) == 32768) }
+        Fail(e) {
+            if stat_missing(ref e) { return Ok(false) }
+            return Fail(e)
+        }
+    }
+}
+
+// Whether `path` is a directory (following symbolic
+// links): the `st_mode` file-type bits equal 16384
+// (0o040000). Missing is `Ok(false)`; other failures are
+// reported like `exists`.
+share fn is_dir(path: ref str) -> result[bool, IoError] {
+    val mode = stat_mode(path)
+    pick mode {
+        Ok(m) { return Ok((m & 61440) == 16384) }
+        Fail(e) {
+            if stat_missing(ref e) { return Ok(false) }
+            return Fail(e)
+        }
+    }
+}
+
+// Create the directory at `path` with mode 0777 before
+// umask (511), the usual `mkdir` default. The parent must
+// already exist -- this is not a recursive create -- and
+// an existing path fails with `create_dir_failed(17)`,
+// category `already_exists`.
+share fn create_dir(path: ref str) -> result[unit, IoError] {
+    var c: int32 = 0 - 1
+    var code: int32 = 0
+    pick path.as_c_str() {
+        Fail(_) { return Fail(bad_path) }
+        Ok(p) {
+            var done = false
+            loop not done {
+                raw {
+                    c = mkdir(p, 511)
+                    code = errno()
+                }
+                if c == 0 or code != 4 { done = true }
+            }
+        }
+    }
+    if c != 0 { return Fail(create_dir_failed(code)) }
+    return Ok(())
+}
+
+// Remove the empty directory at `path`. A non-empty
+// directory fails with the OS code (ENOTEMPTY, 39) and is
+// left untouched; removing a file through here fails
+// ENOTDIR (20) -- `remove_file` is the file spelling, and
+// neither silently does the other's job.
+share fn remove_dir(path: ref str) -> result[unit, IoError] {
+    var c: int32 = 0 - 1
+    var code: int32 = 0
+    pick path.as_c_str() {
+        Fail(_) { return Fail(bad_path) }
+        Ok(p) {
+            var done = false
+            loop not done {
+                raw {
+                    c = rmdir(p)
+                    code = errno()
+                }
+                if c == 0 or code != 4 { done = true }
+            }
+        }
+    }
+    if c != 0 { return Fail(remove_dir_failed(code)) }
+    return Ok(())
+}
+
+// Rename `from` to `to`, replacing an existing `to` file
+// atomically where the OS allows it (the `rename` syscall
+// semantics: same filesystem, an existing destination file
+// is replaced, a destination directory must be empty and
+// match in kind). The call is spelled `renameat` with
+// AT_FDCWD (-100, the Linux value) for both directory
+// descriptors, which is exactly `rename` on the two paths;
+// the foreign name cannot be `rename` itself because Cat
+// has one name per function in a module and this wrapper
+// owns that name. Both paths cross as confined `raw CStr`
+// borrows held for the one call; an interior NUL in either
+// is `bad_path` before any syscall.
+share fn rename(from: ref str, to: ref str) -> result[unit, IoError] {
+    var c: int32 = 0 - 1
+    var code: int32 = 0
+    pick from.as_c_str() {
+        Fail(_) { return Fail(bad_path) }
+        Ok(from_p) {
+            pick to.as_c_str() {
+                Fail(_) { return Fail(bad_path) }
+                Ok(to_p) {
+                    var done = false
+                    loop not done {
+                        raw {
+                            c = renameat(0 - 100, from_p, 0 - 100, to_p)
+                            code = errno()
+                        }
+                        if c == 0 or code != 4 { done = true }
+                    }
+                }
+            }
+        }
+    }
+    if c != 0 { return Fail(rename_failed(code)) }
     return Ok(())
 }

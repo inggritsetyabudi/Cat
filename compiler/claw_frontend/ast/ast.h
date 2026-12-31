@@ -478,6 +478,11 @@ struct ImportDecl {
     // `share import ...`: re-export, legal only in a library
     // package root lib.cat (its public API gate).
     bool isShared = false;
+    // `///` directly above a `share import`: documentation for
+    // the re-export itself, rendered by `claw doc` ahead of the
+    // re-exported items (which keep their origin `///`).
+    std::optional<std::string> documentation;
+    SourceSpan documentationSpan;
 };
 
 struct ModuleDecl : public AstNode {

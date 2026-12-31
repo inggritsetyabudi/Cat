@@ -503,6 +503,11 @@ check_ok "i69-residual" \
 # through the MIR gate with no definite findings.
 check_ok "std-io-buffered" \
   "$SCRIPT_DIR/../codegen/native/fixtures/revise_std_io_buffered_native.cat"
+# std.path + std.fs scalar operations + std.process
+# current_dir/exit (i72) lower through the MIR gate with no
+# definite findings.
+check_ok "std-path-fs-process" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_std_path_fs_process_native.cat"
 # Integrasi70: imported field-only helpers handed
 # the whole `ref mut self` in `drop` lower through
 # the MIR gate with no definite findings.

@@ -607,6 +607,46 @@ ADMITTED = {
     "std-io-buffered-native": (
         FIXTURES / "revise_std_io_buffered_native.cat",
         "idle\n"),
+    # std.path + std.fs scalar operations + std.process
+    # current_dir (i72): lexical path rules exact, directory
+    # create/remove, rename, exists/is_file/is_dir with named
+    # OS failures, current directory copied out of the
+    # runtime boundary. The exit form (CAT_I72_MODE=exit,
+    # status 7) runs in the dedicated section in main().
+    "std-path-fs-process-native": (
+        FIXTURES / "revise_std_path_fs_process_native.cat",
+        "join1=a/b\njoin2=a/b\njoin3=/b\njoin4=b\njoin5=a\n"
+        "join6=/a\njoin7=a/./b/../c\n"
+        "abs1=true\nabs2=false\nabs3=false\nabs4=false\n"
+        "parent1=some:a\nparent2=some:\nparent3=some:/\n"
+        "parent4=none\nparent5=none\nparent6=some:a\n"
+        "parent7=some:a\nparent8=some:\nparent9=some:\n"
+        "parent10=some:a\nparent11=some:a/.\n"
+        "name1=some:b.txt\nname2=some:a\nname3=none\n"
+        "name4=none\nname5=none\nname6=none\nname7=none\n"
+        "name8=some:a\nname9=some:.gitignore\n"
+        "name10=some:\U0001f600.txt\n"
+        "ext1=some:txt\next2=some:gz\next3=none\n"
+        "ext4=none\next5=some:\next6=some:b\next7=none\n"
+        "ext8=some:txt\n"
+        "exists-before=false\ncreate-dir=ok\nexists-dir=true\n"
+        "is-dir=true\nis-file-dir=false\n"
+        "create-dir-again=create_dir_failed(17) "
+        "category=already_exists\n"
+        "write=2\nclose=ok\nis-file=true\nis-dir-file=false\n"
+        "exists-file=true\nexists-through-file=false\n"
+        "is-file-through-file=false\n"
+        "remove-dir-nonempty=remove_dir_failed(39) "
+        "category=other\n"
+        "rename=ok\nexists-old=false\nexists-new=true\n"
+        "rename-missing=rename_failed(2) category=not_found\n"
+        "rename-bad=bad_path category=invalid_input\n"
+        "exists-bad=bad_path category=invalid_input\n"
+        "remove-file=ok\nremove-dir=ok\nexists-after=false\n"
+        "remove-dir-again=remove_dir_failed(2) "
+        "category=not_found\n"
+        "cwd-absolute=true\ncwd-nonempty=true\n"
+        "cwd-parent-join=true\n"),
     # F-string native lowering (PRD section 22 point 11): builtin
     # Show interpolation (every integer width incl. MIN/MAX, Bool,
     # Char UTF-8, Float32 %.9g / Float64 %.17g as print renders,
@@ -3000,7 +3040,7 @@ REJECTED = {
     "builtin-span-unknown-method": (
         FIXTURES / "revise_builtin_rejected_span_unknown_method.cat",
         "error[CAT0103]: Type 'Span' does not provide method 'frobnicate'"),
-    # An untyped dependency call stays rejected by name even
+    # An untyped `sys` root call stays rejected by name even
     # inside `raw { }`: no signature exists for it anywhere, and
     # only `foreign c` scalar signatures cross the proven
     # boundary. Per-instruction admission span: the abs(...)
@@ -3613,6 +3653,26 @@ def main() -> int:
                     b"ASAN_OPTIONS": b"detect_leaks=1:halt_on_error=1",
                     b"UBSAN_OPTIONS":
                         b"halt_on_error=1:print_stacktrace=1"})
+
+        # std.process exit (i72) in revise_std_path_fs_process_native.cat:
+        # CAT_I72_MODE=exit prints one
+        # line and terminates with status 7 in debug and
+        # release; the line after `exit` in the fixture never
+        # prints, proving the call does not return.
+        for mode in ("debug", "release"):
+            exe = artifacts / f"default-{mode}-std-path-fs-process-native.exe"
+            assert exe.is_file(), f"std-path-fs-process {mode} binary missing"
+            proc = subprocess.run(
+                [os.fsencode(exe)],
+                env={b"PATH": os.fsencode(os.environ.get("PATH", "")),
+                     b"CAT_I72_MODE": b"exit"},
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                cwd=str(artifacts), timeout=60)
+            got = (proc.returncode, proc.stdout, proc.stderr)
+            want = (7, b"exiting\n", b"")
+            assert got == want, (
+                f"std-process-exit/{mode} mismatch: {got!r} "
+                f"expected {want!r}")
 
         # Bounds defects: named fatal message and abort (SIGABRT),
         # exact stderr and empty stdout in debug and release.

@@ -140,4 +140,5 @@ set(CLAW_FRONTEND_SOURCES
     compiler/claw_driver/workspace/workspace_imports.cpp
     compiler/claw_driver/workspace/workspace_load.cpp
     compiler/claw_driver/workspace/config.cpp
+    compiler/claw_driver/workspace/paw_lock.cpp
 )

@@ -453,7 +453,7 @@ bool parseTomlDependencyInlineSpec(
     }
 
     if (parsedVersion.empty() && parsedPath.empty()) {
-        pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), "Dependency '" + dependencyName + "' declares no source. Hint: write " + dependencyName + " = { path = \"../" + dependencyName + "\" } for a local library package, or " + dependencyName + " = \"0.1.0\" for a registry version (Paw, staged).");
+        pushConfigDiagnostic(diagnostics, path, lineNumber, valueColumn, std::max<size_t>(1, value.size()), "Dependency '" + dependencyName + "' declares no source. Hint: write " + dependencyName + " = { path = \"../" + dependencyName + "\" } for a local library package, or " + dependencyName + " = \"0.1.0\" for a version dependency (resolved by Paw into paw.lock; claw build stays offline).");
         return false;
     }
     *version = std::move(parsedVersion);

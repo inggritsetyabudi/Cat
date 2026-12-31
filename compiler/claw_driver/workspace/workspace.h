@@ -42,7 +42,8 @@ struct DependencySpec {
     std::string version;
     // Path dependency root as written, relative to the
     // declaring manifest's folder; empty for a version-only
-    // (registry, staged opaque) dependency.
+    // dependency, which resolves through paw.lock + the Paw
+    // cache (offline; see paw_lock.cpp).
     std::string path;
 };
 
@@ -65,6 +66,22 @@ struct ProjectConfig {
     std::vector<std::string> linkLibraries;
 };
 
+// One [[package]] entry of paw.lock (format version 1, written
+// by Paw, read-only for claw): the exact version, source and
+// SHA-256 checksum of one locked package, plus its locked
+// dependencies as "name version" pairs. Entries are sorted by
+// name in the file; the parser rejects any other order so the
+// lockfile stays deterministic and diff-stable.
+struct PawLockEntry {
+    std::string name;
+    std::string version;
+    // "registry", or "git+<url>#<40-hex revision>".
+    std::string source;
+    // 64 lowercase hex digits.
+    std::string sha256;
+    std::vector<std::string> dependencies;
+};
+
 struct LoadedPackage {
     std::string name;
     std::filesystem::path root;
@@ -76,6 +93,10 @@ struct LoadedProject {
     std::filesystem::path packageRoot;
     std::filesystem::path inputPath;
     std::optional<std::filesystem::path> configPath;
+    // paw.lock beside claw.toml, set when the project declares
+    // a version dependency and the lockfile validated; the
+    // build fingerprint hashes it like the manifest.
+    std::optional<std::filesystem::path> pawLockPath;
     std::optional<ProjectConfig> config;
     TargetSpec target;
     // True exactly for a claw.toml project (folder, claw.toml,
@@ -109,6 +130,9 @@ private:
     std::unordered_set<std::string> loadStack;
     std::unordered_map<std::string, size_t> packageIndexByName;
     std::unordered_map<std::string, size_t> packageIndexByRoot;
+    // Parsed paw.lock of the root project (loaded lazily on the
+    // first version dependency, then cached for the load).
+    std::optional<std::vector<PawLockEntry>> pawLockEntries;
 
     std::filesystem::path normalizePath(const std::filesystem::path& path) const;
     // A project is exactly a folder containing claw.toml (see
@@ -137,6 +161,30 @@ private:
                                 const std::string& name,
                                 const std::filesystem::path& importerPath,
                                 SourceSpan span);
+    // Resolve (registering on first use) the version-only
+    // dependency `name` declared by package `importerPackage`
+    // through the root project's paw.lock and the immutable
+    // Paw package cache ($PAW_HOME/cache/packages, default
+    // ~/.paw/...). claw is offline: a missing/invalid lockfile
+    // or cache package is a named diagnostic tutoring
+    // `paw fetch`, never a download and never an opaque
+    // binding. See paw_lock.cpp.
+    size_t ensureVersionDependency(size_t importerPackage,
+                                   const std::string& name,
+                                   const std::filesystem::path& importerPath,
+                                   SourceSpan span,
+                                   bool registerPackage = true);
+    // Validate every version-only dependency the root manifest
+    // declares (lock entry + cache package present) before the
+    // entry unit loads, so a declared-but-unimported version
+    // dependency cannot silently drift from paw.lock.
+    void validateRootVersionDependencies(
+        const std::filesystem::path& root);
+    // paw.lock entries of the root project, parsed and
+    // validated on first use and cached; a missing lockfile
+    // is the `paw fetch` tutor at the import site.
+    const std::vector<PawLockEntry>& pawLock(
+        const std::filesystem::path& importerPath, SourceSpan span);
     std::vector<ImportedBinding> resolveImports(const LoadedUnit& unit);
 
     std::filesystem::path resolveWorkspaceEntryPath(const std::filesystem::path& workspaceRoot) const;

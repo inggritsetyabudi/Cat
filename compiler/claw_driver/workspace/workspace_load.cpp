@@ -26,7 +26,24 @@ size_t ProjectLoader::ensurePathDependency(
     root = normalizePath(canonical);
     const auto byName = packageIndexByName.find(name);
     if (byName != packageIndexByName.end()) {
-        if (project.packages[byName->second].root != root) {
+        // The version assertion is validated on every call, not
+        // only on first registration: in a diamond graph the
+        // package may already be loaded through another importer
+        // whose declaration carried no (or a matching) assertion,
+        // and this importer's assertion must still hold. Load
+        // order must never decide whether a wrong version passes.
+        const auto& registered = project.packages[byName->second];
+        if (!spec.version.empty() && registered.config.has_value() &&
+            spec.version != registered.config->version) {
+            throwDiagnostic(importerPath, "module",
+                "Path dependency '" + name + "' declares version " +
+                spec.version + " but the package at '" + root.string() +
+                "' is version " + registered.config->version +
+                ". Hint: update the version assertion in claw.toml, "
+                "or point path at the matching package.",
+                span);
+        }
+        if (registered.root != root) {
             throwDiagnostic(importerPath, "module",
                 "Dependency '" + name + "' resolves to two different "
                 "packages in one graph ('" +
@@ -359,6 +376,7 @@ LoadedProject ProjectLoader::load(const std::filesystem::path& inputPath) {
 
     packageIndexByName.clear();
     packageIndexByRoot.clear();
+    pawLockEntries.reset();
     project.inputPath = normalizePath(inputPath);
     const std::filesystem::path& input = project.inputPath;
 
@@ -386,6 +404,11 @@ LoadedProject ProjectLoader::load(const std::filesystem::path& inputPath) {
         packageIndexByName[project.config->name] = 0;
         packageIndexByRoot[root.string()] = 0;
         project.linkLibraries = project.config->linkLibraries;
+        // Version dependencies are validated against paw.lock
+        // and the Paw cache before any source loads: claw is
+        // offline, so a missing lock/cache is the `paw fetch`
+        // tutor here, not an opaque binding later.
+        validateRootVersionDependencies(root);
         std::filesystem::path entry;
         bool entryIsLibraryRoot = false;
         if (entryFile != nullptr) {

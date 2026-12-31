@@ -93,7 +93,8 @@ void addStringDefinitions(RuntimeIr& rt);
 // alternate signal stack turning main-thread stack exhaustion
 // into a named fatal; called once by the native entry wrapper.
 void addStackGuardDefinitions(RuntimeIr& rt);
-// claw_process_capture/arg_count/arg_copy/env_copy (i67): the
+// claw_process_capture/arg_count/arg_copy/env_copy (i67) and
+// cat_process_current_dir_copy (i72): the
 // entry wrapper captures argc/argv; std.process copies argument
 // and environment bytes out through scalar-length helpers, so
 // no C pointer ever crosses into Cat (runtime_process.cpp).

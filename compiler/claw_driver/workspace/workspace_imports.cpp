@@ -141,12 +141,12 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
         return binding;
     };
 
-    // A dependency root carries no signatures: claw.toml holds
-    // configuration only and foreign signatures live in code, in
-    // `foreign c { ... }` blocks (PRD section 22.6). An imported
-    // dependency item therefore binds untyped (an opaque external
-    // call, confined to `raw { }` by sema and rejected by name at
-    // admission) until a package surface exists for it.
+    // The `sys` root carries no signatures yet: it is the one
+    // opaque staged root. Declared dependencies are not opaque
+    // (path and version dependencies load their real lib.cat
+    // gate), and foreign signatures live in code, in
+    // `foreign c { ... }` blocks (PRD section 22.6), never in
+    // claw.toml.
     auto resolveDependencyFunctionBinding = [&](const std::string& dependencyRoot, const std::string& itemName) {
         (void)dependencyRoot;
         ImportedBinding binding;
@@ -540,29 +540,37 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
                 "lib.cat, or use a plain `import` here (importing "
                 "does not re-share).", pathSpanOf(imp));
         }
-        // Path dependency root: import dep.{...}, import dep,
+        // Dependency root: import dep.{...}, import dep,
         // import dep.mod (re-exported module only), direct
         // item import dep.name. The lib.cat gate decides what
         // is visible; internal submodules are not reachable.
+        // A path dependency resolves to its folder; a
+        // version-only dependency resolves through paw.lock
+        // and the Paw cache, offline, or fails with the
+        // `paw fetch` tutor -- never an opaque binding.
         if (!workPrefixed && !baseSegments.empty() &&
             project.config.has_value()) {
             const auto depIt =
                 project.config->dependencies.find(baseSegments.front());
-            if (depIt != project.config->dependencies.end() &&
-                !depIt->second.path.empty()) {
+            if (depIt != project.config->dependencies.end()) {
                 const std::string depName = baseSegments.front();
                 // No silent shadowing either way.
                 if (tryResolveModuleFile({depName}).has_value() ||
                     tryResolveNamespaceDir({depName}).has_value()) {
                     throwDiagnostic(importerPath, "module",
-                        "'" + depName + "' is both a path dependency "
+                        "'" + depName + "' is both a dependency "
                         "and a local module in this package; one name "
                         "must mean one thing. Hint: rename the local "
                         "module or the dependency.", pathSpanOf(imp));
                 }
-                const size_t depPackage = ensurePathDependency(
-                    importerPackage, depName, importerPath,
-                    pathSpanOf(imp));
+                const size_t depPackage =
+                    depIt->second.path.empty()
+                        ? ensureVersionDependency(
+                              importerPackage, depName,
+                              importerPath, pathSpanOf(imp))
+                        : ensurePathDependency(
+                              importerPackage, depName,
+                              importerPath, pathSpanOf(imp));
                 const auto depRoot =
                     project.packages[depPackage].root;
                 const size_t libIndex = loadUnitRecursive(

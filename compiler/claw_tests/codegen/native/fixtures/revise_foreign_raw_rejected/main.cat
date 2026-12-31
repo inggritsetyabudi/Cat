@@ -1,9 +1,9 @@
-import libc.{ abs }
+import sys.{ abs }
 
-// `libc` is a version-only dependency: claw.toml declares no
-// signatures, so this call is untyped (opaque) even inside
-// `raw { }` and admission rejects it by name. The typed form is
-// a `foreign c` signature in code behind a safe wrapper.
+// `sys` is the one opaque staged root: no signatures, so this
+// call is untyped (opaque) even inside `raw { }` and admission
+// rejects it by name. Typed form: `foreign c` in code. (A
+// version dependency is never opaque since i72: paw.lock gate.)
 fn main() {
     raw {
         abs(0 - 7)

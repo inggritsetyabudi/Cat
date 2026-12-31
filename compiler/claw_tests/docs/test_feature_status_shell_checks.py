@@ -19,7 +19,8 @@ class TestShellStdoutEvidence(unittest.TestCase):
     def repo(self):
         root = Path(tempfile.mkdtemp(prefix='g2-stdout-mutation-'))
         self.addCleanup(shutil.rmtree, root)
-        for directory in ('docs/design', 'compiler', 'docs/changelog'):
+        for directory in ('docs/design', 'compiler', 'docs/changelog',
+                            'docs/getting_started'):
             shutil.copytree(ROOT / directory, root / directory,
                             ignore=shutil.ignore_patterns('artifacts', '__pycache__'))
         shutil.copy(ROOT / 'AGENTS.md', root / 'AGENTS.md')

@@ -3386,11 +3386,25 @@
       "source_excerpt": "`Char` is one Unicode scalar value, not a byte"
     },
     {
+      "id": "G2-STDLIB-PATH-FS",
+      "source": "PRD:22",
+      "source_anchor": "docs/design/prd/PRD.md#22-final-decisions-of-19-december-2026-13-decisions-and-the-arena-revision",
+      "requirement_description": "Bundled Cat stdlib std.path lexical join/parent/file_name/extension/is_absolute, std.fs scalar exists/is_file/is_dir/create_dir/remove_dir/rename on the confined boundary with errno codes and EINTR retry, std.process current_dir copy-out and exit(code); public names provisional pending author ratification.",
+      "source_excerpt": "`Char` is one Unicode scalar value, not a byte"
+    },
+    {
       "id": "G2-PACKAGE-PATH",
       "source": "PRD:17",
       "source_anchor": "docs/design/prd/PRD.md#17-modularity",
       "requirement_description": "Library package lib.cat public API gate with share import re-exports and path dependencies in the one manifest claw.toml; Paw package manager and paw.lock staged.",
       "source_excerpt": "root `lib.cat` is its public API gate"
+    },
+    {
+      "id": "G2-PAW-LOCK",
+      "source": "PRD:17",
+      "source_anchor": "docs/design/prd/PRD.md#17-modularity",
+      "requirement_description": "Paw foundation: paw.lock format version 1 plus immutable Paw cache resolution for version-only dependencies (offline claw, paw fetch tutor), and .claw toolchain stdlib layout resolution.",
+      "source_excerpt": "a version-only dependency is never an opaque binding"
     },
     {
       "id": "G2-STATIC-TAKE",

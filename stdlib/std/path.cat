@@ -1,0 +1,233 @@
+// std.path -- pure lexical path operations, written in Cat
+// itself. Import it with
+// `import std.path.{ join, parent, file_name, extension,
+// is_absolute }`; the compiler resolves the `std` root to
+// this file in the bundled stdlib tree, in single-file mode
+// and in a project alike. The public names in this module
+// are provisional until the author ratifies the 0.4 stdlib
+// surface; the semantics below are the contract this slice
+// is tested against.
+//
+// Every operation here is lexical: it reads the path text
+// only, never touches the filesystem, and never normalizes.
+// `.` and `..` segments are preserved exactly as written
+// (except where a rule below names them), repeated `/`
+// separators are not collapsed in a returned slice, and no
+// symlink or current-directory resolution happens. The
+// separator is `/`, the only proven target being GNU/Linux
+// x86_64; a backslash is an ordinary byte. Results are owned
+// `String` copies, so no borrowed view of the input escapes
+// and the caller never manages a lifetime. Text is UTF-8 by
+// construction and every slice boundary below falls on an
+// ASCII `/` or `.` byte, so a copied slice is always valid
+// UTF-8; multibyte characters inside a segment pass through
+// byte-exact.
+
+import std.string.{ decode_utf8 }
+
+// Copy the byte range [start, end) of `path` into an owned
+// `String`. Callers only pass boundaries on ASCII separator
+// or dot bytes (or the string ends), so the copied bytes are
+// a whole number of UTF-8 scalars and decoding cannot fail;
+// the empty fallback is unreachable for a `Str`, which is
+// UTF-8 by construction, and exists only because the
+// decoder's `Maybe` must be answered.
+fn slice_owned(path: ref str, start: usize, end: usize) -> string {
+    var bytes: vec[uint8] = vec[uint8].default()
+    var i: usize = 0
+    scan byte over path {
+        if i >= start and i < end {
+            bytes.push(byte)
+        }
+        i += 1
+    }
+    val view = bytes.span()
+    val decoded = decode_utf8(view)
+    pick decoded {
+        Some(text) { return text }
+        None { return "".to_string() }
+    }
+}
+
+// One past the last byte before `end` that is not `/`, or 0
+// when the prefix [0, end) is empty or all separators. This
+// is the length of the path with trailing separators
+// trimmed, bounded to a prefix so callers can walk segments
+// from the end without building substrings.
+fn trimmed_end_before(path: ref str, end: usize) -> usize {
+    var trimmed: usize = 0
+    var i: usize = 0
+    scan byte over path {
+        if i < end and byte != 47 {
+            trimmed = i + 1
+        }
+        i += 1
+    }
+    return trimmed
+}
+
+// Index of the last `/` byte before `end`, or -1 when the
+// prefix [0, end) holds no separator.
+fn last_slash_before(path: ref str, end: usize) -> int64 {
+    var found: int64 = 0 - 1
+    var i: usize = 0
+    scan byte over path {
+        if i < end and byte == 47 {
+            found = i as int64
+        }
+        i += 1
+    }
+    return found
+}
+
+// Whether the byte range [start, end) is exactly `.` or
+// exactly `..`, the two segment spellings the rules below
+// treat specially.
+fn segment_is_dot(path: ref str, start: usize, end: usize) -> bool {
+    if end - start != 1 {
+        return false
+    }
+    var result = false
+    var i: usize = 0
+    scan byte over path {
+        if i == start and byte == 46 {
+            result = true
+        }
+        i += 1
+    }
+    return result
+}
+
+fn segment_is_dot_dot(path: ref str, start: usize, end: usize) -> bool {
+    if end - start != 2 {
+        return false
+    }
+    var dots: usize = 0
+    var i: usize = 0
+    scan byte over path {
+        if i >= start and i < end and byte == 46 {
+            dots += 1
+        }
+        i += 1
+    }
+    return dots == 2
+}
+
+// Whether `path` is absolute: it starts with the `/`
+// separator. The empty path and every relative spelling
+// (`a`, `./a`, `../a`) are not absolute. This is a lexical
+// test only; it says nothing about whether the path exists.
+share fn is_absolute(path: ref str) -> bool {
+    return path.starts_with("/")
+}
+
+// Join `part` onto `base` lexically. An absolute `part`
+// replaces `base` entirely. An empty `base` yields `part`
+// and an empty `part` yields `base`, both unchanged. When
+// `base` already ends with `/` the two are concatenated
+// directly; otherwise one `/` is inserted between them.
+// Nothing is normalized: `join("a/./b", "../c")` is
+// `"a/./b/../c"`, and repeated separators inside either side
+// survive.
+share fn join(base: ref str, part: ref str) -> string {
+    if is_absolute(part) {
+        return f"{part}"
+    }
+    if base.is_empty() {
+        return f"{part}"
+    }
+    if part.is_empty() {
+        return f"{base}"
+    }
+    if base.ends_with("/") {
+        return f"{base}{part}"
+    }
+    return f"{base}/{part}"
+}
+
+// The lexical parent of `path`: everything before the final
+// segment, with trailing separators trimmed first. `None`
+// when there is no parent to name: the empty path and a
+// root-only path (`/`, `//`) have none. A single relative
+// segment (`a`, `.`, `..`) has the empty parent `Some("")`,
+// a segment directly under the root (`/a`) has parent `/`,
+// and otherwise the parent is the trimmed prefix before the
+// last separator (`a/b` -> `a`, `a//b` -> `a`, `a/b/` ->
+// `a`, `a/..` -> `a`). No normalization: the parent of
+// `a/./b` is `a/.`.
+share fn parent(path: ref str) -> maybe[string] {
+    val end = trimmed_end_before(path, path.len())
+    if end == 0 {
+        return None
+    }
+    val slash = last_slash_before(path, end)
+    if slash < 0 {
+        return Some("".to_string())
+    }
+    val parent_end = trimmed_end_before(path, slash as usize)
+    if parent_end == 0 {
+        return Some("/".to_string())
+    }
+    return Some(slice_owned(path, 0, parent_end))
+}
+
+// The final segment of `path` when it names a file or
+// directory entry: trailing separators are trimmed, and a
+// trailing `.` segment is skipped (`a/.` names `a`, `./a`
+// names `a`). `None` when the final segment cannot be a
+// name: the empty path, a root-only path, `.` alone, and
+// any path ending in `..` (`..`, `a/..`) have no file name.
+// A leading-dot name such as `.gitignore` is an ordinary
+// file name.
+share fn file_name(path: ref str) -> maybe[string] {
+    val end = trimmed_end_before(path, path.len())
+    if end == 0 {
+        return None
+    }
+    val slash = last_slash_before(path, end)
+    val start = (slash + 1) as usize
+    if segment_is_dot_dot(path, start, end) {
+        return None
+    }
+    if segment_is_dot(path, start, end) {
+        if slash < 0 {
+            return None
+        }
+        // Skip the trailing `.` segment and ask again about
+        // the prefix before it (`a/.` names `a`); the prefix
+        // is strictly shorter, so the recursion ends.
+        val prefix = slice_owned(path, 0, slash as usize)
+        return file_name(prefix.as_str())
+    }
+    return Some(slice_owned(path, start, end))
+}
+
+// The extension of the file name: the part after its last
+// `.`. `None` when there is no file name (see `file_name`),
+// when the name holds no dot (`Makefile`), or when the only
+// dot leads the name (`.gitignore` has no extension). A
+// trailing dot yields the empty extension `Some("")`
+// (`a.`), only the last dot counts (`a.tar.gz` -> `gz`),
+// and a dot in a parent segment never counts (`a.b/c` has
+// no extension). The dot itself is not included.
+share fn extension(path: ref str) -> maybe[string] {
+    val name = file_name(path)
+    pick name {
+        None { return None }
+        Some(found) {
+            var dot: int64 = 0 - 1
+            var i: usize = 0
+            val name_text = found.as_str()
+            scan byte over name_text {
+                if byte == 46 {
+                    dot = i as int64
+                }
+                i += 1
+            }
+            if dot <= 0 {
+                return None
+            }
+            return Some(slice_owned(found.as_str(), (dot + (1 as int64)) as usize, found.len()))
+        }
+    }
+}

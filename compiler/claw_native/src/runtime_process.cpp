@@ -28,7 +28,7 @@ llvm::Value* nullPtr(RuntimeIr& rt) {
 // plain-named symbols are what the stdlib declares foreign,
 // inside `raw { }`, exactly like libc `open`/`read` in std.fs.
 //
-// Copy contract for arg_copy/env_copy: returns the full byte
+// Copy contract for arg_copy/env_copy/current_dir_copy: returns the full byte
 // length of the value (excluding the C terminator), copying
 // min(capacity, length) bytes when the buffer is non-null and
 // capacity > 0, or -1 when there is no such value (index out
@@ -47,6 +47,9 @@ void addProcessDefinitions(RuntimeIr& rt) {
 
     auto* strlenFn = rt.declareLibc("strlen", rt.i64Ty, {rt.ptrTy});
     auto* getenvFn = rt.declareLibc("getenv", rt.ptrTy, {rt.ptrTy});
+    auto* getcwdFn = rt.declareLibc("getcwd", rt.ptrTy, {rt.ptrTy, rt.i64Ty});
+    auto* errnoLocationFn = rt.declareLibc("__errno_location", rt.ptrTy, {});
+    auto* exitFn = rt.declareLibc("exit", rt.voidTy, {rt.i32Ty});
 
     // copy_out(src, buf, cap) -> i64: the shared copy contract.
     auto* copyOut = rt.defineInternal(
@@ -168,6 +171,58 @@ void addProcessDefinitions(RuntimeIr& rt) {
         rt.builder.CreateRet(copied);
         rt.builder.SetInsertPoint(absent);
         rt.builder.CreateRet(i64(rt, -1));
+    }
+
+    // cat_process_current_dir_copy(buf, cap) -> i64: the
+    // current working directory copied out under the same
+    // contract as arg_copy/env_copy (full byte length,
+    // min(capacity, length) bytes copied, caller grows and
+    // retries). getcwd(NULL, 0) allocates the path inside
+    // libc (the POSIX.1-2008 form glibc provides); the
+    // allocation is freed here and never crosses into Cat.
+    // On failure the return is -1 - errno, captured through
+    // __errno_location immediately after the failing call,
+    // so every failure is below zero, code 0 stays distinct
+    // from a real length, and std.process can report the
+    // exact OS code.
+    auto* currentDirCopy = rt.defineRuntime(
+        "cat_process_current_dir_copy", rt.i64Ty, {rt.ptrTy, rt.i64Ty});
+    {
+        auto* entry = llvm::BasicBlock::Create(rt.context, "entry", currentDirCopy);
+        auto* failed = llvm::BasicBlock::Create(rt.context, "failed", currentDirCopy);
+        auto* copy = llvm::BasicBlock::Create(rt.context, "copy", currentDirCopy);
+        rt.builder.SetInsertPoint(entry);
+        auto* path = rt.builder.CreateCall(
+            getcwdFn, {nullPtr(rt), i64(rt, 0)}, "cwd");
+        rt.builder.CreateCondBr(
+            rt.builder.CreateICmpEQ(path, nullPtr(rt)), failed, copy);
+        rt.builder.SetInsertPoint(failed);
+        auto* location = rt.builder.CreateCall(errnoLocationFn, {}, "errno.location");
+        auto* code = rt.builder.CreateLoad(rt.i32Ty, location, "errno.code");
+        auto* encoded = rt.builder.CreateSub(
+            i64(rt, -1), rt.builder.CreateSExt(code, rt.i64Ty), "encoded");
+        rt.builder.CreateRet(encoded);
+        rt.builder.SetInsertPoint(copy);
+        auto* copied = rt.builder.CreateCall(
+            copyOut, {path, currentDirCopy->getArg(0), currentDirCopy->getArg(1)},
+            "copied");
+        rt.builder.CreateCall(rt.freeFn, {path});
+        rt.builder.CreateRet(copied);
+    }
+
+    // cat_process_exit(code): the libc exit, never returns.
+    // It lives behind the cat_ helper name because the
+    // std.process wrapper owns the name `exit` in its module
+    // (Cat has one name per function, foreign declarations
+    // included). C stdio flushing and atexit handlers are
+    // libc's; no Cat cleanup runs, which std.process
+    // documents at the wrapper.
+    auto* processExit = rt.defineRuntime("cat_process_exit", rt.voidTy, {rt.i32Ty});
+    {
+        auto* entry = llvm::BasicBlock::Create(rt.context, "entry", processExit);
+        rt.builder.SetInsertPoint(entry);
+        rt.builder.CreateCall(exitFn, {processExit->getArg(0)});
+        rt.builder.CreateUnreachable();
     }
 }
 
