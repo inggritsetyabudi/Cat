@@ -6,6 +6,9 @@ This index is generated from file names (newest first; titles are taken from eac
 ## 2026-12
 - [`2026-12-31-i70-buffered-io.md`](./2026-12-31-i70-buffered-io.md) — i70 buffered `std.io`: `BufferedReader` / `BufferedWriter` (2026-12-31)
 - [`2026-12-31-integrasi70-drop-summary.md`](./2026-12-31-integrasi70-drop-summary.md) — Integrasi70: cross-module Drop may-replace summary — 2026-12-31
+- [`2026-12-31-llm-usage-policy.md`](./2026-12-31-llm-usage-policy.md) — LLM Usage Policy — 2026-12-31
+- [`2026-12-31-security-policy.md`](./2026-12-31-security-policy.md) — Security Policy — 2026-12-31
+- [`2026-12-31-code-of-conduct.md`](./2026-12-31-code-of-conduct.md) — Code of Conduct — 2026-12-31
 - [`2026-12-31-integrasi69-residual.md`](./2026-12-31-integrasi69-residual.md) — Integrasi69 residual: indirect Drop whole replacement, bound-extraction reassign one diagnostic — 2026-12-31
 - [`2026-12-31-i68-drop-close-on-drop.md`](./2026-12-31-i68-drop-close-on-drop.md) — i68 builtin `Drop` contract and `std.fs` close-on-drop — 2026-12-31
 - [`2026-12-31-integrasi68-residual.md`](./2026-12-31-integrasi68-residual.md) — Integrasi68 residual: bounded StringBuilder reserve, position-preserving File.size — 2026-12-31

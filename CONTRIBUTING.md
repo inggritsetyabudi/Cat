@@ -164,7 +164,11 @@ implemented only where code and tests prove it.
 Contributors are welcome under the same rules, with or without AI
 assistance: disclose material assistance in the pull request,
 understand and cross-check what you submit, keep the change focused,
-and bring evidence, not assertions. External audit findings are
+and bring evidence, not assertions. The full rules are in the
+[LLM Usage Policy](./LLM_USAGE_POLICY.md); behavior in project spaces
+follows the [Code of Conduct](./CODE_OF_CONDUCT.md), and security
+issues are reported privately under the
+[Security Policy](./SECURITY.md). External audit findings are
 likewise validated independently — reproduced before they are fixed,
 re-probed after — before they are credited.
 
