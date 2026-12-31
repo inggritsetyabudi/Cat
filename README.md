@@ -178,6 +178,9 @@ Future folders are staged honestly; the standard library will be written in Cat 
 | [Implementation status](docs/compiler/STATUS.md) | Separate available features from remaining work |
 | [Approved design](docs/design/README.md) | Read the PRD and staged acceptance criteria |
 | [Contributing](CONTRIBUTING.md) | Propose and validate a focused change |
+| [Code of Conduct](CODE_OF_CONDUCT.md) | How people are expected to treat each other here |
+| [Security Policy](SECURITY.md) | Report a vulnerability privately |
+| [LLM Usage Policy](LLM_USAGE_POLICY.md) | AI assistance: disclosure, ownership, cross-checking |
 | [Changelog](docs/changelog/README.md) | Trace individual implementation and documentation changes |
 
 ## Development
