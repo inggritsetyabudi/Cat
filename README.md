@@ -19,7 +19,7 @@
 
 C@ (Cat) is an in-development systems programming language with explicit ownership, borrowing, and native code generation. **Claw** is its compiler, implemented in C++20. Source files use the `.cat` extension.
 
-- **Fast** — the design goal is native machine code with explicit costs and no hidden garbage collector; no benchmark claim is made yet, and speed is judged by measurement as the native subset grows.
+- **Fast** — native machine code with explicit costs and no hidden garbage collector; compile time, binary size, and runtime are measured goals — see [Fast compile, safe without lifetimes, measured speed](#fast-compile-safe-without-lifetimes-measured-speed).
 - **Safe** — memory safety through ownership in the safe language; the compiler handles what other languages make you annotate, and diagnostics teach the correct way instead of discussing lifetimes. The proven scope and its boundaries are stated in [Project status](#project-status) below — `raw` and `foreign c` sit outside the safe-language guarantee.
 - **Simple** — exactly one best-practice way to do each thing; a feature that adds a second way is merged or rejected.
 
@@ -52,6 +52,60 @@ fn main() -> Int32 {
 ```
 
 `val` creates an immutable binding; `var` creates a mutable binding. Functions use positional arguments and may return their final expression. `main` takes no parameters and returns `Unit` or `Int32`.
+
+## Fast compile, safe without lifetimes, measured speed
+
+Cat was born from two frustrations: C is fast but uncomfortable to write, and Rust is comfortable until lifetime annotations take over the surface. Cat keeps the speed of both and removes the annotations: **there is no lifetime syntax to write**. You say who owns a value and who borrows it; the compiler proves the borrow never outlives its owner.
+
+```cat
+shape Db {
+    port: Int32
+}
+
+fn inc(value: ref mut Int32) {
+    value += 1
+}
+
+fn main() -> Int32 {
+    var db = Db { port: 41 }
+    inc(ref mut db.port)   // borrow one field, mutably
+    println(db.port)       // 42 — the owner is usable again
+
+    val owner = "owned text".to_string()
+    val moved = owner      // ownership moves; `owner` is gone
+    println(moved.as_str())
+    return 0
+}
+```
+
+How the compiler handles it, so you do not have to:
+
+- **One owner, explicit borrows.** `String` is owned, `Str` is a borrowed view, `ref T` lends for reading and `ref mut T` lends for writing. Passing an owned value moves it; `clone()` is the explicit copy. The surface shows the effect: `as_str()` borrows without allocating, `to_string()` copies and allocates.
+- **Provenance is inferred, not annotated.** The compiler tracks where every borrow came from — through calls, containers, closures, and returns — using dataflow analysis over its MIR, and rejects a borrow that could outlive or alias its owner. When it rejects, the diagnostic points at the problem and tutors the correct form; it never discusses lifetimes, because there is nothing for you to annotate.
+- **Deterministic cleanup, no garbage collector.** Values drop exactly once, in a defined order, when their owner goes away — including user `Drop` implementations and close-on-drop files. Overflow panics in every mode; bounds are checked. `raw` and `foreign c` are the explicit, auditable boundary outside the safe-language guarantee.
+- **The guarantee is stated, not implied.** The invariants and the exact scope of the memory-safety argument (safe programs without `raw`/`foreign c`, checked and built on the proven target) are written down in the [memory-safety invariants](docs/design/memory-safety-invariants.md). It is a written argument backed by adversarial testing, not yet a mechanically checked proof — stated plainly so you can judge it.
+
+Fast compile is a design goal with the same discipline — measured, never asserted:
+
+- **One process, no external tools.** `claw build` lowers through the LLVM Module API and links with LLD in-process: no external `clang`, no shelling out, no silent fallback.
+- **Rebuilds that do no work.** A content fingerprint of the whole program is recorded under `target/`; an unchanged rebuild is a cache hit that skips codegen and link entirely, a link-only change reuses the proven object, and reverting to an earlier source version reuses its object from a bounded index. Only directories a build actually fills are created.
+- **Small, stripped release binaries.** Release builds are optimized, section-garbage-collected, whole-program merged, and stripped, with full RELRO; debug builds stay unstripped.
+
+Measured numbers (GNU/Linux x86_64, median of repeated runs, stdout verified; method and full tables in [docs/bench/RESULTS.md](docs/bench/RESULTS.md) — re-measure on your machine before quoting them):
+
+| Measurement | Result |
+| --- | --- |
+| `claw check` on a 200-deep nested program | 0.19 s |
+| Release build, hello | 0.031 s |
+| Release build, 200 chained generic functions/shapes | 0.14 s |
+| No-op rebuild (cache hit) | about 90% faster than a full rebuild in independent testing |
+| Program startup (hello) | 1.3 ms |
+| Hello release executable | about 6.1 KB |
+| Vec push + sum, 10M elements | 0.058 s |
+| Closure recurrence, 100M iterations | 0.457 s |
+| Map insert + get, 100k entries | about 0.010 s |
+
+These are early, honest numbers from a language still in development, not a claim of beating mature compilers everywhere: the benchmark file also records where Cat was slow, what was fixed, and what remains. Speed work only lands when the measurement proves it and safety is not loosened to get it.
 
 ## Build and run
 
