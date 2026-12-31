@@ -796,9 +796,27 @@ void OwnershipChecker::provParamCheckCall(
                         .carrierBindingKey)) {
                 alreadyReported = true;
             }
+            // A stored-element guard danger for this
+            // carrier already reported at its
+            // container reassign or keeping-place
+            // drop is the same element split between
+            // places (integrasi69 residual).
+            if (!alias.candidate.carrierBindingKey
+                     .empty() &&
+                reportedScopeGuardCarrierKeys.count(
+                    alias.candidate
+                        .carrierBindingKey)) {
+                alreadyReported = true;
+            }
             if (!alreadyReported) {
                 reportedCarrierKeys.insert(
                     alias.candidate.carrierBindingKey);
+                if (!alias.candidate
+                         .carrierBindingKey.empty()) {
+                    reportedScopeGuardCarrierKeys
+                        .insert(alias.candidate
+                                    .carrierBindingKey);
+                }
                 provParamReportedConflicts.insert(
                     {call, alias.candidate.rootName});
                 reportError(call,

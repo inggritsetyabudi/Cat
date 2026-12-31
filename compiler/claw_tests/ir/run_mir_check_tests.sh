@@ -492,6 +492,12 @@ check_ok "i64-residual" \
 # MIR gate with no definite findings.
 check_ok "i65-residual" \
   "$SCRIPT_DIR/../codegen/native/fixtures/revise_i65_residual_native.cat"
+# Integrasi69 residual: sentinel helpers in
+# `drop` and bound-extraction reassign lower
+# through the MIR gate with no definite
+# findings.
+check_ok "i69-residual" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_i69_residual_native.cat"
 mutate_fixture="$SCRIPT_DIR/fixtures/mir-scan-projection-mutate.cat"
 if gate_output="$("$CLAW_EXE" check "$mutate_fixture" 2>&1)"; then
   echo "check scan-projection mutate unexpectedly passed" >&2

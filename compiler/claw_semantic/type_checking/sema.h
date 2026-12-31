@@ -764,6 +764,12 @@ private:
     void validateNameCasing(const ModuleDecl* module);
     bool validateOwnedLayoutDependency(const std::string& rootName, const ResolvedType& type, const SourceSpan& span, std::vector<NominalExpansion>& stack);
 
+    // Indirect whole-value replacement inside a
+    // builtin `Drop` body (helper/method/alias/
+    // closure/unknown callee) reports the direct
+    // form's CAT0109; see sema_drop_replace.cpp.
+    void checkDropWholeReplacement(
+        const ModuleDecl* module);
     void analyzeDecl(Decl* decl);
     void analyzeFnDecl(FnDecl* fn, const std::string& receiverTypeName = "");
     void analyzeShapeDecl(ShapeDecl* shape);

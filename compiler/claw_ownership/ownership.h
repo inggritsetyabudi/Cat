@@ -1629,6 +1629,22 @@ private:
     // residual).
     std::unordered_set<std::string>
         reportedScopeGuardCarrierKeys;
+    // Claim the one diagnostic for a stored-element
+    // guard danger on this binding (integrasi69
+    // residual): a bound extraction splits one
+    // guarded element between its container and the
+    // keeping place, so reassigning the container
+    // and dropping the keeping place before the
+    // carrier's last use are the same danger, in
+    // either order. Returns false when every guard
+    // carrier on the binding was already reported
+    // (the caller suppresses its restatement);
+    // otherwise records one unreported carrier, so
+    // a second guarded element on the same binding
+    // still reports at its own site. A binding with
+    // no stored-element guard always claims.
+    bool claimStoredGuardReport(
+        const TrackedVar& state);
     void resolveDeferredCarrierScopeEscapes(
         size_t frameDepth, const BlockStmt* block);
     // Returning a value that holds a borrow-capture closure

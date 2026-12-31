@@ -1,0 +1,15 @@
+import src.helper.{ replace_any }
+
+share shape Guard {
+    share id: Int32
+}
+
+implements Guard with Drop {
+    fn drop(self: ref mut) {
+        replace_any(ref mut self, Guard { id: 2 })
+    }
+}
+
+share fn make_guard(id: Int32) -> Guard {
+    return Guard { id: id }
+}

@@ -1,0 +1,25 @@
+// Integrasi69 residual legal: a shadowing alias of a
+// disjoint local may be replaced whole inside `drop`;
+// only the whole `self` value is protected.
+shape Guard {
+    id: Int32
+}
+
+implements Guard with Drop {
+    fn drop(self: ref mut) {
+        var alias = ref mut self
+        if true {
+            var other = Guard { id: 9 }
+            var alias = ref mut other
+            alias = Guard { id: 2 }
+            println(other.id)
+        }
+        println(self.id)
+        println(alias.id)
+    }
+}
+
+fn main() {
+    val guard = Guard { id: 1 }
+    println(guard.id)
+}

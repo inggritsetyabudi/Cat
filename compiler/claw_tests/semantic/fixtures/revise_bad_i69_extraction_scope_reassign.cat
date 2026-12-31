@@ -1,0 +1,32 @@
+// Integrasi69 residual: exactly one CAT0202.
+fn make_show(text: ref String) -> fn() -> Bool {
+    return move || text.as_str() == "abcd"
+}
+
+shape Bag {
+    fs: Vec[fn() -> fn() -> Bool]
+}
+
+shape Shelf {
+    bags: Vec[Bag]
+    other: Int32
+}
+
+fn empty_bag() -> Bag {
+    return Bag { fs: vec[move || || true] }
+}
+
+fn main() {
+    var text = "abcd".to_string()
+    val maker = move || make_show(ref text)
+    val carrier = maker()
+    var bags: Vec[Bag] = vec[]
+    bags.push(Bag { fs: vec[maker] })
+    bags.push(empty_bag())
+    if true {
+        val gone = bags.pop()
+        println(1)
+    }
+    bags = vec[]
+    println(carrier())
+}

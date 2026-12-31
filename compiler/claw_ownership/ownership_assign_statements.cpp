@@ -131,7 +131,8 @@ bool OwnershipChecker::checkIdentAssignStmt(AssignStmt* assign) {
                     // slot keeps the conflict.
                     eraseHarmlessCarrierAssignPlace(assign);
                 }
-                if (hasActiveBorrow(state)) {
+                if (hasActiveBorrow(state) &&
+                    claimStoredGuardReport(state)) {
                     if (const auto* borrow = firstActiveBorrow(state)) {
                         reportError(assign, ownerConflictMessage(ident->name, *borrow, "assign to"));
                     } else {

@@ -1,0 +1,6 @@
+import src.lib.{ Guard, make_guard }
+
+fn main() {
+    val guard = make_guard(1)
+    println(guard.id)
+}

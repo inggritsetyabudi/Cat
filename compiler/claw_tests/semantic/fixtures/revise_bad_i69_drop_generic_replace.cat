@@ -1,0 +1,19 @@
+// Integrasi69 residual: exactly one CAT0109.
+shape Guard {
+    id: Int32
+}
+
+fn replace_any[T](value: ref mut T, replacement: T) {
+    value = replacement
+}
+
+implements Guard with Drop {
+    fn drop(self: ref mut) {
+        replace_any(ref mut self, Guard { id: 2 })
+    }
+}
+
+fn main() {
+    val guard = Guard { id: 1 }
+    println(guard.id)
+}

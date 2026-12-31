@@ -1,0 +1,147 @@
+// Integrasi69 residual legal neighbours, exact debug and
+// release: a Drop body may hand the whole `ref mut self`
+// to a helper, method, transitive helper, or closure that
+// only mutates fields to a sentinel, and may replace a
+// field whole through a helper (the old field drops, the
+// replacement field drops after `drop` returns). Whole
+// replacement through a helper outside `drop` stays legal.
+// A bound extraction that empties its container may
+// reassign the container while the carrier lives, and a
+// two-element extraction may reassign and drop the keeping
+// place once the carrier is finished.
+shape Inner {
+    id: Int32
+}
+
+implements Inner with Drop {
+    fn drop(self: ref mut) {
+        println(f"inner {self.id}")
+    }
+}
+
+fn replace_inner(inner: ref mut Inner) {
+    inner = Inner { id: 99 }
+}
+
+shape Guard {
+    id: Int32
+    inner: Inner
+}
+
+fn sentinel_guard(guard: ref mut Guard) {
+    guard.id = 0 - 1
+}
+
+fn forward_sentinel(guard: ref mut Guard) {
+    sentinel_guard(guard)
+}
+
+implements Guard {
+    fn mark(self: ref mut) {
+        self.id = 0 - 2
+    }
+}
+
+implements Guard with Drop {
+    fn drop(self: ref mut) {
+        println(f"guard {self.id}")
+        if self.id == 1 {
+            sentinel_guard(ref mut self)
+        } else if self.id == 2 {
+            forward_sentinel(ref mut self)
+        } else if self.id == 3 {
+            self.mark()
+        } else if self.id == 4 {
+            val touch = |guard: ref mut Guard| -> {
+                guard.id = 0 - 4
+            }
+            touch(ref mut self)
+        }
+        replace_inner(ref mut self.inner)
+        println(f"guard-done {self.id}")
+    }
+}
+
+fn replace_guard(guard: ref mut Guard) {
+    guard = Guard { id: 5, inner: Inner { id: 50 } }
+}
+
+fn make_show(text: ref String) -> fn() -> Bool {
+    return move || text.as_str() == "abcd"
+}
+
+shape Bag {
+    fs: Vec[fn() -> fn() -> Bool]
+}
+
+fn empty_bag() -> Bag {
+    return Bag { fs: vec[move || || true] }
+}
+
+fn main() {
+    if true {
+        val guard = Guard { id: 1, inner: Inner { id: 10 } }
+        println(f"live {guard.id}")
+    }
+    println("after-helper")
+    if true {
+        val guard = Guard { id: 2, inner: Inner { id: 20 } }
+        println(f"live {guard.id}")
+    }
+    println("after-forward")
+    if true {
+        val guard = Guard { id: 3, inner: Inner { id: 30 } }
+        println(f"live {guard.id}")
+    }
+    println("after-method")
+    if true {
+        val guard = Guard { id: 4, inner: Inner { id: 40 } }
+        println(f"live {guard.id}")
+    }
+    println("after-closure")
+    if true {
+        var guard = Guard { id: 6, inner: Inner { id: 60 } }
+        replace_guard(ref mut guard)
+        println(f"replaced {guard.id}")
+    }
+    println("after-replace-outside-drop")
+
+    // Emptied bound extraction: the container may be
+    // reassigned while the carrier lives; the keeping
+    // place drops after the carrier's last call.
+    var text = "abcd".to_string()
+    val maker = move || make_show(ref text)
+    val carrier = maker()
+    var bags: Vec[Bag] = vec[]
+    bags.push(Bag { fs: vec[maker] })
+    if true {
+        val gone = bags.pop()
+        bags = vec[]
+        println(carrier())
+        pick gone {
+            Some(bag) { println(bag.fs.len()) }
+            None { println(0) }
+        }
+    }
+    println("after-emptied")
+
+    // Two-element bound extraction: reassign plus the
+    // keeping place's scope drop are exact once the
+    // carrier is finished.
+    var text2 = "abcd".to_string()
+    val maker2 = move || make_show(ref text2)
+    val carrier2 = maker2()
+    var bags2: Vec[Bag] = vec[]
+    bags2.push(Bag { fs: vec[maker2] })
+    bags2.push(empty_bag())
+    println(carrier2())
+    if true {
+        val gone2 = bags2.pop()
+        bags2 = vec[]
+        pick gone2 {
+            Some(bag) { println(bag.fs.len()) }
+            None { println(0) }
+        }
+    }
+    println("done")
+}
