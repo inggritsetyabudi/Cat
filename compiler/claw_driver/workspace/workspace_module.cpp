@@ -41,7 +41,13 @@ bool ProjectLoader::isExternalRoot(const std::vector<std::string>& segments) con
         return true;
     }
 
-    return project.config.has_value() && project.config->dependencies.find(root) != project.config->dependencies.end();
+    if (!project.config.has_value()) return false;
+    const auto it = project.config->dependencies.find(root);
+    // A path dependency resolves to real source (its lib.cat
+    // gate); only a version-only dependency stays opaque
+    // until Paw/registry exists.
+    return it != project.config->dependencies.end() &&
+           it->second.path.empty();
 }
 
 bool ProjectLoader::isStdlibRoot(const std::vector<std::string>& segments) const {

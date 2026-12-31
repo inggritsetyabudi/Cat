@@ -353,6 +353,7 @@ std::vector<Diagnostic> collectUnusedImportWarnings(
     };
 
     for (const auto& imp : unit.ast->imports) {
+        if (imp.isShared) continue; // re-export is the use
         if (!imp.items.empty()) {
             for (const auto& item : imp.items) {
                 check(item.alias.empty() ? spanOr(item.span, imp.span)

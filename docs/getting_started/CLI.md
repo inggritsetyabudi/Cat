@@ -9,12 +9,12 @@ claw <command> [arguments]
 claw build [--release] [input] [output]
 claw run [--release] [input] [output]
 claw llvm [--release] [input]
-claw doc <source.cat>
+claw doc [source.cat | project]
 claw ast [--json] [input] [output]
 claw help [command]
 ```
 
-The optional output argument belongs to `build`/`run` and `ast`. Every project command (`build`, `run`, `check`, `validate`, `llvm`, and the `ast`/`hir`/`mir`/`lir`/`mir-check` inspection forms) takes an optional `[input]`: with no input the current folder is the input and must be a project root containing `claw.toml`, so `claw build` and `claw build --release` in a workspace root build that workspace exactly like `claw run` runs it. The first positional is always the input, never an output. `claw doc <source.cat>` is the one exception: its file stays required, because workspace-wide documentation is not generated yet. `fmt`, `clean`, and `init` already default to the current folder. Every command rejects unknown options and extra positional arguments with a named error plus its usage form on stderr, exit 1; an unknown command also gets a did-you-mean suggestion when a command name is close (`claw chek` suggests `claw check`). Redirect stdout when saving an IR or Markdown listing.
+The optional output argument belongs to `build`/`run` and `ast`. Every project command (`build`, `run`, `check`, `validate`, `llvm`, and the `ast`/`hir`/`mir`/`lir`/`mir-check` inspection forms) takes an optional `[input]`: with no input the current folder is the input and must be a project root containing `claw.toml`, so `claw build` and `claw build --release` in a workspace root build that workspace exactly like `claw run` runs it. The first positional is always the input, never an output. `claw doc` takes one `.cat` file, or a project folder / no input for the current project, documenting its entry file (root `lib.cat` for a library package, root `main.cat` otherwise); an empty result is explained on stderr, never silent. `fmt`, `clean`, and `init` already default to the current folder. Every command rejects unknown options and extra positional arguments with a named error plus its usage form on stderr, exit 1; an unknown command also gets a did-you-mean suggestion when a command name is close (`claw chek` suggests `claw check`). Redirect stdout when saving an IR or Markdown listing.
 
 Help is one surface with three spellings, all printing the same text to stdout with exit 0: `claw --help` (`-h`, `help`) for global help, and `claw <command> --help` (`-h`) or `claw help <command>` for one command. On a color terminal the help is colored in the Claw palette (cyan headings, green commands, yellow options, silver descriptions); through a pipe, with `NO_COLOR` set, or with `TERM` unset, empty, or `dumb` the exact same text prints with no escape bytes; Windows is always plain text (no Windows color is claimed, and Windows CLI behavior is not live-proven). Usage errors follow the same rule on stderr. `claw --version` prints the compiler version and exits 0; `-V` and `version` are aliases. `--help`/`--version` must be the only argument. The version number has one source of truth — `project(claw VERSION ...)` in the root `CMakeLists.txt` — and the output names the build variant, for example:
 
@@ -160,7 +160,7 @@ Adds two signed 32-bit integers.
 
 The parser removes the `///` prefix and at most one following ASCII space, joins lines with LF, and attaches them to the next top-level declaration. Blank lines and ordinary comments do not break attachment. Documentation on a non-`share` declaration or orphan documentation at EOF produces a non-fatal warning.
 
-Only documented shared functions, shapes, and choices are rendered, in source order. Undocumented items are omitted. Fields/members, import traversal, complete signatures, and workspace-wide API generation are not implemented. `doc` performs parsing, not semantic or ownership validation: run `check` separately. An empty Markdown result can be successful when no eligible documented declarations exist.
+Only documented shared functions, shapes, and choices are rendered, in source order. Undocumented items are omitted. Fields/members, import traversal, complete signatures, and workspace-wide API generation are not implemented. `doc` performs parsing, not semantic or ownership validation: run `check` separately. An empty Markdown result is successful but never silent: stderr explains that no documented share items were found, counts share items without a `///` comment, and shows the form that renders.
 
 ## Diagnostics and exit status
 

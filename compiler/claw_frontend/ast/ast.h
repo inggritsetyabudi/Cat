@@ -475,6 +475,9 @@ struct ImportDecl {
     std::string alias;
     std::vector<ImportItem> items;
     bool isSuper = false;
+    // `share import ...`: re-export, legal only in a library
+    // package root lib.cat (its public API gate).
+    bool isShared = false;
 };
 
 struct ModuleDecl : public AstNode {

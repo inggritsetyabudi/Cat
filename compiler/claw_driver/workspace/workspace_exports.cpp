@@ -867,6 +867,50 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
         }
     }
 
+    // Library root gate: `share import` re-exports join the
+    // public surface under their (possibly aliased) names.
+    // A duplicate public name is an error, never an overwrite.
+    if (unit.isLibraryRoot && unit.ast) {
+        for (const auto& imp : unit.ast->imports) {
+            if (!imp.isShared) continue;
+            std::vector<std::string> names;
+            if (!imp.items.empty()) {
+                for (const auto& item : imp.items)
+                    names.push_back(item.alias.empty() ? item.name
+                                                       : item.alias);
+            } else if (!imp.alias.empty()) {
+                names.push_back(imp.alias);
+            } else {
+                const size_t dot = imp.modulePath.rfind('.');
+                names.push_back(dot == std::string::npos
+                                    ? imp.modulePath
+                                    : imp.modulePath.substr(dot + 1));
+            }
+            for (const auto& name : names) {
+                const ImportedBinding* found = nullptr;
+                for (const auto& binding : unit.importedBindings) {
+                    if (binding.name == name) { found = &binding; break; }
+                }
+                if (!found) continue;
+                if (summary.sharedItems.find(name) !=
+                    summary.sharedItems.end()) {
+                    Diagnostic diagnostic;
+                    diagnostic.stage = "module";
+                    diagnostic.message =
+                        "Duplicate public name '" + name +
+                        "' in library root lib.cat: it is both "
+                        "declared/re-exported more than once. Hint: "
+                        "rename one with `as`, or remove the "
+                        "duplicate `share import`.";
+                    diagnostic.span = imp.span;
+                    diagnostics.push_back(std::move(diagnostic));
+                    continue;
+                }
+                summary.sharedItems[name] = *found;
+            }
+        }
+    }
+
     attachDiagnosticPath(&diagnostics, unit.path);
     if (!diagnostics.empty()) {
         throwDiagnostics(std::move(diagnostics));

@@ -1,6 +1,6 @@
 # Canonical Cat syntax appendix (2026-12-31)
 
-Basis: commit `b0219c30` (i69; the i70 buffered-io lane on it extends the bundled-stdlib entry to `std.io` `BufferedReader`/`BufferedWriter` with no new entry/status and no new syntax, 201 entries 131N/6C/62R/2?; before that the i68 Drop lane adds one group 2 N entry for the builtin `Drop` contract, 200 → 201 entries 131N/6C/62R/2?; before that the i67 union — the
+Basis: commit `3227251a` plus the i71 package lane (path dependency + `lib.cat` gate adds one group 1 N entry for `share import` re-export in a library root, 201 → 202 entries 132N/6C/62R/2?; before that i69; the i70 buffered-io lane on it extends the bundled-stdlib entry to `std.io` `BufferedReader`/`BufferedWriter` with no new entry/status and no new syntax, 201 entries 131N/6C/62R/2?; before that the i68 Drop lane adds one group 2 N entry for the builtin `Drop` contract, 200 → 201 entries 131N/6C/62R/2?; before that the i67 union — the
 errno lane adds one group 9 N entry for the confined builtin
 `errno()`, 199 → 200 entries 130N/6C/62R/2?, and the
 process/io lane extends the bundled-stdlib entry to
@@ -136,7 +136,8 @@ modules, imported per name (no qualified types).
 | `share implements` | an implements block is not an import item | R | FFI F-DECL-12; CL22 share-contract |
 | `share fn` in a contract implementation | the implementation is exported as one unit; per-method share is a second way | R | CL22 share-contract |
 | import cycle, duplicate alias, unresolved path | the module graph must be acyclic and resolved | R | FFI F-DECL-18 |
-| re-export (`share import`, importing through an intermediate module) | no re-export form; import from the defining module | R | SPEC Dead code; CL22 tutor (re-export rejected by name) |
+| `share import src.api.{ Point, make }`, `share import src.api as api` in a library root `lib.cat` | the package public API gate: only share declarations and share-import re-exports in root `lib.cat` are consumer-visible; internal submodules are not importable directly; path dependency `name = { path = "../name" }` in the one manifest `claw.toml` | N | i71 package tests (`run_package_tests.py` native exact, gate negatives) |
+| re-export outside a library root (`share import` in app/internal module, importing through an intermediate module) | rejected by name tutoring the `lib.cat` gate; plain importing does not re-share | R | i71 package tests; CL22 tutor |
 
 ## 2. Declarations: val/var/fn/shape/choice/contract/static
 
@@ -406,11 +407,11 @@ design decision 2026-12-23), forms outside the slice rejected by name.
 
 Count basis: this appendix's own table entries (one entry = one form
 boundary whose source names its status), counted mechanically from the
-Status column above on basis `b0219c30` 2026-12-31 (i69 plus
+Status column above on basis `3227251a` plus the i71 package lane 2026-12-31 (i71 adds one group 1 N entry; before that i69 plus
 the i70 buffered-io lane: the stdlib entry extended to the buffered
 reader/writer with no new entry/status; the count below includes the
 integrasi64 residual lane's R→N raise) —
-201 entries 131N/6C/62R/2?; the i70 lane added no entry; the i68 Drop lane added one group 2 N entry (builtin `Drop` contract); the i67 errno lane added one
+202 entries 132N/6C/62R/2?; the i70 lane added no entry; the i68 Drop lane added one group 2 N entry (builtin `Drop` contract); the i67 errno lane added one
 group 9 N entry (confined builtin `errno()`); the
 integrasi65 stdlib lane added one
 group 1 N entry (bundled `std`/`core` import resolution); the
@@ -442,17 +443,17 @@ and widened the already-N carrier/generic entries' coverage (owned-
 pointee `ref T` capture, view-shape guard, exact generic carrier
 return) with no other new entry; the chain of count changes from
 earlier bases is in the Status delta section. This is not the 110-row
-FFI count nor the 112-form SFI seed, and not the G2 ledger (513 IDs:
-105 `[diterima compiler]` / 284 `[diputuskan]` / 124 `[diusulkan]`,
+FFI count nor the 112-form SFI seed, and not the G2 ledger (514 IDs:
+106 `[diterima compiler]` / 284 `[diputuskan]` / 124 `[diusulkan]`,
 recomputed mechanically from the ledger table rows' Label column on
-basis `b0219c30` 2026-12-31, matching the ledger summary; integrasi65
-added `G2-STDLIB-STRING`, i67 added `G2-STDLIB-PROCESS-IO`, i68 added `G2-DROP-CONTRACT`, i70 added `G2-STDLIB-IO-BUFFERED`) — entry granularity here is chosen per status
+basis `3227251a` 2026-12-31, matching the ledger summary; integrasi65
+added `G2-STDLIB-STRING`, i67 added `G2-STDLIB-PROCESS-IO`, i68 added `G2-DROP-CONTRACT`, i70 added `G2-STDLIB-IO-BUFFERED`, i71 added `G2-PACKAGE-PATH`) — entry granularity here is chosen per status
 boundary, so its percentages must not be read as language-completeness
 percentages.
 
 | Group | N | C | R | ? | Total |
 |---|---|---|---|---|---|
-| 1 Modules/share/import | 8 | 0 | 9 | 1 | 18 |
+| 1 Modules/share/import | 9 | 0 | 9 | 1 | 19 |
 | 2 Declarations | 17 | 2 | 9 | 0 | 28 |
 | 3 Types and generics | 16 | 1 | 6 | 0 | 23 |
 | 4 Expressions/operators/auto-deref | 24 | 0 | 11 | 1 | 36 |
@@ -462,7 +463,7 @@ percentages.
 | 8 Closures/f-strings | 14 | 0 | 3 | 0 | 17 |
 | 9 Foreign/raw | 5 | 0 | 5 | 0 | 10 |
 | 10 Annotations/derive | 7 | 2 | 3 | 0 | 12 |
-| **Total** | **131** | **6** | **62** | **2** | **201** |
+| **Total** | **132** | **6** | **62** | **2** | **202** |
 
 Honest count note: R is large because the appendix deliberately
 carries named rejections as first-class entries (frontend-first: a
