@@ -4,6 +4,9 @@ This folder holds the compiler and documentation change log by topic/date. The c
 
 This index is generated from file names (newest first; titles are taken from each file's first heading). Update it by regenerating, do not edit the list manually.
 ## 2026-12
+- [`2026-12-31-llm-usage-policy.md`](./2026-12-31-llm-usage-policy.md) — LLM Usage Policy — 2026-12-31
+- [`2026-12-31-security-policy.md`](./2026-12-31-security-policy.md) — Security Policy — 2026-12-31
+- [`2026-12-31-code-of-conduct.md`](./2026-12-31-code-of-conduct.md) — Code of Conduct — 2026-12-31
 - [`2026-12-31-integrasi69-residual.md`](./2026-12-31-integrasi69-residual.md) — Integrasi69 residual: indirect Drop whole replacement, bound-extraction reassign one diagnostic — 2026-12-31
 - [`2026-12-31-i68-drop-close-on-drop.md`](./2026-12-31-i68-drop-close-on-drop.md) — i68 builtin `Drop` contract and `std.fs` close-on-drop — 2026-12-31
 - [`2026-12-31-integrasi68-residual.md`](./2026-12-31-integrasi68-residual.md) — Integrasi68 residual: bounded StringBuilder reserve, position-preserving File.size — 2026-12-31
