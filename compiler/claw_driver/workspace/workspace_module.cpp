@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <fstream>
+#include <sstream>
 #include <utility>
 
 #if defined(__unix__) || defined(__APPLE__)
@@ -35,19 +37,12 @@ bool ProjectLoader::isExternalRoot(const std::vector<std::string>& segments) con
     if (segments.empty()) {
         return false;
     }
-
-    const std::string& root = segments.front();
-    if (root == "core" || root == "std" || root == "sys") {
-        return true;
-    }
-
-    if (!project.config.has_value()) return false;
-    const auto it = project.config->dependencies.find(root);
-    // A path dependency resolves to real source (its lib.cat
-    // gate); only a version-only dependency stays opaque
-    // until Paw/registry exists.
-    return it != project.config->dependencies.end() &&
-           it->second.path.empty();
+    // Only `sys` stays an opaque staged root. A declared
+    // dependency is never opaque: a path dependency resolves
+    // to its lib.cat gate, and a version-only dependency
+    // resolves through paw.lock + the Paw cache or fails
+    // with the `paw fetch` tutor (paw_lock.cpp).
+    return segments.front() == "sys";
 }
 
 bool ProjectLoader::isStdlibRoot(const std::vector<std::string>& segments) const {
@@ -58,15 +53,33 @@ bool ProjectLoader::isStdlibRoot(const std::vector<std::string>& segments) const
     return root == "std" || root == "core";
 }
 
-// Where the bundled stdlib tree lives, most specific first:
-// an explicit CLAW_STDLIB_DIR (packaging and tests), then
-// beside the compiler executable (the release tarball and a
-// `bin/` install keep `stdlib/` next to or one level above
-// `claw`), which also covers a dev build directory inside
-// the repo (`build-*/claw` -> `../stdlib`). The working
-// directory and the project tree are deliberately not
-// searched: a project folder named `stdlib/` or `std/` must
-// not shadow the library the compiler ships.
+// Where the bundled stdlib tree lives, most specific first
+// (ratified installed layout, 2026-12-31):
+//   1. CLAW_STDLIB_DIR, the explicit override (packaging and
+//      tests). When set it is the only root searched, so a
+//      wrong override fails by name instead of silently
+//      falling back to a different stdlib.
+//   2. Beside the compiler executable: `stdlib/` next to
+//      `claw` or one level above it. This is the portable
+//      tarball form, a dev build directory inside the repo
+//      (`build-*/claw` -> `../stdlib`), and the installed
+//      toolchain form, where the real compiler sits in
+//      ~/.claw/toolchains/<version>-<triple>/bin/ with the
+//      stdlib in ../stdlib -- the stdlib is part of the
+//      compiler and versioned with it, never shared.
+//   3. The selected toolchain under CLAW_HOME (default
+//      ~/.claw): toolchains/$CLAW_TOOLCHAIN/stdlib when
+//      CLAW_TOOLCHAIN names one, else the
+//      `default-toolchain` of $CLAW_HOME/config.toml, else
+//      the only installed toolchain that ships a stdlib.
+//      This covers a shim or a copied binary outside its
+//      toolchain folder. Several toolchains with no
+//      selection resolve to none of them: guessing a version
+//      would drift the stdlib from the compiler.
+// The working directory and the project tree are deliberately
+// not searched: a project folder named `stdlib/` or `std/`
+// must not shadow the library the compiler ships. Nothing is
+// created here; ~/.claw folders are lazy and installer-owned.
 std::vector<std::filesystem::path> ProjectLoader::stdlibSearchRoots() const {
     std::vector<std::filesystem::path> roots;
     if (const char* env = std::getenv("CLAW_STDLIB_DIR");
@@ -86,6 +99,77 @@ std::vector<std::filesystem::path> ProjectLoader::stdlibSearchRoots() const {
         roots.push_back(normalizePath(exeDir / ".." / "stdlib"));
     }
 #endif
+    const auto toolchains = clawHomeDir() / "toolchains";
+    std::error_code ec;
+    auto addToolchain = [&](const std::string& name) {
+        if (name.empty() ||
+            name.find('/') != std::string::npos ||
+            name.find("\\") != std::string::npos ||
+            name == "." || name == "..") {
+            return;
+        }
+        roots.push_back(normalizePath(
+            toolchains / name / "stdlib"));
+    };
+    if (const char* env = std::getenv("CLAW_TOOLCHAIN");
+        env != nullptr && *env != '\0') {
+        addToolchain(env);
+        return roots;
+    }
+    // config.toml `default-toolchain = "<version>-<triple>"`:
+    // one key is read, the rest of the file is the installer's
+    // and shim's business, not the loader's.
+    {
+        std::error_code fileEc;
+        const auto configPath = clawHomeDir() / "config.toml";
+        std::ifstream configFile(configPath, std::ios::binary);
+        if (configFile) {
+            std::stringstream buffer;
+            buffer << configFile.rdbuf();
+            const std::string text = buffer.str();
+            size_t start = 0;
+            while (start <= text.size()) {
+                const size_t newline = text.find('\n', start);
+                std::string line = text.substr(
+                    start, newline == std::string::npos
+                               ? std::string::npos
+                               : newline - start);
+                start = newline == std::string::npos
+                            ? text.size() + 1
+                            : newline + 1;
+                const size_t first =
+                    line.find_first_not_of(" \t\r");
+                if (first == std::string::npos) continue;
+                line = line.substr(first);
+                const std::string key = "default-toolchain";
+                if (line.rfind(key, 0) != 0) continue;
+                const size_t equalPos = line.find('=', key.size());
+                if (equalPos == std::string::npos) continue;
+                const size_t open = line.find('"', equalPos);
+                const size_t close = open == std::string::npos
+                    ? std::string::npos
+                    : line.find('"', open + 1);
+                if (close == std::string::npos) continue;
+                addToolchain(line.substr(open + 1,
+                                         close - open - 1));
+                return roots;
+            }
+        }
+    }
+    std::vector<std::string> installed;
+    for (const auto& entry :
+         std::filesystem::directory_iterator(toolchains, ec)) {
+        std::error_code entryEc;
+        if (entry.is_directory(entryEc) &&
+            std::filesystem::is_directory(
+                entry.path() / "stdlib", entryEc)) {
+            installed.push_back(entry.path().filename().string());
+        }
+    }
+    std::sort(installed.begin(), installed.end());
+    if (installed.size() == 1) {
+        addToolchain(installed.front());
+    }
     return roots;
 }
 

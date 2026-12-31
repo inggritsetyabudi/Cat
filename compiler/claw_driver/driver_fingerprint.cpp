@@ -1135,6 +1135,17 @@ std::optional<ComputedFingerprint> computeFingerprint(
         inputsByPath[relativeName(*project.configPath)] =
             sha256Hex(configText);
     }
+    // paw.lock pins the version-dependency graph; a lock
+    // change invalidates like a manifest change.
+    if (project.pawLockPath.has_value()) {
+        std::ifstream in(*project.pawLockPath, std::ios::binary);
+        if (!in) return std::nullopt;
+        const std::string text(
+            (std::istreambuf_iterator<char>(in)),
+            std::istreambuf_iterator<char>());
+        if (in.bad()) return std::nullopt;
+        inputsByPath["paw.lock"] = sha256Hex(text);
+    }
     for (const auto& [path, digest] : inputsByPath) {
         computed.inputs.push_back(FingerprintInput{path, digest});
     }

@@ -103,7 +103,8 @@ class TestFeatureStatusSourceIndex(unittest.TestCase):
     def test_real_validate_detects_id_removed_from_ledger_and_manifest(self):
         """Exercise validate(root) against a copied repository, not hand-built rows."""
         ignore = shutil.ignore_patterns("artifacts", "__pycache__")
-        for directory in ("docs/design", "compiler", "docs/changelog"):
+        for directory in ("docs/design", "compiler", "docs/changelog",
+                          "docs/getting_started"):
             shutil.copytree(ROOT / directory, self.temp / directory, ignore=ignore, dirs_exist_ok=True)
         shutil.copy(ROOT / "AGENTS.md", self.temp / "AGENTS.md")
         status = self.temp / "docs/design/FEATURE-STATUS.md"

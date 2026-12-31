@@ -131,6 +131,22 @@ def main() -> int:
         require(f"{orphan_source}:2:1" in result.stderr, "orphan warning should point to its first doc line", result)
         print("[doc-cli/pass] orphan docs warn non-fatally with source location")
 
+        import_doc_source = temp / "import-doc.cat"
+        import_doc_source.write_text(
+            "/// import summary\n"
+            "import std.string.{ StringBuilder }\n"
+            "/// Own docs.\n"
+            "share fn own() -> Int32 { return 1 }\n",
+            encoding="utf-8",
+        )
+        result = run(compiler, "doc", str(import_doc_source))
+        require(result.returncode == 0, "doc above a plain import must warn non-fatally", result)
+        require(result.stdout == "# own\n\nOwn docs.\n",
+                "documentation must not jump over an import onto the next declaration", result)
+        require("warning[CAT0007]" in result.stderr and "non-share import 'std.string'" in result.stderr,
+                "expected warning for documentation attached to a non-share import", result)
+        print("[doc-cli/pass] non-share import warning, docs do not jump imports")
+
         malformed_source = temp / "malformed.cat"
         malformed_source.write_text("/// malformed declaration\nshare fn broken( { }\n", encoding="utf-8")
         result = run(compiler, "doc", str(malformed_source))

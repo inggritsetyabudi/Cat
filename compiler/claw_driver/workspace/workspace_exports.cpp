@@ -512,6 +512,7 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
         if (auto* fn = dynamic_cast<const FnDecl*>(decl.get())) {
             ImportedBinding binding;
             binding.name = fn->name;
+            binding.documentation = fn->documentation;
             binding.kind = SymbolKind::Function;
 
             FunctionSignature signature;
@@ -544,6 +545,7 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
         if (auto* shape = dynamic_cast<const ShapeDecl*>(decl.get())) {
             ImportedBinding binding;
             binding.name = shape->name;
+            binding.documentation = shape->documentation;
             binding.kind = SymbolKind::Shape;
             binding.nominalIdentity = nominalTypeIdentity(moduleName, shape->name);
 
@@ -572,6 +574,7 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
         if (auto* choice = dynamic_cast<const ChoiceDecl*>(decl.get())) {
             ImportedBinding binding;
             binding.name = choice->name;
+            binding.documentation = choice->documentation;
             binding.kind = SymbolKind::Choice;
             binding.nominalIdentity = isBuiltinChoiceTemplateDecl(*choice)
                 ? std::string{}
@@ -607,6 +610,7 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
             // leaking it.
             ImportedBinding binding;
             binding.name = contract->name;
+            binding.documentation = contract->documentation;
             binding.kind = SymbolKind::Contract;
 
             ContractInfo info;

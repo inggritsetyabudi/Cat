@@ -144,16 +144,42 @@ std::unique_ptr<ModuleDecl> Parser::parseFile() {
 
         const size_t beforeDecl = pos;
         try {
-            if (match(TokenKind::KwImport)) {
-                module->imports.push_back(parseImportDeclaration());
-                continue;
-            }
-            if (check(TokenKind::KwShare) &&
-                checkAhead(1, TokenKind::KwImport)) {
-                advance(); // share
-                advance(); // import
+            if (match(TokenKind::KwImport) ||
+                (check(TokenKind::KwShare) &&
+                 checkAhead(1, TokenKind::KwImport))) {
+                const bool shared = check(TokenKind::KwShare);
+                if (shared) {
+                    advance(); // share
+                    advance(); // import
+                }
                 auto imp = parseImportDeclaration();
-                imp.isShared = true;
+                imp.isShared = shared;
+                if (hasPendingDocumentation) {
+                    // A `///` above an import belongs to that
+                    // import: it must not jump over it onto the
+                    // next declaration, and above a `share
+                    // import` it is the re-export's own
+                    // documentation, not an orphan.
+                    if (shared) {
+                        imp.documentation = pendingDocumentation;
+                        imp.documentationSpan =
+                            pendingDocumentationSpan;
+                    } else {
+                        Diagnostic warning{
+                            "doc",
+                            "Documentation comment on non-share import '" +
+                                imp.modulePath +
+                                "' will not be included by `claw doc`.",
+                            pendingDocumentationSpan};
+                        warning.severity =
+                            DiagnosticSeverity::Warning;
+                        module->warnings.push_back(
+                            std::move(warning));
+                    }
+                    pendingDocumentation.clear();
+                    pendingDocumentationSpan = {};
+                    hasPendingDocumentation = false;
+                }
                 module->imports.push_back(std::move(imp));
                 continue;
             }

@@ -1667,10 +1667,23 @@ def run_artifact_guard_tests(root: Path) -> None:
                      "sentinel", refused)
         genuine_project = collide / "genuine-info"
         genuine_project.mkdir()
+        # A real path dependency: a version-only dependency is
+        # never opaque since i72 (paw.lock + cache), so the
+        # dependency-info shape is proven with the local form.
+        foo_lib = collide / "foo-lib"
+        foo_lib.mkdir()
+        (foo_lib / "claw.toml").write_text(
+            '[project]\nname = "foo"\nversion = "0.1.0"\n'
+            'edition = "2025"\nentry = "lib.cat"\n\n'
+            '[dependencies]\n', encoding="utf-8")
+        (foo_lib / "lib.cat").write_text(
+            'share fn answer() -> Int32 { return 42 }\n',
+            encoding="utf-8")
         (genuine_project / "claw.toml").write_text(
             '[project]\nname = "p"\nversion = "0.1.0"\n'
             'edition = "2025"\nentry = "main.cat"\n\n'
-            '[dependencies]\nfoo = "0.1.0"\n', encoding="utf-8")
+            '[dependencies]\nfoo = { path = "../foo-lib" }\n',
+            encoding="utf-8")
         (genuine_project / "main.cat").write_text(
             'fn main() -> Int32 { println("genuine") return 0 }\n',
             encoding="utf-8")
@@ -1685,7 +1698,7 @@ def run_artifact_guard_tests(root: Path) -> None:
                 or not (genuine_info / "compiler-version") \
                 .read_bytes().endswith(b"\nclaw-artifact-v1\n") \
                 or (genuine_info / "dependency-info").read_bytes() \
-                != b"# claw-artifact-v1\nfoo 0.1.0\n":
+                != b"# claw-artifact-v1\nfoo path:../foo-lib\n":
             fail("marked build-info contents changed shape", built)
         # Dangling explicit output chain: out -> mid -> created
         # (absent) creates the final target, links preserved;

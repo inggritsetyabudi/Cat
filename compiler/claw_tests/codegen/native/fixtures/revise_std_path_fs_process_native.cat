@@ -1,0 +1,158 @@
+// std.path + std.fs scalar operations + std.process
+// current_dir/exit (i72): pure lexical path rules exact
+// (join/parent/file_name/extension/is_absolute, dotfiles,
+// root, empty, `..`, trailing separators, multibyte
+// segments), directory create/remove, rename, and the
+// exists/is_file/is_dir queries with named OS failures,
+// then the current directory copied out of the runtime
+// boundary. The probe directory removes itself. With
+// CAT_I72_MODE=exit in the environment the fixture prints
+// one line and exits with status 7 instead; the runner
+// drives that form in debug and release and pins the
+// status, proving `exit` never returns.
+import std.path.{ join, parent, file_name, extension, is_absolute }
+import std.fs.{ File, IoError, remove_file, exists, is_file, is_dir, create_dir, remove_dir, rename }
+import std.process.{ env_get, current_dir, exit }
+
+fn report_maybe(label: ref str, value: maybe[string]) {
+    pick value {
+        Some(text) { println(f"{label}=some:{text}") }
+        None { println(f"{label}=none") }
+    }
+}
+
+fn report_bool(label: ref str, result: result[bool, IoError]) {
+    pick result {
+        Ok(value) { println(f"{label}={value}") }
+        Fail(e) { println(f"{label}={e.show()} category={e.category().show()}") }
+    }
+}
+
+fn report_unit(label: ref str, result: result[unit, IoError]) {
+    pick result {
+        Ok(_) { println(f"{label}=ok") }
+        Fail(e) { println(f"{label}={e.show()} category={e.category().show()}") }
+    }
+}
+
+fn ignore_unit(result: result[unit, IoError]) {
+    pick result {
+        Ok(_) { }
+        Fail(_) { }
+    }
+}
+
+fn main() {
+    val mode = env_get("CAT_I72_MODE")
+    pick mode {
+        Fail(e) { println(e.show()) }
+        Ok(found) {
+            pick found {
+                Some(value) {
+                    if value.as_str() == "exit" {
+                        println("exiting")
+                        exit(7)
+                        println("unreachable")
+                        return
+                    }
+                }
+                None { }
+            }
+        }
+    }
+    println(f"join1={join("a", "b")}")
+    println(f"join2={join("a/", "b")}")
+    println(f"join3={join("a", "/b")}")
+    println(f"join4={join("", "b")}")
+    println(f"join5={join("a", "")}")
+    println(f"join6={join("/", "a")}")
+    println(f"join7={join("a/./b", "../c")}")
+    println(f"abs1={is_absolute("/a")}")
+    println(f"abs2={is_absolute("a")}")
+    println(f"abs3={is_absolute("")}")
+    println(f"abs4={is_absolute("./a")}")
+    report_maybe("parent1", parent("a/b"))
+    report_maybe("parent2", parent("a"))
+    report_maybe("parent3", parent("/a"))
+    report_maybe("parent4", parent("/"))
+    report_maybe("parent5", parent(""))
+    report_maybe("parent6", parent("a/b/"))
+    report_maybe("parent7", parent("a//b"))
+    report_maybe("parent8", parent("."))
+    report_maybe("parent9", parent(".."))
+    report_maybe("parent10", parent("a/.."))
+    report_maybe("parent11", parent("a/./b"))
+    report_maybe("name1", file_name("a/b.txt"))
+    report_maybe("name2", file_name("a/"))
+    report_maybe("name3", file_name("/"))
+    report_maybe("name4", file_name(""))
+    report_maybe("name5", file_name("."))
+    report_maybe("name6", file_name(".."))
+    report_maybe("name7", file_name("a/.."))
+    report_maybe("name8", file_name("a/."))
+    report_maybe("name9", file_name(".gitignore"))
+    report_maybe("name10", file_name("café/😀.txt"))
+    report_maybe("ext1", extension("a.txt"))
+    report_maybe("ext2", extension("a.tar.gz"))
+    report_maybe("ext3", extension("Makefile"))
+    report_maybe("ext4", extension(".gitignore"))
+    report_maybe("ext5", extension("a."))
+    report_maybe("ext6", extension(".a.b"))
+    report_maybe("ext7", extension("a.b/c"))
+    report_maybe("ext8", extension("dir/a.txt"))
+    val dir = "i72-std-probe-dir"
+    val file = join(dir, "data.txt")
+    val moved = join(dir, "moved.txt")
+    ignore_unit(remove_file(file.as_str()))
+    ignore_unit(remove_file(moved.as_str()))
+    ignore_unit(remove_dir(dir))
+    report_bool("exists-before", exists(dir))
+    report_unit("create-dir", create_dir(dir))
+    report_bool("exists-dir", exists(dir))
+    report_bool("is-dir", is_dir(dir))
+    report_bool("is-file-dir", is_file(dir))
+    report_unit("create-dir-again", create_dir(dir))
+    val created = File.create(file.as_str())
+    pick created {
+        Fail(e) { println(e.show()) }
+        Ok(f) {
+            val written = f.write_text("hi")
+            pick written {
+                Ok(n) { println(f"write={n}") }
+                Fail(e) { println(e.show()) }
+            }
+            report_unit("close", f.close())
+        }
+    }
+    report_bool("is-file", is_file(file.as_str()))
+    report_bool("is-dir-file", is_dir(file.as_str()))
+    report_bool("exists-file", exists(file.as_str()))
+    val through = join(file.as_str(), "child")
+    report_bool("exists-through-file", exists(through.as_str()))
+    report_bool("is-file-through-file", is_file(through.as_str()))
+    report_unit("remove-dir-nonempty", remove_dir(dir))
+    report_unit("rename", rename(file.as_str(), moved.as_str()))
+    report_bool("exists-old", exists(file.as_str()))
+    report_bool("exists-new", exists(moved.as_str()))
+    report_unit("rename-missing", rename(file.as_str(), moved.as_str()))
+    report_unit("rename-bad", rename("a\0b", moved.as_str()))
+    report_bool("exists-bad", exists("a\0b"))
+    report_unit("remove-file", remove_file(moved.as_str()))
+    report_unit("remove-dir", remove_dir(dir))
+    report_bool("exists-after", exists(dir))
+    report_unit("remove-dir-again", remove_dir(dir))
+    val cwd = current_dir()
+    pick cwd {
+        Fail(e) { println(f"cwd={e.show()}") }
+        Ok(path) {
+            println(f"cwd-absolute={is_absolute(path.as_str())}")
+            println(f"cwd-nonempty={not path.is_empty()}")
+            val probe = join(path.as_str(), "probe")
+            val back = parent(probe.as_str())
+            pick back {
+                Some(value) { println(f"cwd-parent-join={value.as_str() == path.as_str()}") }
+                None { println("cwd-parent-join=none") }
+            }
+        }
+    }
+}

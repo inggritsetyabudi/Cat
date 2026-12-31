@@ -1,5 +1,6 @@
 #include "claw_driver/driver_internal.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
@@ -118,14 +119,42 @@ void printBuildFailure(std::string_view name) {
     printBuildError("build failed for `" + std::string(name) + "`");
 }
 
-std::string renderDocumentation(const claw::frontend::ModuleDecl& module) {
-    std::ostringstream output;
-    bool wroteItem = false;
+DocumentationResult renderDocumentation(
+    const claw::frontend::ModuleDecl& module,
+    const std::vector<claw::frontend::ImportedBinding>&
+        importedBindings) {
+    // One rendered block per documented share item, in source
+    // order across own declarations and `share import`
+    // re-exports (the AST keeps the two in separate vectors, so
+    // merge by span). A re-exported item renders with the `///`
+    // from its origin module, carried on its imported binding;
+    // a `///` above the `share import` itself renders as the
+    // re-export's introduction ahead of its items.
+    struct Block {
+        size_t line = 0;
+        size_t column = 0;
+        size_t sequence = 0;
+        std::string text;
+    };
+    std::vector<Block> blocks;
+    DocumentationResult result;
+    size_t sequence = 0;
+    const auto addItem = [&](size_t line, size_t column,
+                             const std::string& name,
+                             const std::optional<std::string>& docs) {
+        ++result.shareTotal;
+        if (!docs.has_value()) {
+            ++result.shareUndocumented;
+            return;
+        }
+        blocks.push_back(Block{line, column, sequence++,
+                               "# " + name + "\n\n" + *docs + "\n"});
+    };
+
     for (const auto& decl : module.declarations) {
-        if (!decl || !decl->isShared || !decl->documentation.has_value()) {
+        if (!decl || !decl->isShared) {
             continue;
         }
-
         std::string name;
         if (const auto* fn = dynamic_cast<const claw::frontend::FnDecl*>(decl.get())) {
             name = fn->name;
@@ -138,14 +167,89 @@ std::string renderDocumentation(const claw::frontend::ModuleDecl& module) {
         } else {
             continue;
         }
+        addItem(decl->span.line, decl->span.column, name,
+                decl->documentation);
+    }
 
+    const auto findBinding = [&](const std::string& name)
+        -> const claw::frontend::ImportedBinding* {
+        for (const auto& binding : importedBindings) {
+            if (binding.name == name) return &binding;
+        }
+        return nullptr;
+    };
+    for (const auto& imp : module.imports) {
+        if (!imp.isShared) {
+            continue;
+        }
+        if (imp.documentation.has_value()) {
+            blocks.push_back(Block{imp.span.line, imp.span.column,
+                                   sequence++,
+                                   *imp.documentation + "\n"});
+        }
+        if (!imp.items.empty()) {
+            for (const auto& item : imp.items) {
+                const std::string publicName =
+                    item.alias.empty() ? item.name : item.alias;
+                const auto* binding = findBinding(publicName);
+                addItem(item.span.line, item.span.column,
+                        publicName,
+                        binding ? binding->documentation
+                                : std::nullopt);
+            }
+            continue;
+        }
+        // Whole-module re-export (`share import src.api as
+        // api`): every share item of that module is public
+        // API, rendered under its own name in name order (the
+        // export summary is a map; name order keeps the output
+        // deterministic).
+        std::string publicName = imp.alias;
+        if (publicName.empty()) {
+            const size_t dot = imp.modulePath.rfind('.');
+            publicName = dot == std::string::npos
+                             ? imp.modulePath
+                             : imp.modulePath.substr(dot + 1);
+        }
+        const auto* binding = findBinding(publicName);
+        if (binding && binding->moduleInfo) {
+            std::vector<std::string> names;
+            for (const auto& [name, item] :
+                 binding->moduleInfo->exportedItems) {
+                (void)item;
+                names.push_back(name);
+            }
+            std::sort(names.begin(), names.end());
+            for (const auto& name : names) {
+                addItem(imp.span.line, imp.span.column, name,
+                        binding->moduleInfo->exportedItems.at(name)
+                            .documentation);
+            }
+        } else if (binding) {
+            // Direct-item re-export (`share import dep.name`).
+            addItem(imp.span.line, imp.span.column, publicName,
+                    binding->documentation);
+        }
+    }
+
+    std::stable_sort(blocks.begin(), blocks.end(),
+                     [](const Block& a, const Block& b) {
+                         if (a.line != b.line) return a.line < b.line;
+                         if (a.column != b.column)
+                             return a.column < b.column;
+                         return a.sequence < b.sequence;
+                     });
+    std::ostringstream output;
+    bool wroteItem = false;
+    for (const auto& block : blocks) {
         if (wroteItem) {
             output << '\n';
         }
-        output << "# " << name << "\n\n" << *decl->documentation << '\n';
+        output << block.text;
         wroteItem = true;
     }
-    return output.str();
+    result.markdown = output.str();
+    return result;
 }
 
 } // namespace driver_detail

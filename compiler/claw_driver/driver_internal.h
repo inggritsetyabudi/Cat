@@ -290,7 +290,25 @@ void validateEntryPoint(
     const claw::frontend::SemanticAnalyzer& sema,
     bool requireEntry);
 
-std::string renderDocumentation(const claw::frontend::ModuleDecl& module);
+// Rendered `claw doc` Markdown plus the share-item counts the
+// never-silent empty-result explanation reports. Counts cover
+// the documented module's own share declarations and its
+// `share import` re-exports alike.
+struct DocumentationResult {
+    std::string markdown;
+    size_t shareTotal = 0;
+    size_t shareUndocumented = 0;
+};
+
+// Document one loaded module: its documented share
+// declarations and, for a library gate, the items it
+// re-exports with `share import`, rendered with the `///`
+// written at their origin (carried on the imported bindings).
+// Source order is preserved across both forms.
+DocumentationResult renderDocumentation(
+    const claw::frontend::ModuleDecl& module,
+    const std::vector<claw::frontend::ImportedBinding>&
+        importedBindings);
 
 // `claw ast [--json] [input] [output]` (driver_ast.cpp): the
 // parse-stage inspection dump. Colored text only on a color

@@ -3431,6 +3431,26 @@
       }
     ]
   },
+  "G2-STDLIB-PATH-FS": {
+    "source_anchor": "docs/design/prd/PRD.md#22-final-decisions-of-19-december-2026-13-decisions-and-the-arena-revision",
+    "fixtures": [
+      "compiler/claw_tests/codegen/native/fixtures/revise_std_path_fs_process_native.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"std-path-fs-process-native\": ("
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "std.process exit (i72)"
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"std.path/fs/process native fixture checks\""
+      }
+    ]
+  },
   "G2-PACKAGE-PATH": {
     "source_anchor": "docs/design/prd/PRD.md#17-modularity",
     "fixtures": [
@@ -3444,6 +3464,22 @@
       {
         "path": "compiler/claw_tests/cli/run_package_tests.py",
         "text": "[pkg/pass] claw doc empty/bare never silent"
+      }
+    ]
+  },
+  "G2-PAW-LOCK": {
+    "source_anchor": "docs/design/prd/PRD.md#17-modularity",
+    "fixtures": [
+      "compiler/claw_tests/cli/run_package_tests.py"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/cli/run_package_tests.py",
+        "text": "[pkg/pass] paw.lock + cache version dep exact, offline"
+      },
+      {
+        "path": "compiler/claw_tests/cli/run_package_tests.py",
+        "text": "[pkg/pass] stdlib env/portable/CLAW_HOME resolution"
       }
     ]
   },

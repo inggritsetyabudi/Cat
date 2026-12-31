@@ -6471,6 +6471,10 @@ run_check_fail_count_cat0202 "i69 extraction two makers" \
 # reaching its private descriptor field is rejected by name.
 run_check_pass "std.io buffered native fixture checks" \
   "$SCRIPT_DIR/../codegen/native/fixtures/revise_std_io_buffered_native.cat"
+# std.path + std.fs scalar operations + std.process
+# current_dir/exit (i72): the new module and surface check.
+run_check_pass "std.path/fs/process native fixture checks" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_std_path_fs_process_native.cat"
 run_check_fail "std.io buffered reader copy" \
   "$FIXTURE_DIR/revise_bad_std_io_buffered_reader_copy.cat" \
   "Use of moved value"

@@ -1292,6 +1292,11 @@ struct ImportedBinding {
     std::vector<ExportedContractImpl> exportedContractImpls;
     std::shared_ptr<ModuleInfo> moduleInfo;
     std::string nominalIdentity;
+    // The origin declaration's `///` documentation, carried
+    // across module/package boundaries so `claw doc` on a
+    // library gate renders re-exported items with the
+    // documentation written where they are defined.
+    std::optional<std::string> documentation;
     // Shape/choice declarations this binding's types
     // name transitively (a maker returning a shape the
     // importer never imported by name, a shape field

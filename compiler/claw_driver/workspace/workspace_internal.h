@@ -162,6 +162,12 @@ void deriveExportedViewReturnSource(
 bool patternMayHoldFn(const ResolvedType& pattern,
                       const BorrowWalkContext& context);
 
+// Installed-layout homes (ratified 2026-12-31): $CLAW_HOME or
+// ~/.claw for everything claw, $PAW_HOME or ~/.paw for
+// everything Paw. Read-only lookups; nothing is created.
+std::filesystem::path clawHomeDir();
+std::filesystem::path pawHomeDir();
+
 } // namespace workspace_detail
 
 } // namespace claw::workspace
