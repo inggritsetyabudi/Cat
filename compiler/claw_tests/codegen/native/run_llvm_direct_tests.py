@@ -2539,6 +2539,23 @@ ADMITTED = {
         + "9\ntrue\n1\n"
         + "7\ntrue\n1\n" * 8
         + "9\n8\n13\n4\n6\n7\n8\n1\n"),
+    # Integrasi69 residual legal: sentinel
+    # helper/method/transitive/closure in
+    # `drop`, whole field replacement through
+    # a helper, whole replacement outside
+    # `drop`, and emptied / finished-carrier
+    # bound extraction reassign; exact both
+    # modes, 40 stdout lines.
+    "i69-residual-native": (
+        FIXTURES /
+        "revise_i69_residual_native.cat",
+        "live 1\nguard 1\ninner 10\nguard-done -1\ninner 99\nafter-helper\n"
+        + "live 2\nguard 2\ninner 20\nguard-done -1\ninner 99\nafter-forward\n"
+        + "live 3\nguard 3\ninner 30\nguard-done -2\ninner 99\nafter-method\n"
+        + "live 4\nguard 4\ninner 40\nguard-done -4\ninner 99\nafter-closure\n"
+        + "guard 6\ninner 60\nguard-done 6\ninner 99\nreplaced 5\nguard 5\n"
+        + "inner 50\nguard-done 5\ninner 99\nafter-replace-outside-drop\ntrue\n1\n"
+        + "after-emptied\ntrue\n1\ndone\n"),
     "default-dispatch-claim-legal-native": (
         FIXTURES /
         "revise_default_dispatch_claim_legal_native.cat",

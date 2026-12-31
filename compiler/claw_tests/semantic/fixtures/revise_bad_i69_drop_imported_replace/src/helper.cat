@@ -1,0 +1,6 @@
+// Integrasi69 residual: the replacing helper lives in
+// another module; its body is not visible where the
+// Drop implementation hands it the whole value.
+share fn replace_any[T](value: ref mut T, replacement: T) {
+    value = replacement
+}

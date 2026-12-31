@@ -1378,7 +1378,8 @@ void OwnershipChecker::checkExpr(Expr* expr, bool isConsume) {
                 !consumeAggregateTransfer(ident) &&
                 !provParamDeferMove(ident->name,
                                     state.bindingIdentity,
-                                    state.activeBorrows)) {
+                                    state.activeBorrows) &&
+                claimStoredGuardReport(state)) {
                 if (const auto* borrow = moveBorrow) {
                     const auto origin = borrowOrigin(*borrow);
                     if (origin.has_value()) {

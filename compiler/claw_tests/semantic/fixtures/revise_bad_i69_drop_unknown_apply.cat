@@ -1,0 +1,23 @@
+// Integrasi69 residual: exactly one CAT0109.
+shape Guard {
+    id: Int32
+}
+
+fn touch_guard(guard: ref mut Guard) {
+    guard.id = 0 - 1
+}
+
+fn apply_guard(guard: ref mut Guard, action: fn(ref mut Guard)) {
+    action(guard)
+}
+
+implements Guard with Drop {
+    fn drop(self: ref mut) {
+        apply_guard(ref mut self, |guard: ref mut Guard| -> { touch_guard(guard) })
+    }
+}
+
+fn main() {
+    val guard = Guard { id: 1 }
+    println(guard.id)
+}

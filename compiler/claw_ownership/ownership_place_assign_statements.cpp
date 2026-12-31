@@ -1076,6 +1076,24 @@ void OwnershipChecker::checkPlaceAssignStmt(AssignStmt* assign) {
                 continue;
             }
             if (borrowTokensConflict(active, mutationTarget)) {
+                // One guarded element split between a
+                // container place and its keeping
+                // place is one danger (integrasi69
+                // residual): skip a guard carrier an
+                // earlier site already reported, and
+                // record this report's carrier so the
+                // keeping place's drop does not
+                // restate it.
+                if (active.storedElementGuard &&
+                    !active.carrierBindingKey.empty()) {
+                    if (reportedScopeGuardCarrierKeys
+                            .count(active
+                                       .carrierBindingKey)) {
+                        continue;
+                    }
+                    reportedScopeGuardCarrierKeys.insert(
+                        active.carrierBindingKey);
+                }
                 reportError(assign, pathConflictMessage(formatBorrowTarget(mutationTarget), active));
                 reported = true;
                 break;

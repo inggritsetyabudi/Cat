@@ -186,6 +186,7 @@ void SemanticAnalyzer::analyze(ModuleDecl* module) {
     declareTopLevel(module);
     resolveTopLevelTypes(module);
     validateNamedLayouts(module);
+    checkDropWholeReplacement(module);
 
     for (auto& decl : module->declarations) {
         analyzeDecl(decl.get());

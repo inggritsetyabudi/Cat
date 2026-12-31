@@ -10,6 +10,33 @@ namespace claw::frontend {
 
 using namespace ownership_detail;
 
+bool OwnershipChecker::claimStoredGuardReport(
+    const TrackedVar& state) {
+    std::string unreported;
+    bool anyGuard = false;
+    for (const BorrowToken& active :
+         state.activeBorrows) {
+        if (!active.storedElementGuard ||
+            active.carrierBindingKey.empty()) {
+            continue;
+        }
+        anyGuard = true;
+        if (unreported.empty() &&
+            !reportedScopeGuardCarrierKeys.count(
+                active.carrierBindingKey)) {
+            unreported = active.carrierBindingKey;
+        }
+    }
+    if (!anyGuard) {
+        return true;
+    }
+    if (unreported.empty()) {
+        return false;
+    }
+    reportedScopeGuardCarrierKeys.insert(unreported);
+    return true;
+}
+
 void OwnershipChecker::enterScope(const BlockStmt* block, ScopeKind kind) {
     ScopeFrame frame;
     frame.block = block;

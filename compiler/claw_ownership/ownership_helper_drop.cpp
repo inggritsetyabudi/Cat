@@ -2077,17 +2077,30 @@ void OwnershipChecker::checkHelperDropMutation(
                                      *placeRoot});
                             break;
                         }
-                        reportError(
-                            call,
-                            "Cannot mutate `" +
-                                *placeRoot +
-                                "` through this call "
-                                "while a closure that "
-                                "borrows a stored element "
-                                "is still alive. Hint: "
-                                "finish using the closure "
-                                "first, or mutate a "
-                                "disjoint place directly.");
+                        // The same guarded element
+                        // already reported at its
+                        // container reassign or
+                        // keeping-place drop is one
+                        // danger (integrasi69
+                        // residual).
+                        const auto rootState =
+                            varStates.find(*placeRoot);
+                        if (rootState ==
+                                varStates.end() ||
+                            claimStoredGuardReport(
+                                rootState->second)) {
+                            reportError(
+                                call,
+                                "Cannot mutate `" +
+                                    *placeRoot +
+                                    "` through this call "
+                                    "while a closure that "
+                                    "borrows a stored element "
+                                    "is still alive. Hint: "
+                                    "finish using the closure "
+                                    "first, or mutate a "
+                                    "disjoint place directly.");
+                        }
                         break;
                     }
                 }
@@ -2182,7 +2195,9 @@ void OwnershipChecker::checkHelperDropMutation(
                     guarded = guarded ||
                         active.storedElementGuard;
                 }
-                if (guarded) {
+                if (guarded &&
+                    claimStoredGuardReport(
+                        rootIt->second)) {
                     reportError(
                         call,
                         "Cannot mutate `" +

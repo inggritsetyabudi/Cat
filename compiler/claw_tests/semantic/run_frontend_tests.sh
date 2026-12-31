@@ -126,6 +126,56 @@ run_check_fail_once_cat0201() {
   fi
 }
 
+# Exactly one error[CAT0109] and no other error:
+# an indirect whole-value replacement inside
+# `drop` is the same contract danger as the
+# direct `self = ...` form, reported once.
+run_check_fail_once_cat0109() {
+  count_case
+  local label="$1"
+  local path="$2"
+  echo "[check/fail-once] $label"
+  local output
+  if output="$("$CLAW_EXE" check "$path" 2>&1)"; then
+    echo "expected $label to fail, but it passed" >&2
+    exit 1
+  fi
+  local errors
+  errors="$(printf '%s\n' "$output" | grep -c '^error\[' || true)"
+  local cat0109
+  cat0109="$(printf '%s\n' "$output" | grep -c '^error\[CAT0109\]' || true)"
+  if [[ "$errors" != "1" || "$cat0109" != "1" ]]; then
+    echo "$label reported $errors errors ($cat0109 CAT0109), expected exactly one CAT0109" >&2
+    echo "$output" >&2
+    exit 1
+  fi
+}
+
+# Exactly N error[CAT0202] and no other error:
+# two distinct guarded elements are two
+# dangers, one per carrier, never doubled.
+run_check_fail_count_cat0202() {
+  count_case
+  local label="$1"
+  local path="$2"
+  local want="$3"
+  echo "[check/fail-count] $label"
+  local output
+  if output="$("$CLAW_EXE" check "$path" 2>&1)"; then
+    echo "expected $label to fail, but it passed" >&2
+    exit 1
+  fi
+  local errors
+  errors="$(printf '%s\n' "$output" | grep -c '^error\[' || true)"
+  local cat0202
+  cat0202="$(printf '%s\n' "$output" | grep -c '^error\[CAT0202\]' || true)"
+  if [[ "$errors" != "$want" || "$cat0202" != "$want" ]]; then
+    echo "$label reported $errors errors ($cat0202 CAT0202), expected exactly $want CAT0202" >&2
+    echo "$output" >&2
+    exit 1
+  fi
+}
+
 run_validate_fail() {
   count_case
   local label="$1"
@@ -6357,5 +6407,63 @@ run_check_fail "replace param pop" \
 run_check_fail "get mut assign owner mutate" \
   "$FIXTURE_DIR/revise_bad_get_mut_assign_owner_mutate.cat" \
   "error[CAT0202]"
+
+# Integrasi69 residual: indirect whole-value
+# replacement inside `drop` through a helper,
+# method, transitive or generic helper, alias,
+# closure, unknown callee, or imported helper
+# is exactly one CAT0109; a bound extraction
+# whose container is reassigned while the
+# carrier lives is exactly one CAT0202 per
+# guarded element (the keeping place's drop
+# is the same danger), and the legal sentinel
+# / field-replace / emptied-extraction forms
+# stay exact.
+run_check_pass "i69 residual legal" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_i69_residual_native.cat"
+run_check_fail_once_cat0109 "i69 drop helper replace" \
+  "$FIXTURE_DIR/revise_bad_i69_drop_helper_replace.cat"
+run_check_fail_once_cat0109 "i69 drop method replace" \
+  "$FIXTURE_DIR/revise_bad_i69_drop_method_replace.cat"
+run_check_fail_once_cat0109 "i69 drop transitive replace" \
+  "$FIXTURE_DIR/revise_bad_i69_drop_transitive_replace.cat"
+run_check_fail_once_cat0109 "i69 drop alias assign" \
+  "$FIXTURE_DIR/revise_bad_i69_drop_alias_assign.cat"
+run_check_fail_once_cat0109 "i69 drop alias helper" \
+  "$FIXTURE_DIR/revise_bad_i69_drop_alias_helper.cat"
+run_check_fail_once_cat0109 "i69 drop generic replace" \
+  "$FIXTURE_DIR/revise_bad_i69_drop_generic_replace.cat"
+run_check_fail_once_cat0109 "i69 drop conditional replace" \
+  "$FIXTURE_DIR/revise_bad_i69_drop_conditional_replace.cat"
+run_check_fail_once_cat0109 "i69 drop recursive replace" \
+  "$FIXTURE_DIR/revise_bad_i69_drop_recursive_replace.cat"
+run_check_fail_once_cat0109 "i69 drop closure replace" \
+  "$FIXTURE_DIR/revise_bad_i69_drop_closure_replace.cat"
+run_check_fail_once_cat0109 "i69 drop unknown apply" \
+  "$FIXTURE_DIR/revise_bad_i69_drop_unknown_apply.cat"
+run_check_fail_once_cat0109 "i69 drop imported replace" \
+  "$FIXTURE_DIR/revise_bad_i69_drop_imported_replace"
+run_check_pass "i69 drop shadow alias legal" \
+  "$FIXTURE_DIR/revise_i69_drop_shadow_alias_legal.cat"
+run_check_fail_once_cat0109 "i69 drop if alias" \
+  "$FIXTURE_DIR/revise_bad_i69_drop_if_alias.cat"
+run_check_fail_once_cat0109 "i69 drop bound dispatch" \
+  "$FIXTURE_DIR/revise_bad_i69_drop_bound_dispatch.cat"
+run_check_fail_once_cat0202 "i69 extraction reassign pick" \
+  "$FIXTURE_DIR/revise_bad_i69_extraction_reassign_pick.cat"
+run_check_fail_once_cat0202 "i69 extraction reassign scope" \
+  "$FIXTURE_DIR/revise_bad_i69_extraction_reassign_scope.cat"
+run_check_fail_once_cat0202 "i69 extraction scope reassign" \
+  "$FIXTURE_DIR/revise_bad_i69_extraction_scope_reassign.cat"
+run_check_fail_once_cat0202 "i69 extraction reassign assign over" \
+  "$FIXTURE_DIR/revise_bad_i69_extraction_reassign_assign_over.cat"
+run_check_fail_once_cat0202 "i69 extraction field reassign" \
+  "$FIXTURE_DIR/revise_bad_i69_extraction_field_reassign.cat"
+run_check_fail_once_cat0202 "i69 extraction reassign consume" \
+  "$FIXTURE_DIR/revise_bad_i69_extraction_reassign_consume.cat"
+run_check_fail_once_cat0202 "i69 extraction reassign clear" \
+  "$FIXTURE_DIR/revise_bad_i69_extraction_reassign_clear.cat"
+run_check_fail_count_cat0202 "i69 extraction two makers" \
+  "$FIXTURE_DIR/revise_bad_i69_extraction_two_makers.cat" 2
 
 echo "[frontend/pass] $FRONTEND_CASES counted cases"

@@ -1,0 +1,23 @@
+// Integrasi69 residual: exactly one CAT0109.
+shape Guard {
+    id: Int32
+}
+
+fn loop_replace(guard: ref mut Guard, rounds: Int32) {
+    if rounds > 0 {
+        loop_replace(guard, rounds - 1)
+    } else {
+        guard = Guard { id: 2 }
+    }
+}
+
+implements Guard with Drop {
+    fn drop(self: ref mut) {
+        loop_replace(ref mut self, 1)
+    }
+}
+
+fn main() {
+    val guard = Guard { id: 1 }
+    println(guard.id)
+}
