@@ -1,0 +1,119 @@
+name: macOS probe (manual)
+
+# Stage-1 platform-expansion probe (docs/design/platform-expansion.md).
+# Manual only: this workflow never runs on push or pull request, and a
+# green run is evidence, not a support claim. Only GNU/Linux x86_64 is
+# proven; macOS is claimed only after build + run + CI on a real macOS
+# runner with the Linux gate unchanged.
+#
+# What this probe proves, in order:
+#   1. The runner really is macOS on Apple Silicon (arm64).
+#   2. The exact official LLVM 23.1.3 macOS ARM64 SDK can be obtained
+#      and its tools run on that machine. The product build requires
+#      exactly 23.1.3; a Homebrew llvm (any other version) is not a
+#      substitute, so this workflow does not install one.
+#   3. The frontend-only variant (CLAW_WITHOUT_LLVM=ON) builds with the
+#      platform toolchain and passes its ctest gate, `claw check`
+#      accepts a hello program, and `claw build` is rejected honestly
+#      (no native backend exists for macOS yet; the SDK provisioned in
+#      step 2 is not linked into this variant).
+# The native backend gates (native_object.cpp host gate, runtime
+# manifest pin, Mach-O linking, Darwin stack guard, codesigning) are
+# later stages and are not touched here.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  macos-probe:
+    name: macOS probe (manual, frontend-only, evidence only)
+    # Deliberately named runner: macos-15 is the Apple Silicon
+    # (arm64) image; the probe step below asserts the architecture
+    # instead of trusting the label.
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - name: Check out source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Probe machine
+        run: |
+          git rev-parse HEAD
+          sw_vers
+          uname -a
+          test "$(uname -m)" = "arm64"
+          sysctl -n machdep.cpu.brand_string
+          sysctl -n hw.ncpu
+          sysctl -n hw.memsize
+          xcodebuild -version
+          xcrun --show-sdk-path
+          xcrun --show-sdk-version
+          clang++ --version
+          cmake --version || true
+          ninja --version || true
+          python3 --version
+
+      - name: Install build tools if missing
+        run: |
+          missing=""
+          command -v cmake >/dev/null 2>&1 || missing="$missing cmake"
+          command -v ninja >/dev/null 2>&1 || missing="$missing ninja"
+          if [ -n "$missing" ]; then
+            brew install $missing
+          fi
+          cmake --version
+          ninja --version
+
+      # Exact SDK, same upstream release the Linux jobs provision.
+      # Integrity is the upstream GitHub attestation for the archive
+      # (the release notes' own verification path); the sha256 is
+      # printed so a future run can pin it like the Linux jobs do.
+      - name: Provision exact LLVM 23.1.3 SDK (macOS Apple Silicon)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/LLVM-23.1.3-macOS-ARM64.tar.xz" \
+            https://github.com/llvm/llvm-project/releases/download/llvmorg-23.1.3/LLVM-23.1.3-macOS-ARM64.tar.xz
+          shasum -a 256 "$RUNNER_TEMP/LLVM-23.1.3-macOS-ARM64.tar.xz"
+          gh attestation verify --repo llvm/llvm-project "$RUNNER_TEMP/LLVM-23.1.3-macOS-ARM64.tar.xz"
+          mkdir -p "$RUNNER_TEMP/llvm-23.1.3"
+          tar -xJf "$RUNNER_TEMP/LLVM-23.1.3-macOS-ARM64.tar.xz" -C "$RUNNER_TEMP/llvm-23.1.3" --strip-components=1
+          test "$("$RUNNER_TEMP/llvm-23.1.3/bin/llvm-config" --version)" = "23.1.3"
+          "$RUNNER_TEMP/llvm-23.1.3/bin/llvm-config" --version
+          "$RUNNER_TEMP/llvm-23.1.3/bin/clang" --version
+          file "$RUNNER_TEMP/llvm-23.1.3/bin/llvm-config"
+          ls "$RUNNER_TEMP/llvm-23.1.3/bin" | grep -E '^(ld64\.lld|lld|llvm-config|clang)$' || true
+
+      # Frontend-only stage: the platform clang++ compiles the
+      # compiler; the LLVM SDK above is provisioned and probed, not
+      # linked. A product configure would still stop at the
+      # native_object.cpp host gate, which is a later stage.
+      - name: Configure frontend-only Release build
+        run: |
+          rm -rf build-macos-probe
+          cmake -S . -B build-macos-probe -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ \
+            -DCLAW_WITHOUT_LLVM=ON
+
+      - name: Build compiler
+        run: cmake --build build-macos-probe --target claw --parallel 4
+
+      - name: Run frontend-only ctest gate
+        run: ctest --test-dir build-macos-probe --output-on-failure
+
+      - name: Smoke check hello and honest build rejection
+        run: |
+          ./build-macos-probe/claw --version
+          mkdir -p "$RUNNER_TEMP/macos-probe"
+          printf 'fn main() {\n  println("Hello, Cat!")\n  println(42)\n}\n' > "$RUNNER_TEMP/macos-probe/hello.cat"
+          ./build-macos-probe/claw check "$RUNNER_TEMP/macos-probe/hello.cat"
+          if ./build-macos-probe/claw build "$RUNNER_TEMP/macos-probe/hello.cat"; then
+            echo "claw build unexpectedly succeeded in the frontend-only variant" >&2
+            exit 1
+          fi
+          echo "claw build rejected as expected: no native backend in this variant"
