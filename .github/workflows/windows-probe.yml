@@ -1,0 +1,98 @@
+name: Windows stage-a probe (manual)
+
+# Stage-(a) platform-expansion probe (docs/design/platform-expansion.md):
+# frontend-only Windows evidence without enabling any Windows job in
+# CI. Manual only: this workflow never runs on push or pull request,
+# the parked windows-ucrt64 job in ci.yml stays `if: false`, and a
+# green run is evidence, not a support claim. Only GNU/Linux x86_64
+# is proven; Windows is claimed only after build + run + CI on a real
+# Windows runner with the Linux gate unchanged.
+#
+# The gate is the frontend-only ctest suite, the same one the Linux
+# job runs for this variant. It is deliberately not
+# run_all_tests.sh: that suite exercises the product backend
+# (claw build/run), which the frontend-only variant rejects by
+# design, so it cannot pass here and must not be this stage's gate.
+# COFF object emission, LLD linking with UCRT CRT discovery, the full
+# suite, and packaging are later stages, each green before the next.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows-stage-a-probe:
+    name: Windows stage-a probe (manual, MSYS2 UCRT64, frontend-only, evidence only)
+    # Deliberately named runner, mirroring the macOS probe; the probe
+    # step below records the actual OS build and architecture.
+    runs-on: windows-2025
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Configure Git line endings for MSYS2
+        shell: pwsh
+        run: git config --global core.autocrlf input
+
+      - name: Check out source
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: ${{ github.sha }}
+
+      - name: Probe machine
+        shell: pwsh
+        run: |
+          git rev-parse HEAD
+          (Get-CimInstance Win32_OperatingSystem).Caption
+          (Get-CimInstance Win32_OperatingSystem).Version
+          (Get-CimInstance Win32_OperatingSystem).OSArchitecture
+          $env:PROCESSOR_ARCHITECTURE
+          (Get-CimInstance Win32_Processor).Name
+          (Get-CimInstance Win32_ComputerSystem).NumberOfLogicalProcessors
+
+      - name: Set up MSYS2 UCRT64
+        uses: msys2/setup-msys2@ec48f7c5447b3140e2b088413ae3a55687bccb6e # v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-clang
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            diffutils
+            mingw-w64-ucrt-x86_64-python
+
+      - name: Record toolchain versions
+        run: |
+          clang++ --version
+          cmake --version
+          ninja --version
+          diff --version
+          python3 --version
+
+      - name: Configure frontend-only Release build
+        run: |
+          rm -rf build-ci
+          cmake -S . -B build-ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DCLAW_WITHOUT_LLVM=ON
+
+      - name: Build compiler
+        run: cmake --build build-ci --target claw --parallel 4
+
+      - name: Run frontend-only ctest gate
+        run: ctest --test-dir build-ci --output-on-failure
+
+      - name: Smoke check hello and honest build rejection
+        run: |
+          ./build-ci/claw.exe --version
+          probe_dir="$(cygpath -u "$RUNNER_TEMP")/windows-probe"
+          mkdir -p "$probe_dir"
+          printf 'fn main() {\n  println("Hello, Cat!")\n  println(42)\n}\n' > "$probe_dir/hello.cat"
+          ./build-ci/claw.exe check "$(cygpath -w "$probe_dir/hello.cat")"
+          if ./build-ci/claw.exe build "$(cygpath -w "$probe_dir/hello.cat")"; then
+            echo "claw build unexpectedly succeeded in the frontend-only variant" >&2
+            exit 1
+          fi
+          echo "claw build rejected as expected: no native backend in this variant"

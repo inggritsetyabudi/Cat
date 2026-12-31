@@ -209,10 +209,15 @@ jobs:
   windows-ucrt64:
     # Parked (ratified design decision, 2026-12-19/20): Linux-first focus and no native
     # backend on Windows until a product Windows backend exists; the
-    # frontend-only build below cannot run the native suite. Re-enable
-    # only with that backend, by removing this line.
+    # frontend-only build below cannot run the native suite. Stage (a)
+    # evidence comes from the manual windows-probe.yml workflow
+    # (workflow_dispatch only); re-enabling this job in CI is a
+    # separate maintainer decision, by removing this line. Its gate
+    # is the frontend-only ctest suite below, never run_all_tests.sh:
+    # that suite exercises claw build/run, which this variant rejects
+    # by design (docs/design/platform-expansion.md).
     if: false
-    name: Windows (MSYS2 UCRT64, Clang, Release)
+    name: Windows (MSYS2 UCRT64, Clang, Release, frontend-only)
     runs-on: windows-latest
     timeout-minutes: 45
     defaults:
@@ -252,7 +257,7 @@ jobs:
           diff --version
           python3 --version
 
-      - name: Configure clean Release build
+      - name: Configure frontend-only Release build
         run: |
           rm -rf build-ci
           cmake -S . -B build-ci -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++ -DCLAW_WITHOUT_LLVM=ON
@@ -260,8 +265,8 @@ jobs:
       - name: Build compiler
         run: cmake --build build-ci --target claw --parallel 4
 
-      - name: Run complete test suite
-        run: |
-          export CLAW_EXE="$(cygpath -u "$GITHUB_WORKSPACE")/build-ci/claw.exe"
-          printf 'Using compiler: %s\n' "$CLAW_EXE"
-          bash compiler/claw_tests/run_all_tests.sh
+      # Frontend-only gate, same as the Linux job's no-LLVM variant.
+      # Not run_all_tests.sh: it exercises the product backend, which
+      # this variant rejects by design.
+      - name: Run frontend-only ctest gate
+        run: ctest --test-dir build-ci --output-on-failure
