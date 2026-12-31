@@ -498,6 +498,16 @@ check_ok "i65-residual" \
 # findings.
 check_ok "i69-residual" \
   "$SCRIPT_DIR/../codegen/native/fixtures/revise_i69_residual_native.cat"
+# std.io buffered streams (i70): the reader/writer
+# handles, refill/flush loops and flush-on-drop lower
+# through the MIR gate with no definite findings.
+check_ok "std-io-buffered" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_std_io_buffered_native.cat"
+# Integrasi70: imported field-only helpers handed
+# the whole `ref mut self` in `drop` lower through
+# the MIR gate with no definite findings.
+check_ok "i70-drop-imported-legal" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_i70_drop_imported_legal"
 mutate_fixture="$SCRIPT_DIR/fixtures/mir-scan-projection-mutate.cat"
 if gate_output="$("$CLAW_EXE" check "$mutate_fixture" 2>&1)"; then
   echo "check scan-projection mutate unexpectedly passed" >&2

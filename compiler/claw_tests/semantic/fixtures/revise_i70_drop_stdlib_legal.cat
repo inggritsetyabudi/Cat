@@ -1,0 +1,30 @@
+// Integrasi70 legal: a stdlib helper handed the
+// whole `ref mut self` inside `drop` proves exact
+// from the same export summary as a workspace
+// helper; `append_show` only reads the value
+// through its bound.
+import std.string.{ StringBuilder, append_show }
+
+shape Guard {
+    id: Int32
+}
+
+implements Guard with Show {
+    fn show(self: ref) -> String {
+        return "guard".to_string()
+    }
+}
+
+implements Guard with Drop {
+    fn drop(self: ref mut) {
+        var builder = StringBuilder.new()
+        append_show(ref mut builder, ref mut self)
+        println(builder.finish())
+        println(self.id)
+    }
+}
+
+fn main() {
+    val guard = Guard { id: 1 }
+    println(guard.id)
+}

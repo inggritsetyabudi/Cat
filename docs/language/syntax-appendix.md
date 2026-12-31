@@ -1,6 +1,6 @@
 # Canonical Cat syntax appendix (2026-12-31)
 
-Basis: commit `895cd6c8` (main `9243ab66` + i67; the i68 Drop lane on it adds one group 2 N entry for the builtin `Drop` contract, 200 → 201 entries 131N/6C/62R/2?; before that the i67 union — the
+Basis: commit `b0219c30` (i69; the i70 buffered-io lane on it extends the bundled-stdlib entry to `std.io` `BufferedReader`/`BufferedWriter` with no new entry/status and no new syntax, 201 entries 131N/6C/62R/2?; before that the i68 Drop lane adds one group 2 N entry for the builtin `Drop` contract, 200 → 201 entries 131N/6C/62R/2?; before that the i67 union — the
 errno lane adds one group 9 N entry for the confined builtin
 `errno()`, 199 → 200 entries 130N/6C/62R/2?, and the
 process/io lane extends the bundled-stdlib entry to
@@ -126,7 +126,7 @@ modules, imported per name (no qualified types).
 | `import work.module.name`, `work.module.{ a, Shape }` | `work` = workspace root; shape/choice/contract must be capitalized | N | SFI; FFI F-DECL-15/16 |
 | `import src.math as alias` | module/item alias, must be unique | N | SFI; FFI F-DECL-14 |
 | `import super.{ sibling }` | import one level up, group braces required | N | SFI; FFI F-DECL-17 |
-| `import std.string.{ StringBuilder, append_show, chars }` | bundled Cat-written stdlib: `std`/`core` roots resolve to module files shipped beside the compiler (single-file and project alike, project `std/` never shadows, missing module/item diagnosed by name); `sys`/dependency roots stay opaque staged bindings; public stdlib names provisional pending author ratification | N | CL30 stdlib-string-builder (`revise_std_string_builder_native.cat` + `revise_std_string_workspace/` exact debug+release, `revise_bad_std_*` frontend); same resolution carries `std.fs` File (i66) and `std.process` args/env + `std.io` stdin/stdout/stderr (i67, `revise_std_process_io_native.cat` controlled argv/env/stdin exact debug+release+sanitizer), no new syntax |
+| `import std.string.{ StringBuilder, append_show, chars }` | bundled Cat-written stdlib: `std`/`core` roots resolve to module files shipped beside the compiler (single-file and project alike, project `std/` never shadows, missing module/item diagnosed by name); `sys`/dependency roots stay opaque staged bindings; public stdlib names provisional pending author ratification | N | CL30 stdlib-string-builder (`revise_std_string_builder_native.cat` + `revise_std_string_workspace/` exact debug+release, `revise_bad_std_*` frontend); same resolution carries `std.fs` File (i66), `std.process` args/env + `std.io` stdin/stdout/stderr (i67, `revise_std_process_io_native.cat` controlled argv/env/stdin exact debug+release+sanitizer), and `std.io` buffered `BufferedReader`/`BufferedWriter` (i70, `revise_std_io_buffered_native.cat` controlled stdin/stdout/stderr exact debug+release+sanitizer, EINTR fault injection, copy/private-field frontend negatives), no new syntax |
 | cross-module shape/view literal | construction only in the defining module; outside via a `share fn` factory/`Type.new` | R | CL22 share-contract-view-literal; FFI F-DECL-06, F-EXPR-07 |
 | non-`share` field accessed cross-module (read/write/borrow) | field private to the defining module | R | STATUS Modules; FFI F-DECL-05 |
 | non-`share` `view shape` field read cross-module | view visibility exception: today reading a non-`share` field of a view from a cross-module factory passes `claw check` (workspace probe 2026-12-24, repeated 2026-12-25; by contrast a non-`share` field of an ordinary shape cross-module is rejected `CAT0110`), but its ratification has not been decided in a ratified design decision — status stays `?`, actual behavior recorded as-is | ? | STATUS Modules; CL22 share-contract residual |
@@ -164,7 +164,7 @@ mutable, uninitialized requires definite assignment.
 | method body inside a `contract` | implementations belong in `implements` | R | FFI F-DECL-08 |
 | `implements Name { fn ... }` (`self`/`self: ref`/`ref mut`) | inherent/contract methods, static dispatch | N | SFI; FFI F-DECL-09 |
 | concrete `implements Name with Contract { ... }` | contract implementation for a concrete type | N | SFI; STATUS Modules (cross-module native) |
-| `implements Name with Drop { fn drop(self: ref mut) { ... } }` | builtin cleanup contract (i68): only a normal shape in its defining module; compiler-called exactly once per owned value (scope reverse order, move receiver, assign-over, field/index store, early return/`try`/loop/`skip`/`stop`, maybe-moved/deferred, every container), user drop before fields in declaration order, generic impl per concrete instantiation, `T: Drop` bound, cross-module share; explicit `drop()` `CAT0109`, never plain-copy, never static, whole-`self` replacement in drop rejected, defect in drop aborts named with no unwinding; `std.fs` `File` close-on-drop | N | `revise_drop_native.cat` + `revise_drop_container_native.cat` + `revise_drop_generic_native.cat` + `revise_drop_workspace/` + `revise_std_fs_close_on_drop_native.cat` exact debug+release+sanitizer, `drop-panic` debug+release, `native-drop-ulimit` 5000 open/drop under `ulimit -n 64`, `revise_bad_drop_*` frontend negatives; changelog 2026-12-31-i68 |
+| `implements Name with Drop { fn drop(self: ref mut) { ... } }` | builtin cleanup contract (i68): only a normal shape in its defining module; compiler-called exactly once per owned value (scope reverse order, move receiver, assign-over, field/index store, early return/`try`/loop/`skip`/`stop`, maybe-moved/deferred, every container), user drop before fields in declaration order, generic impl per concrete instantiation, `T: Drop` bound, cross-module share; explicit `drop()` `CAT0109`, never plain-copy, never static, whole-`self` replacement in drop rejected, defect in drop aborts named with no unwinding; `std.fs` `File` close-on-drop, `std.io` `BufferedWriter` flush-on-drop (i70) | N | `revise_drop_native.cat` + `revise_drop_container_native.cat` + `revise_drop_generic_native.cat` + `revise_drop_workspace/` + `revise_std_fs_close_on_drop_native.cat` exact debug+release+sanitizer, `drop-panic` debug+release, `native-drop-ulimit` 5000 open/drop under `ulimit -n 64`, `revise_bad_drop_*` frontend negatives; changelog 2026-12-31-i68 |
 | `static name: Type = literal` scalar whitelist | program constant Bool/Char/Str/Unit/integer/USize/Float | N | SFI; FFI F-DECL-13 |
 | `static` `Pool[T, N]` drop-free payload + `take()` (including in a closure body) | exclusive access once per program lifetime, atomic flag, second panics; the static is not captured by the closure, the outlined body names the module static directly like a named `fn`, a same-named local binding stays a normal capture | N | STATUS Arena final; BM Pool; `revise_static_closure_take_native.cat` exact, integrasi 29 batch |
 | `static` of another type / non-literal initialization / Pool drop payload | a static is never dropped, so a drop payload is invalid | R | SFI; STATUS Arena final |
@@ -406,12 +406,11 @@ design decision 2026-12-23), forms outside the slice rejected by name.
 
 Count basis: this appendix's own table entries (one entry = one form
 boundary whose source names its status), counted mechanically from the
-Status column above on basis `895cd6c8` 2026-12-31 (main plus
-the i67 union and the i68 Drop lane: the errno lane's new group 9 N entry and
-the process/io extension of the stdlib entry with no new
-entry/status; the count below includes the integrasi64 residual
-lane's R→N raise) —
-201 entries 131N/6C/62R/2?; the i68 Drop lane added one group 2 N entry (builtin `Drop` contract); the i67 errno lane added one
+Status column above on basis `b0219c30` 2026-12-31 (i69 plus
+the i70 buffered-io lane: the stdlib entry extended to the buffered
+reader/writer with no new entry/status; the count below includes the
+integrasi64 residual lane's R→N raise) —
+201 entries 131N/6C/62R/2?; the i70 lane added no entry; the i68 Drop lane added one group 2 N entry (builtin `Drop` contract); the i67 errno lane added one
 group 9 N entry (confined builtin `errno()`); the
 integrasi65 stdlib lane added one
 group 1 N entry (bundled `std`/`core` import resolution); the
@@ -443,11 +442,11 @@ and widened the already-N carrier/generic entries' coverage (owned-
 pointee `ref T` capture, view-shape guard, exact generic carrier
 return) with no other new entry; the chain of count changes from
 earlier bases is in the Status delta section. This is not the 110-row
-FFI count nor the 112-form SFI seed, and not the G2 ledger (512 IDs:
-104 `[diterima compiler]` / 284 `[diputuskan]` / 124 `[diusulkan]`,
+FFI count nor the 112-form SFI seed, and not the G2 ledger (513 IDs:
+105 `[diterima compiler]` / 284 `[diputuskan]` / 124 `[diusulkan]`,
 recomputed mechanically from the ledger table rows' Label column on
-basis `895cd6c8` 2026-12-31, matching the ledger summary; integrasi65
-added `G2-STDLIB-STRING`, i67 added `G2-STDLIB-PROCESS-IO`, i68 added `G2-DROP-CONTRACT`) — entry granularity here is chosen per status
+basis `b0219c30` 2026-12-31, matching the ledger summary; integrasi65
+added `G2-STDLIB-STRING`, i67 added `G2-STDLIB-PROCESS-IO`, i68 added `G2-DROP-CONTRACT`, i70 added `G2-STDLIB-IO-BUFFERED`) — entry granularity here is chosen per status
 boundary, so its percentages must not be read as language-completeness
 percentages.
 

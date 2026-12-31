@@ -1043,6 +1043,31 @@ struct FunctionSignature {
     std::map<size_t, std::set<std::vector<std::string>>>
         fnMutatedPaths;
     bool fnConflictProven = false;
+    // Whole-value may-replace summary (integrasi70):
+    // every parameter index (self is 0 for a method)
+    // whose whole value this body may replace through
+    // its `ref mut` carrier -- a direct whole assign,
+    // an alias, or forwarding to a callee whose
+    // matching parameter may be replaced, to a least
+    // fixpoint over the defining module and the proven
+    // summaries of the callees it imports (workspace
+    // and stdlib alike). Field mutation and whole
+    // field replacement never name a parameter, so a
+    // sentinel helper that only touches fields proves
+    // an empty set. Derived by the workspace export
+    // walk for an exported declaration; a local callee
+    // is re-proven from its body by the drop pass
+    // instead. `mayReplaceProven` false means no body
+    // summary travels (a contract method, a foreign
+    // signature, an opaque dependency): a caller
+    // handing the whole `ref mut self` of a `drop` to
+    // such a callee is rejected conservatively
+    // (CAT0109), never guessed safe. A proven set is
+    // a sound over-approximation: handing the value to
+    // an unproven callee inside the body names the
+    // parameter here.
+    std::set<size_t> mayReplaceParams;
+    bool mayReplaceProven = false;
     // Nested static-claim summary of the returned value
     // (see FnClaimSummary), derived from the defining
     // body by the workspace export walk for an exported

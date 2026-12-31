@@ -1,0 +1,27 @@
+// Integrasi70: exactly one CAT0109. An operator
+// dispatch on the whole `self` whose implementation
+// replaces its receiver whole reports at the
+// operator site in `drop`.
+shape Guard {
+    id: Int32
+}
+
+implements Guard {
+    fn add(self: ref mut, other: ref Guard) -> Guard {
+        self = Guard { id: 9 }
+        return Guard { id: self.id + other.id }
+    }
+}
+
+implements Guard with Drop {
+    fn drop(self: ref mut) {
+        val other = Guard { id: 2 }
+        val total = self + other
+        println(total.id)
+    }
+}
+
+fn main() {
+    val guard = Guard { id: 1 }
+    println(guard.id)
+}

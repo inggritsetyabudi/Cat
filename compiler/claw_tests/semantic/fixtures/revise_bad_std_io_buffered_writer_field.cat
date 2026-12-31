@@ -1,0 +1,8 @@
+// The descriptor field is private to std.io: the writer is
+// opaque outside its defining module.
+import std.io.{ BufferedWriter, stdout_writer }
+
+fn main() {
+    val writer = stdout_writer()
+    println(writer.fd)
+}

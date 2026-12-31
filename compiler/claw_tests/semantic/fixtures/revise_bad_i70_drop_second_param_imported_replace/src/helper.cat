@@ -1,0 +1,48 @@
+// Integrasi70: imported helpers handed the whole
+// `ref mut self` inside `drop`. None of them replaces
+// that whole value: `touch` only reads through the
+// carrier, `mark_flag` replaces only its second
+// parameter, and `clean_local` mutates a field of its
+// own local through the concrete sentinel. Their
+// proven may-replace summaries are exact, so the
+// `drop` in lib.cat stays legal.
+import src.base.{ Inner, make_inner, sentinel_inner }
+
+share fn touch[T](_: ref mut T) {
+    var inner = make_inner(7)
+    sentinel_inner(ref mut inner)
+    println(f"touch {inner.id}")
+}
+
+share fn mark_flag[T](_: ref mut T, flag: ref mut Bool) {
+    flag = true
+    println("mark-flag")
+}
+
+share fn replace_any[T](value: ref mut T, replacement: T) {
+    value = replacement
+}
+
+share shape Janitor[T] {
+    share id: Int32
+}
+
+implements Janitor[T] {
+    share fn clean(self: ref mut, _: ref mut T) {
+        self.id = 0 - 1
+        println("janitor-clean")
+    }
+
+    share fn reset(self: ref mut, value: ref mut T, replacement: T) {
+        value = replacement
+    }
+}
+
+share fn replace_second[T](flag: ref mut Bool, value: ref mut T, replacement: T) {
+    flag = true
+    value = replacement
+}
+
+share fn make_janitor[T](id: Int32) -> Janitor[T] {
+    return Janitor { id: id }
+}

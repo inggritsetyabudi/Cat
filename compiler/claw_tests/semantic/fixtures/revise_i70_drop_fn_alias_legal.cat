@@ -1,0 +1,28 @@
+// Integrasi70 legal: a tracked closure binding and
+// a local alias of it keep their exact summaries
+// inside `drop`; only an unknown or reassigned
+// callable is conservative. A named `fn` is not a
+// value (CAT0116), so the alias form is a closure.
+shape Guard {
+    id: Int32
+}
+
+fn sentinel(guard: ref mut Guard) {
+    guard.id = 0 - 1
+}
+
+implements Guard with Drop {
+    fn drop(self: ref mut) {
+        val tidy = |guard: ref mut Guard| -> { sentinel(guard) }
+        tidy(ref mut self)
+        val touch = |guard: ref mut Guard| -> { guard.id = 0 - 2 }
+        val touch_alias = touch
+        touch_alias(ref mut self)
+        println(self.id)
+    }
+}
+
+fn main() {
+    val guard = Guard { id: 1 }
+    println(guard.id)
+}

@@ -1,0 +1,46 @@
+// Integrasi70 legal: a `drop` may hand the whole
+// `ref mut self` to an imported helper whose proven
+// may-replace summary does not name that parameter --
+// directly, through an import alias, through a local
+// closure alias, module-qualified, transitively
+// through another module, and to an imported generic
+// method. The field sentinel and whole field
+// replacement neighbours stay exact, and the fields
+// still drop after `drop` returns.
+import src.base.{ Inner, make_inner, sentinel_inner }
+import src.helper.{ Janitor, make_janitor, mark_flag as tidy, touch as poke }
+import src.mid.{ forward_sentinel }
+import src.mid as middle
+
+share shape Guard {
+    share id: Int32
+    inner: Inner
+}
+
+implements Guard with Drop {
+    fn drop(self: ref mut) {
+        println(f"guard {self.id}")
+        poke(ref mut self)
+        var flag = false
+        tidy(ref mut self, ref mut flag)
+        println(flag)
+        val poke_alias = |guard: ref mut Guard| -> { poke(guard) }
+        poke_alias(ref mut self)
+        middle.forward_touch(ref mut self)
+        forward_sentinel(ref mut self.inner)
+        println(self.inner.id)
+        var janitor: Janitor[Guard] = make_janitor(3)
+        janitor.clean(ref mut self)
+        println(janitor.id)
+        sentinel_inner(ref mut self.inner)
+        println(f"guard-done {self.id} {self.inner.id}")
+    }
+}
+
+share fn make_guard(id: Int32) -> Guard {
+    return Guard { id: id, inner: make_inner(id + 10) }
+}
+
+share fn guard_id(guard: ref Guard) -> Int32 {
+    return guard.id
+}
