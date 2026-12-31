@@ -1906,7 +1906,7 @@ NativeBuildResult buildNativeExecutable(
                 catObjectInput, runtimeInput, linkDir.outputPath(),
                 release,
                 project.config.has_value()
-                    ? project.config->linkLibraries
+                    ? (project.linkLibraries.empty() ? project.config->linkLibraries : project.linkLibraries)
                     : std::vector<std::string>{});
             copyLinkedOutput(linkDir, stagingOutput);
             publishArtifact(stagingOutput, outputDestination, true,
@@ -1925,7 +1925,7 @@ NativeBuildResult buildNativeExecutable(
                     : std::nullopt,
                 stagingOutput.path(), release,
                 project.config.has_value()
-                    ? project.config->linkLibraries
+                    ? (project.linkLibraries.empty() ? project.config->linkLibraries : project.linkLibraries)
                     : std::vector<std::string>{});
             publishStagingFile(stagingOutput.path(),
                                outputDestination.publish, true);
@@ -2086,8 +2086,10 @@ void writeStructuredAuxiliary(
             : "main.cat";
     std::string dependencyInfo;
     if (project.config.has_value()) {
-        for (const auto& [name, version] : project.config->dependencies) {
-            dependencyInfo += name + " " + version + "\n";
+        for (const auto& [name, spec] : project.config->dependencies) {
+            dependencyInfo += name + " " +
+                (spec.path.empty() ? spec.version
+                                   : "path:" + spec.path) + "\n";
         }
     }
 #ifndef CLAW_VERSION

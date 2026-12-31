@@ -3431,6 +3431,22 @@
       }
     ]
   },
+  "G2-PACKAGE-PATH": {
+    "source_anchor": "docs/design/prd/PRD.md#17-modularity",
+    "fixtures": [
+      "compiler/claw_tests/cli/run_package_tests.py"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/cli/run_package_tests.py",
+        "text": "[pkg/pass] path dep root items + re-exported module run native"
+      },
+      {
+        "path": "compiler/claw_tests/cli/run_package_tests.py",
+        "text": "[pkg/pass] claw doc empty/bare never silent"
+      }
+    ]
+  },
   "G2-STATIC-TAKE": {
     "source_anchor": "docs/design/prd/PRD.md#22-final-decisions-of-19-december-2026-13-decisions-and-the-arena-revision",
     "fixtures": [

@@ -12,9 +12,104 @@ namespace claw::workspace {
 using namespace claw::frontend;
 using namespace workspace_detail;
 
+size_t ProjectLoader::ensurePathDependency(
+    size_t importerPackage, const std::string& name,
+    const std::filesystem::path& importerPath, SourceSpan span) {
+    const auto& importer = project.packages[importerPackage];
+    const auto specIt = importer.config->dependencies.find(name);
+    const DependencySpec spec = specIt->second;
+    std::filesystem::path root = spec.path;
+    if (root.is_relative()) root = importer.root / root;
+    std::error_code ec;
+    const auto canonical = std::filesystem::weakly_canonical(
+        std::filesystem::absolute(root, ec), ec);
+    root = normalizePath(canonical);
+    const auto byName = packageIndexByName.find(name);
+    if (byName != packageIndexByName.end()) {
+        if (project.packages[byName->second].root != root) {
+            throwDiagnostic(importerPath, "module",
+                "Dependency '" + name + "' resolves to two different "
+                "packages in one graph ('" +
+                project.packages[byName->second].root.string() +
+                "' and '" + root.string() +
+                "'); one name has one version in a graph. Hint: "
+                "align the path declarations, or rename one package.",
+                span);
+        }
+        return byName->second;
+    }
+    const auto byRoot = packageIndexByRoot.find(root.string());
+    if (byRoot != packageIndexByRoot.end()) {
+        throwDiagnostic(importerPath, "module",
+            "Package at '" + root.string() + "' is already in the "
+            "graph as '" + project.packages[byRoot->second].name +
+            "'; one package has one name in a graph (no rename yet). "
+            "Hint: declare it under that name everywhere.", span);
+    }
+    if (!std::filesystem::is_directory(root, ec) ||
+        !hasProjectManifest(root)) {
+        throwDiagnostic(importerPath, "module",
+            "Path dependency '" + name + "' at '" + root.string() +
+            "' is not a package folder with claw.toml. Hint: point "
+            "path at the library package root, or fix the relative "
+            "path in claw.toml (it is relative to the manifest).",
+            span);
+    }
+    ProjectConfig config = loadProjectConfig(root / "claw.toml");
+    if (config.name != name) {
+        throwDiagnostic(importerPath, "module",
+            "Path dependency '" + name + "' points at package '" +
+            config.name + "'; the dependency name must match "
+            "project.name (rename is not supported yet). Hint: "
+            "declare it as " + config.name + " = { path = \"...\" }.",
+            span);
+    }
+    if (config.entry != "lib.cat") {
+        throwDiagnostic(importerPath, "module",
+            "Path dependency '" + name + "' is an application "
+            "package; only a library package can be imported. "
+            "Hint: in '" + root.string() + "/claw.toml' set "
+            "entry = \"lib.cat\" and put the public API gate in "
+            "root lib.cat.", span);
+    }
+    if (!spec.version.empty() && spec.version != config.version) {
+        throwDiagnostic(importerPath, "module",
+            "Path dependency '" + name + "' declares version " +
+            spec.version + " but the package at '" + root.string() +
+            "' is version " + config.version +
+            ". Hint: update the version assertion in claw.toml, "
+            "or point path at the matching package.", span);
+    }
+    if (!std::filesystem::is_regular_file(root / "lib.cat", ec)) {
+        throwDiagnostic(importerPath, "module",
+            "Library package '" + name + "' has no root lib.cat "
+            "at '" + root.string() +
+            "'. Hint: create lib.cat there; share declarations "
+            "and share import re-exports in it are the public API.",
+            span);
+    }
+    LoadedPackage package;
+    package.name = name;
+    package.root = root;
+    package.isLibrary = true;
+    for (const auto& library : config.linkLibraries) {
+        bool seen = false;
+        for (const auto& existing : project.linkLibraries)
+            seen = seen || existing == library;
+        if (!seen) project.linkLibraries.push_back(library);
+    }
+    package.config = std::move(config);
+    const size_t index = project.packages.size();
+    project.packages.push_back(std::move(package));
+    packageIndexByName[name] = index;
+    packageIndexByRoot[root.string()] = index;
+    return index;
+}
+
 size_t ProjectLoader::loadUnitRecursive(
     const std::filesystem::path& sourcePath,
-    const std::string& moduleNameOverride) {
+    const std::string& moduleNameOverride,
+    size_t packageIndex, bool isLibraryRoot) {
     const auto normalized = normalizePath(sourcePath);
     const std::string key = normalized.string();
     if (loadStack.find(key) != loadStack.end()) {
@@ -46,10 +141,31 @@ size_t ProjectLoader::loadUnitRecursive(
 
     LoadedUnit unit;
     unit.path = normalized;
+    unit.packageIndex = packageIndex;
+    unit.isLibraryRoot = isLibraryRoot;
     unit.source = readFileText(normalized);
     unit.ast = parseSourceFile(normalized, unit.source);
     if (unit.ast && unit.ast->name.empty() && !project.structuredPackage) {
         unit.ast->name = normalized.stem().string();
+    }
+    // Logical (portable) path: dependency units are named by
+    // package, stdlib units by import path, root units by
+    // package-relative path.
+    if (!moduleNameOverride.empty() &&
+        (moduleNameOverride.rfind("std.", 0) == 0 ||
+         moduleNameOverride.rfind("core.", 0) == 0)) {
+        std::string logical = moduleNameOverride;
+        for (auto& ch : logical) if (ch == '.') ch = '/';
+        unit.logicalPath = logical + ".cat";
+    } else if (packageIndex < project.packages.size() &&
+               !project.packages[packageIndex].root.empty()) {
+        const auto& package = project.packages[packageIndex];
+        const auto relative =
+            normalized.lexically_relative(package.root);
+        unit.logicalPath = (packageIndex == 0
+            ? relative
+            : std::filesystem::path(package.name) / relative)
+            .generic_string();
     }
     validateModulePath(unit, moduleNameOverride);
 
@@ -57,7 +173,28 @@ size_t ProjectLoader::loadUnitRecursive(
     const size_t index = project.units.size() - 1;
     unitIndexByPath[key] = index;
 
-    project.units[index].importedBindings = resolveImports(project.units[index]);
+    // Resolve this unit's imports in its own package context:
+    // work./bare paths, dependencies and the entry guard all
+    // belong to the importing package, not the root project.
+    // Nested loads swap again and restore (stack discipline).
+    const auto savedRoot = project.packageRoot;
+    const auto savedConfig = project.config;
+    if (packageIndex < project.packages.size() &&
+        project.packages[packageIndex].config.has_value()) {
+        project.packageRoot = project.packages[packageIndex].root;
+        project.config = project.packages[packageIndex].config;
+    }
+    try {
+        project.units[index].importedBindings =
+            resolveImports(project.units[index]);
+    } catch (...) {
+        project.packageRoot = savedRoot;
+        project.config = savedConfig;
+        loadStack.erase(key);
+        throw;
+    }
+    project.packageRoot = savedRoot;
+    project.config = savedConfig;
 
     loadStack.erase(key);
     return index;
@@ -220,6 +357,8 @@ LoadedProject ProjectLoader::load(const std::filesystem::path& inputPath) {
     exportCache.clear();
     loadStack.clear();
 
+    packageIndexByName.clear();
+    packageIndexByRoot.clear();
     project.inputPath = normalizePath(inputPath);
     const std::filesystem::path& input = project.inputPath;
 
@@ -237,10 +376,41 @@ LoadedProject ProjectLoader::load(const std::filesystem::path& inputPath) {
         project.configPath = root / "claw.toml";
         project.structuredPackage = true;
         project.config = loadProjectConfig(*project.configPath);
-        const std::filesystem::path entry =
-            entryFile != nullptr ? *entryFile
-                                 : resolveWorkspaceEntryPath(root);
-        project.entryIndex = loadUnitRecursive(entry);
+        project.isLibrary = project.config->entry == "lib.cat";
+        LoadedPackage rootPackage;
+        rootPackage.name = project.config->name;
+        rootPackage.root = root;
+        rootPackage.config = project.config;
+        rootPackage.isLibrary = project.isLibrary;
+        project.packages.push_back(std::move(rootPackage));
+        packageIndexByName[project.config->name] = 0;
+        packageIndexByRoot[root.string()] = 0;
+        project.linkLibraries = project.config->linkLibraries;
+        std::filesystem::path entry;
+        bool entryIsLibraryRoot = false;
+        if (entryFile != nullptr) {
+            entry = *entryFile;
+            entryIsLibraryRoot = project.isLibrary &&
+                normalizePath(entry) == normalizePath(root / "lib.cat");
+        } else if (project.isLibrary) {
+            entry = normalizePath(root / "lib.cat");
+            if (!std::filesystem::is_regular_file(entry)) {
+                throwDiagnostic(root, "workspace",
+                    "Library package must contain lib.cat in the "
+                    "project root as its public API gate (entry = "
+                    "\"lib.cat\" in claw.toml). Hint: create lib.cat "
+                    "with share declarations / share import "
+                    "re-exports, or set entry = \"main.cat\" for an "
+                    "application.");
+            }
+            entryIsLibraryRoot = true;
+        } else {
+            entry = resolveWorkspaceEntryPath(root);
+        }
+        project.entryIndex = loadUnitRecursive(
+            entry, project.isLibrary && entryIsLibraryRoot
+                       ? project.config->name : std::string{},
+            0, entryIsLibraryRoot);
         return std::move(project);
     };
 
@@ -302,6 +472,9 @@ LoadedProject ProjectLoader::load(const std::filesystem::path& inputPath) {
     // output is build/<stem> beside the file (see
     // defaultNativeOutputPath), main.cat included.
     project.packageRoot = normalizePath(input.parent_path());
+    LoadedPackage standalone;
+    standalone.root = project.packageRoot;
+    project.packages.push_back(std::move(standalone));
     project.entryIndex = loadUnitRecursive(input);
     return std::move(project);
 }

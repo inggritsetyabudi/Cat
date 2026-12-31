@@ -186,6 +186,10 @@ if(BUILD_TESTING)
         --compiler "$<TARGET_FILE:claw>"
         --artifacts "${CMAKE_CURRENT_BINARY_DIR}/fingerprint-cache-artifacts")
     set_tests_properties(fingerprint-cache PROPERTIES TIMEOUT 300)
+    add_test(NAME package-path-dependency COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/compiler/claw_tests/cli/run_package_tests.py"
+        --compiler "$<TARGET_FILE:claw>")
+    set_tests_properties(package-path-dependency PROPERTIES TIMEOUT 300)
     add_test(NAME public-examples-default COMMAND "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/compiler/claw_tests/docs/run_example_tests.py"
         --compiler "$<TARGET_FILE:claw>")

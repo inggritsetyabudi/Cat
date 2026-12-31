@@ -1075,7 +1075,8 @@ std::optional<ComputedFingerprint> computeFingerprint(
     computed.targetTriple =
         std::string(claw::codegen::nativeTargetTriple());
     if (project.config.has_value()) {
-        computed.linkLibraries = project.config->linkLibraries;
+        computed.linkLibraries = project.linkLibraries.empty()
+            ? project.config->linkLibraries : project.linkLibraries;
     }
     computed.recordPath = fingerprintRecordPath(project, release);
     computed.outputPath = absoluteOutput;
@@ -1101,8 +1102,24 @@ std::optional<ComputedFingerprint> computeFingerprint(
             return path.generic_string();
         };
     for (const auto& unit : project.units) {
-        inputsByPath[relativeName(unit.path)] =
+        inputsByPath[unit.logicalPath.empty()
+                         ? relativeName(unit.path)
+                         : unit.logicalPath] =
             sha256Hex(unit.source);
+    }
+    // Every loaded package's manifest (path dependencies
+    // included): a dep claw.toml change invalidates.
+    for (size_t i = 1; i < project.packages.size(); ++i) {
+        const auto& package = project.packages[i];
+        std::ifstream in(package.root / "claw.toml",
+                         std::ios::binary);
+        if (!in) return std::nullopt;
+        const std::string text(
+            (std::istreambuf_iterator<char>(in)),
+            std::istreambuf_iterator<char>());
+        if (in.bad()) return std::nullopt;
+        inputsByPath[package.name + "/claw.toml"] =
+            sha256Hex(text);
     }
     {
         std::ifstream in(*project.configPath, std::ios::binary);
@@ -1158,7 +1175,9 @@ std::optional<ComputedFingerprint> computeFingerprint(
         feedField(objectHash, "entry-module", entryModule);
         for (const auto& unit : project.units) {
             feedField(objectHash, "unit-path",
-                      relativeName(unit.path));
+                      unit.logicalPath.empty()
+                          ? relativeName(unit.path)
+                          : unit.logicalPath);
             feedField(objectHash, "unit-sha256",
                       sha256Hex(unit.source));
         }

@@ -15,6 +15,11 @@ using namespace workspace_detail;
 std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& unit) {
     std::vector<ImportedBinding> bindings;
     const auto importerPath = unit.path;
+    const size_t importerPackage = unit.packageIndex;
+    const bool importerIsLibraryRoot = unit.isLibraryRoot;
+    const std::string importerPackageName =
+        importerPackage < project.packages.size()
+            ? project.packages[importerPackage].name : std::string{};
     const auto imports = unit.ast ? unit.ast->imports : std::vector<ImportDecl>{};
 
     auto importedItemName = [](const ImportItem& item) {
@@ -331,7 +336,15 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
             }
             return resolved;
         }
-        return tryResolveModuleFile(segments);
+        auto resolved = tryResolveModuleFile(segments);
+        if (resolved.has_value() && importerPackage > 0) {
+            // Internal module of a path dependency: identity
+            // is package-prefixed so it cannot collide with a
+            // same-spelled module in the consumer.
+            nameOverride = importerPackageName + "." +
+                           joinSegments(segments);
+        }
+        return resolved;
     };
     auto resolveAnyNamespaceDir =
         [&](const std::vector<std::string>& segments, bool workPrefixed)
@@ -467,7 +480,21 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
         }
         if (imp.isSuper) {
             for (const auto& item : imp.items) {
-                const size_t moduleIndex = loadUnitRecursive(resolveSiblingModule(importerPath, item.name, spanOr(item.span, imp.span)));
+                const auto sibling = resolveSiblingModule(importerPath, item.name, spanOr(item.span, imp.span));
+                std::string siblingOverride;
+                if (importerPackage > 0) {
+                    const auto& pkgRoot =
+                        project.packages[importerPackage].root;
+                    auto relative = sibling.lexically_relative(pkgRoot);
+                    relative.replace_extension();
+                    siblingOverride = importerPackageName;
+                    for (const auto& part : relative) {
+                        if (part.string() != ".")
+                            siblingOverride += "." + part.string();
+                    }
+                }
+                const size_t moduleIndex = loadUnitRecursive(
+                    sibling, siblingOverride, importerPackage);
                 auto binding = makeModuleBinding(item.name, moduleIndex);
                 binding.name = importedItemName(item);
                 binding.span = item.alias.empty()
@@ -505,6 +532,159 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
                     segmentSpanOf(imp, segmentIndex + (workPrefixed ? 1 : 0)));
             }
         }
+        if (imp.isShared && !importerIsLibraryRoot) {
+            throwDiagnostic(importerPath, "module",
+                "`share import` re-exports an item and is only "
+                "legal in a library package root lib.cat (the "
+                "public API gate). Hint: move the re-export to "
+                "lib.cat, or use a plain `import` here (importing "
+                "does not re-share).", pathSpanOf(imp));
+        }
+        // Path dependency root: import dep.{...}, import dep,
+        // import dep.mod (re-exported module only), direct
+        // item import dep.name. The lib.cat gate decides what
+        // is visible; internal submodules are not reachable.
+        if (!workPrefixed && !baseSegments.empty() &&
+            project.config.has_value()) {
+            const auto depIt =
+                project.config->dependencies.find(baseSegments.front());
+            if (depIt != project.config->dependencies.end() &&
+                !depIt->second.path.empty()) {
+                const std::string depName = baseSegments.front();
+                // No silent shadowing either way.
+                if (tryResolveModuleFile({depName}).has_value() ||
+                    tryResolveNamespaceDir({depName}).has_value()) {
+                    throwDiagnostic(importerPath, "module",
+                        "'" + depName + "' is both a path dependency "
+                        "and a local module in this package; one name "
+                        "must mean one thing. Hint: rename the local "
+                        "module or the dependency.", pathSpanOf(imp));
+                }
+                const size_t depPackage = ensurePathDependency(
+                    importerPackage, depName, importerPath,
+                    pathSpanOf(imp));
+                const auto depRoot =
+                    project.packages[depPackage].root;
+                const size_t libIndex = loadUnitRecursive(
+                    normalizePath(depRoot / "lib.cat"), depName,
+                    depPackage, true);
+                const auto summary =
+                    buildExportSummary(project.units[libIndex]);
+                auto gateHint = [&]() {
+                    return std::string(
+                        " Hint: only share declarations and "
+                        "`share import` re-exports in '") + depName +
+                        "/lib.cat' are public; internal modules of '" +
+                        depName + "' are not importable directly.";
+                };
+                if (baseSegments.size() == 1 && directItems.empty()) {
+                    auto binding = makeModuleBinding(
+                        imp.alias.empty() ? depName : imp.alias,
+                        libIndex);
+                    binding.span = imp.alias.empty()
+                        ? pathSpanOf(imp)
+                        : spanOr(imp.aliasSpan, imp.span);
+                    bindings.push_back(std::move(binding));
+                    continue;
+                }
+                if (baseSegments.size() == 1) {
+                    for (const auto& item : directItems) {
+                        const auto it =
+                            summary.sharedItems.find(item.name);
+                        if (it == summary.sharedItems.end()) {
+                            throwDiagnostic(importerPath, "module",
+                                missingItemMessage(libIndex, depName,
+                                                   item.name) +
+                                    gateHint(),
+                                spanOr(item.span, lastSegmentSpanOf(imp)));
+                        }
+                        auto binding = it->second;
+                        attachTransitiveTypes(binding,
+                                              summary.sharedItems);
+                        binding.name = importedItemName(item);
+                        binding.span = item.alias.empty()
+                            ? spanOr(item.span, lastSegmentSpanOf(imp))
+                            : spanOr(item.aliasSpan, imp.span);
+                        bindings.push_back(std::move(binding));
+                    }
+                    continue;
+                }
+                // dep.mod[.item] / dep.mod.{items}: mod must be
+                // a module re-exported by the gate.
+                const auto modIt =
+                    summary.sharedItems.find(baseSegments[1]);
+                if (modIt == summary.sharedItems.end() ||
+                    modIt->second.kind != SymbolKind::Module ||
+                    !modIt->second.moduleInfo) {
+                    // Direct item: import dep.name
+                    if (baseSegments.size() == 2 &&
+                        directItems.empty() &&
+                        modIt != summary.sharedItems.end()) {
+                        auto binding = modIt->second;
+                        attachTransitiveTypes(binding,
+                                              summary.sharedItems);
+                        binding.name = imp.alias.empty()
+                            ? baseSegments[1] : imp.alias;
+                        binding.span = imp.alias.empty()
+                            ? lastSegmentSpanOf(imp)
+                            : spanOr(imp.aliasSpan, imp.span);
+                        bindings.push_back(std::move(binding));
+                        continue;
+                    }
+                    throwDiagnostic(importerPath, "module",
+                        "Module '" + depName + "' does not share '" +
+                        baseSegments[1] + "'." + gateHint() +
+                        " Add `share import ...` for it in lib.cat "
+                        "if it should be public.",
+                        segmentSpanOf(imp, 1));
+                }
+                const auto& exported =
+                    modIt->second.moduleInfo->exportedItems;
+                if (baseSegments.size() == 2 && directItems.empty()) {
+                    auto binding = modIt->second;
+                    binding.name = imp.alias.empty()
+                        ? baseSegments[1] : imp.alias;
+                    binding.span = imp.alias.empty()
+                        ? lastSegmentSpanOf(imp)
+                        : spanOr(imp.aliasSpan, imp.span);
+                    bindings.push_back(std::move(binding));
+                    continue;
+                }
+                std::vector<ImportItem> items = directItems;
+                if (items.empty() && baseSegments.size() == 3) {
+                    ImportItem item;
+                    item.name = baseSegments[2];
+                    item.alias = imp.alias;
+                    items.push_back(item);
+                }
+                if (items.empty() || baseSegments.size() > 3) {
+                    throwDiagnostic(importerPath, "module",
+                        "Import path '" + imp.modulePath +
+                        "' is too deep for a dependency module. "
+                        "Hint: use `import " + depName + "." +
+                        baseSegments[1] + ".{ item }`." + gateHint(),
+                        pathSpanOf(imp));
+                }
+                for (const auto& item : items) {
+                    const auto it = exported.find(item.name);
+                    if (it == exported.end()) {
+                        throwDiagnostic(importerPath, "module",
+                            "Module '" + depName + "." +
+                            baseSegments[1] + "' does not share item '" +
+                            item.name + "'." + gateHint(),
+                            spanOr(item.span, lastSegmentSpanOf(imp)));
+                    }
+                    auto binding = it->second;
+                    attachTransitiveTypes(binding, exported);
+                    binding.name = importedItemName(item);
+                    binding.span = item.alias.empty()
+                        ? spanOr(item.span, lastSegmentSpanOf(imp))
+                        : spanOr(item.aliasSpan, imp.span);
+                    bindings.push_back(std::move(binding));
+                }
+                continue;
+            }
+        }
         if (refersToWorkspaceEntryModule(baseSegments)) {
             throwDiagnostic(
                 importerPath,
@@ -517,8 +697,11 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
             const auto resolved =
                 resolveAnyModuleFile(baseSegments, workPrefixed, nameOverride);
             if (resolved.has_value()) {
-                const size_t moduleIndex =
-                    loadUnitRecursive(resolved.value(), nameOverride);
+                const size_t moduleIndex = loadUnitRecursive(
+                    resolved.value(), nameOverride,
+                    (nameOverride.rfind("std.", 0) == 0 ||
+                     nameOverride.rfind("core.", 0) == 0)
+                        ? 0 : importerPackage);
                 const std::string bindingName = imp.alias.empty() ? baseSegments.back() : imp.alias;
                 auto binding = makeModuleBinding(bindingName, moduleIndex);
                 binding.span = imp.alias.empty()
@@ -533,8 +716,8 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
                                 stdlibMissingMessage(baseSegments),
                                 pathSpanOf(imp));
             }
-            if (isExternalRoot(baseSegments) &&
-                (workPrefixed || !isStdlibRoot(baseSegments))) {
+            if (!workPrefixed && isExternalRoot(baseSegments) &&
+                !isStdlibRoot(baseSegments)) {
                 auto binding = makeExternalModuleBinding(baseSegments.front());
                 if (!imp.alias.empty()) {
                     binding.name = imp.alias;
@@ -552,7 +735,7 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
                 if (const auto parentFile = resolveAnyModuleFile(
                         parent, workPrefixed, parentOverride)) {
                     const size_t parentIndex =
-                        loadUnitRecursive(parentFile.value(), parentOverride);
+                        loadUnitRecursive(parentFile.value(), parentOverride, (parentOverride.rfind("std.",0)==0 || parentOverride.rfind("core.",0)==0) ? 0 : importerPackage);
                     const auto summary = buildExportSummary(project.units[parentIndex]);
                     const auto it = summary.sharedItems.find(baseSegments.back());
                     if (it != summary.sharedItems.end()) {
@@ -586,7 +769,7 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
             resolveAnyModuleFile(baseSegments, workPrefixed, baseOverride);
         if (baseModule.has_value()) {
             const size_t baseIndex =
-                loadUnitRecursive(baseModule.value(), baseOverride);
+                loadUnitRecursive(baseModule.value(), baseOverride, (baseOverride.rfind("std.",0)==0 || baseOverride.rfind("core.",0)==0) ? 0 : importerPackage);
             const auto summary = buildExportSummary(project.units[baseIndex]);
             for (const auto& item : directItems) {
                 const auto it = summary.sharedItems.find(item.name);
@@ -637,9 +820,12 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
                 const std::string childOverride =
                     (!workPrefixed && isStdlibRoot(childSegments))
                         ? joinSegments(childSegments)
-                        : std::string{};
-                const size_t moduleIndex =
-                    loadUnitRecursive(childFile, childOverride);
+                        : (importerPackage > 0
+                               ? importerPackageName + "." +
+                                     joinSegments(childSegments)
+                               : std::string{});
+                const size_t moduleIndex = loadUnitRecursive(
+                    childFile, childOverride, (childOverride.rfind("std.",0)==0 || childOverride.rfind("core.",0)==0) ? 0 : importerPackage);
                 auto binding = makeModuleBinding(item.name, moduleIndex);
                 binding.name = importedItemName(item);
                 binding.span = item.alias.empty()
@@ -655,7 +841,7 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
                             stdlibMissingMessage(baseSegments),
                             pathSpanOf(imp));
         }
-        if (isExternalRoot(baseSegments)) {
+        if (!workPrefixed && isExternalRoot(baseSegments)) {
             for (const auto& item : directItems) {
                 ImportedBinding binding;
                 if (!item.name.empty() && std::isupper(static_cast<unsigned char>(item.name.front())) != 0) {
