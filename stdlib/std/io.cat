@@ -2,23 +2,29 @@
 // the confined foreign byte-buffer boundary. Import it with
 // `import std.io.{ stdin_read_bytes, stdin_read_text,
 // stdout_write_bytes, stdout_write_text, stderr_write_bytes,
-// stderr_write_text }` and `import std.fs.{ IoError }` for
-// the shared error choice; the compiler resolves the `std`
-// root to this file in the bundled stdlib tree, in
-// single-file mode and in a project alike. The public names
-// in this module are provisional until the author ratifies
-// the 0.4 stdlib surface; the semantics below are the
-// contract this slice is tested against.
+// stderr_write_text, BufferedReader, BufferedWriter,
+// stdin_reader, stdout_writer, stderr_writer }` and
+// `import std.fs.{ IoError }` for the shared error choice;
+// the compiler resolves the `std` root to this file in the
+// bundled stdlib tree, in single-file mode and in a project
+// alike. The public names in this module are provisional
+// until the author ratifies the 0.4 stdlib surface; the
+// semantics below are the contract this slice is tested
+// against.
 //
-// These are the raw descriptors 0/1/2 through `read`/`write`
-// syscalls: unbuffered, no flush call exists or is needed,
-// and a partial write is resumed until every byte is out or
-// a named `IoError` failure returns. That also orders these
-// writes against the builtin `print`/`println`, which flush
-// stdout on every call. There is no line-reading or buffered
-// reader surface yet; `stdin_read_bytes` reads to end of
-// input, so an interactive program that must answer before
-// EOF waits for the author's buffered-io decision. Syscall
+// The free functions are the raw descriptors 0/1/2 through
+// `read`/`write` syscalls: unbuffered, no flush call exists
+// or is needed, and a partial write is resumed until every
+// byte is out or a named `IoError` failure returns. That
+// also orders those writes against the builtin
+// `print`/`println`, which flush stdout on every call. The
+// buffered types at the end of this module trade that
+// immediacy for fewer syscalls: a `BufferedWriter` holds
+// bytes back until its buffer fills, `flush()` is called,
+// or it is dropped, so buffered stdout bytes reach the
+// descriptor after any `print`/`println` issued while they
+// sat in the buffer and in program order only once flushed
+// -- flush before printing when the order matters. Syscall
 // failures carry the OS error code captured with the
 // confined builtin `errno()` immediately after the failing
 // call inside the same `raw { }` block (the `std.fs`
@@ -195,6 +201,345 @@ share fn stdin_read_text() -> result[string, IoError] {
                 Some(text) { return Ok(text) }
                 None { return Fail(invalid_utf8) }
             }
+        }
+    }
+}
+
+// ------------------------------------------------------------------
+// Buffered standard streams (i70)
+//
+// `BufferedReader` / `BufferedWriter` are concrete,
+// move-only handles over one raw descriptor each, with the
+// descriptor and the buffer in private fields: copying a
+// handle is a use-of-moved error and the fields are not
+// visible outside this module, so the only way in or out is
+// the method surface below. The constructors are the whole
+// entry surface -- `stdin_reader()` reads descriptor 0,
+// `stdout_writer()` / `stderr_writer()` write descriptors
+// 1 / 2. Wrapping a `std.fs` `File` is deferred, recorded
+// honestly: `File`'s descriptor is private to `std.fs`, and
+// one reader type spanning stdin and files would need a
+// generic or choice surface (or a second, duplicated pair
+// of types) that the author has not decided; nothing here
+// pretends that decision is made. The descriptors are not
+// owned: dropping a reader never closes stdin and dropping
+// a writer flushes but never closes stdout/stderr, so the
+// free functions above keep working afterwards. Use one
+// reader and one writer per descriptor at a time: bytes a
+// reader has buffered are invisible to a second reader (and
+// are discarded when the first is dropped), and two writers
+// on one descriptor interleave at flush granularity, not at
+// write-call granularity.
+//
+// Both buffers hold 8192 bytes. Syscall failures carry the
+// same `IoError` codes as the unbuffered surface (errno
+// captured in the same `raw { }` block, EINTR retried,
+// zero-progress or impossible counts code 0).
+
+static buffered_capacity: usize = 8192
+
+share shape BufferedReader {
+    fd: int32
+    buffer: vec[uint8]
+    start: usize
+    filled: usize
+    eof: bool
+}
+
+share shape BufferedWriter {
+    fd: int32
+    buffer: vec[uint8]
+}
+
+// A stdin reader with an empty 8192-byte buffer. No syscall
+// happens until the first read.
+share fn stdin_reader() -> BufferedReader {
+    var buffer: vec[uint8] = vec[uint8].default()
+    var i: usize = 0
+    loop i < buffered_capacity {
+        buffer.push(0)
+        i += 1
+    }
+    return BufferedReader {
+        fd: 0,
+        buffer: buffer,
+        start: 0,
+        filled: 0,
+        eof: false
+    }
+}
+
+// A stdout writer with an empty buffer. Bytes written to it
+// reach descriptor 1 only on flush, auto-flush, or drop, so
+// they order after any `print`/`println` issued meanwhile.
+share fn stdout_writer() -> BufferedWriter {
+    return BufferedWriter { fd: 1, buffer: vec[uint8].default() }
+}
+
+// A stderr writer with an empty buffer, the descriptor 2
+// twin of `stdout_writer()`.
+share fn stderr_writer() -> BufferedWriter {
+    return BufferedWriter { fd: 2, buffer: vec[uint8].default() }
+}
+
+implements BufferedReader {
+    // Refill the buffer when it is drained. `Ok(true)` means
+    // bytes are available, `Ok(false)` is clean end of input
+    // (remembered, so later calls keep answering EOF without
+    // another syscall). One `read` syscall per refill, EINTR
+    // retried; the buffer is offered whole, so a refill never
+    // asks for more than the 8192-byte capacity.
+    fn fill(self: ref mut) -> result[bool, IoError] {
+        if self.start < self.filled { return Ok(true) }
+        if self.eof { return Ok(false) }
+        self.start = 0
+        self.filled = 0
+        var n: int64 = 0 - 1
+        var code: int32 = 0
+        var done = false
+        loop not done {
+            raw {
+                n = read(self.fd, self.buffer.as_mut_bytes())
+                code = errno()
+            }
+            if n >= 0 or code != 4 { done = true }
+        }
+        if n < 0 { return Fail(read_failed(code)) }
+        if (n as usize) > self.buffer.len() { return Fail(read_failed(0)) }
+        if n == 0 {
+            self.eof = true
+            return Ok(false)
+        }
+        self.filled = n as usize
+        return Ok(true)
+    }
+
+    // Read one line of strict UTF-8 text. The line terminator
+    // is `\n` and is not included; a `\r` immediately before
+    // it (CRLF) is stripped as part of the terminator, exactly
+    // one, while a `\r` anywhere else -- including a lone
+    // trailing `\r` on a final line with no `\n` -- is content.
+    // A final line without a newline is still `Some`, an empty
+    // line is `Some("")`, and `Ok(None)` means clean end of
+    // input with nothing pending, so the two are never confused.
+    // The whole line is decoded strictly after assembly, so a
+    // multibyte character split across the 8192-byte refill
+    // boundary is exact, and overlong forms, surrogates, values
+    // above U+10FFFF and truncated sequences are
+    // `invalid_utf8`, never a `String` with a broken invariant.
+    // A line that fails UTF-8 validation is consumed: the next
+    // call continues after its terminator. A read failure
+    // mid-line returns the `IoError` and discards the partial
+    // line already consumed into it; bytes still in the buffer
+    // stay buffered for the next call.
+    share fn read_line(self: ref mut) -> result[maybe[string], IoError] {
+        var line: vec[uint8] = vec[uint8].default()
+        var terminated = false
+        var at_eof = false
+        loop not terminated and not at_eof {
+            if self.start == self.filled {
+                val ready = self.fill()
+                pick ready {
+                    Fail(e) { return Fail(e) }
+                    Ok(has) {
+                        if not has { at_eof = true }
+                    }
+                }
+            }
+            if not at_eof {
+                var i: usize = self.start
+                var found = false
+                loop i < self.filled and not found {
+                    if self.buffer[i] == 10 {
+                        found = true
+                    } else {
+                        i += 1
+                    }
+                }
+                var j: usize = self.start
+                loop j < i {
+                    line.push(self.buffer[j])
+                    j += 1
+                }
+                if found {
+                    self.start = i + 1
+                    terminated = true
+                } else {
+                    self.start = self.filled
+                }
+            }
+        }
+        if at_eof and line.is_empty() { return Ok(None) }
+        if terminated and not line.is_empty() and line[line.len() - 1] == 13 {
+            val dropped = line.pop()
+            pick dropped {
+                Some(_) {}
+                None {}
+            }
+        }
+        val view = line.span()
+        val decoded = decode_utf8(view)
+        pick decoded {
+            Some(text) { return Ok(Some(text)) }
+            None { return Fail(invalid_utf8) }
+        }
+    }
+
+    // Read exactly `count` bytes, refilling as needed, or
+    // fewer only at end of input: a short result always means
+    // EOF was reached, never a short syscall, and the next
+    // call then returns empty. `count` 0 returns empty without
+    // a syscall. Leftover buffered bytes stay buffered for the
+    // next call, so `read_bytes` and `read_line` interleave in
+    // stream order. A read failure returns the `IoError` and
+    // discards the bytes already accumulated for this call.
+    share fn read_bytes(self: ref mut, count: usize) -> result[vec[uint8], IoError] {
+        var out: vec[uint8] = vec[uint8].default()
+        var at_eof = false
+        loop out.len() < count and not at_eof {
+            if self.start == self.filled {
+                val ready = self.fill()
+                pick ready {
+                    Fail(e) { return Fail(e) }
+                    Ok(has) {
+                        if not has { at_eof = true }
+                    }
+                }
+            }
+            if not at_eof {
+                var take: usize = self.filled - self.start
+                val wanted: usize = count - out.len()
+                if take > wanted { take = wanted }
+                var j: usize = 0
+                loop j < take {
+                    out.push(self.buffer[self.start + j])
+                    j += 1
+                }
+                self.start += take
+            }
+        }
+        return Ok(out)
+    }
+}
+
+// Write every buffered byte out and empty the buffer. The
+// buffer is emptied even when the write fails: a partial
+// write may already have sent a prefix, so keeping the bytes
+// for a retry would send that prefix twice. A failed flush
+// therefore reports the `IoError` and drops what was
+// buffered; it never silently resends.
+fn flush_buffer(fd: int32, buffer: ref mut vec[uint8]) -> result[unit, IoError] {
+    if buffer.is_empty() { return Ok(()) }
+    val view = buffer.span()
+    val written = write_all_bytes(fd, view)
+    loop not buffer.is_empty() {
+        val dropped = buffer.pop()
+        pick dropped {
+            Some(_) {}
+            None {}
+        }
+    }
+    pick written {
+        Ok(_) { return Ok(()) }
+        Fail(e) { return Fail(e) }
+    }
+}
+
+fn append_span(buffer: ref mut vec[uint8], data: ref span[uint8]) {
+    var i: usize = 0
+    loop i < data.len() {
+        buffer.push(data[i])
+        i += 1
+    }
+}
+
+fn append_text(buffer: ref mut vec[uint8], text: ref str) {
+    scan byte over text {
+        buffer.push(byte)
+    }
+}
+
+implements BufferedWriter {
+    // Buffer `data` for writing, returning its length once
+    // accepted. A write that would overflow the 8192-byte
+    // buffer flushes the buffered bytes first; a single write
+    // of 8192 bytes or more flushes and then bypasses the
+    // buffer entirely, written out in full before returning.
+    // A buffer that lands exactly full stays buffered until
+    // the next nonempty write, `flush()`, or drop. An empty
+    // write accepts nothing and flushes nothing. If the
+    // auto-flush or the bypass write fails, the `IoError`
+    // returns and `data` was not accepted (for a bypass write
+    // a prefix may already be out, exactly as the unbuffered
+    // `stdout_write_bytes` reports it).
+    share fn write_bytes(self: ref mut, data: ref span[uint8]) -> result[usize, IoError] {
+        if data.is_empty() { return Ok(0) }
+        if data.len() >= buffered_capacity {
+            val flushed = flush_buffer(self.fd, ref mut self.buffer)
+            pick flushed {
+                Fail(e) { return Fail(e) }
+                Ok(_) {}
+            }
+            return write_all_bytes(self.fd, data)
+        }
+        if self.buffer.len() + data.len() > buffered_capacity {
+            val flushed = flush_buffer(self.fd, ref mut self.buffer)
+            pick flushed {
+                Fail(e) { return Fail(e) }
+                Ok(_) {}
+            }
+        }
+        append_span(ref mut self.buffer, data)
+        return Ok(data.len())
+    }
+
+    // Buffer the UTF-8 bytes of `text`, interior NUL included,
+    // with the same flush/bypass rules and byte-count return
+    // as `write_bytes`.
+    share fn write_text(self: ref mut, text: ref str) -> result[usize, IoError] {
+        if text.is_empty() { return Ok(0) }
+        if text.len() >= buffered_capacity {
+            val flushed = flush_buffer(self.fd, ref mut self.buffer)
+            pick flushed {
+                Fail(e) { return Fail(e) }
+                Ok(_) {}
+            }
+            return write_all_text(self.fd, text)
+        }
+        if self.buffer.len() + text.len() > buffered_capacity {
+            val flushed = flush_buffer(self.fd, ref mut self.buffer)
+            pick flushed {
+                Fail(e) { return Fail(e) }
+                Ok(_) {}
+            }
+        }
+        append_text(ref mut self.buffer, text)
+        return Ok(text.len())
+    }
+
+    // Write every buffered byte to the descriptor now, in
+    // program order relative to `print`/`println` calls made
+    // after the flush. Flushing an empty buffer succeeds
+    // without a syscall. On failure the buffered bytes are
+    // dropped, not kept for a resend (see `flush_buffer`).
+    share fn flush(self: ref mut) -> result[unit, IoError] {
+        return flush_buffer(self.fd, ref mut self.buffer)
+    }
+}
+
+// Flush-on-drop (i70): dropping a writer writes its buffered
+// bytes out, so forgetting `flush()` loses nothing on the
+// success path. A failure here has nowhere to be reported,
+// so it is ignored; call `flush()` explicitly when the
+// failure matters. The descriptor itself is never closed:
+// it is stdout/stderr, shared with `print` and the
+// unbuffered functions.
+implements BufferedWriter with Drop {
+    fn drop(self: ref mut) {
+        val flushed = flush_buffer(self.fd, ref mut self.buffer)
+        pick flushed {
+            Ok(_) {}
+            Fail(_) {}
         }
     }
 }

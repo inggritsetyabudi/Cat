@@ -1,0 +1,8 @@
+// The descriptor field is private to std.io: the reader is
+// opaque outside its defining module.
+import std.io.{ BufferedReader, stdin_reader }
+
+fn main() {
+    val reader = stdin_reader()
+    println(reader.fd)
+}

@@ -6466,4 +6466,58 @@ run_check_fail_once_cat0202 "i69 extraction reassign clear" \
 run_check_fail_count_cat0202 "i69 extraction two makers" \
   "$FIXTURE_DIR/revise_bad_i69_extraction_two_makers.cat" 2
 
+# std.io buffered streams (i70): the concrete reader/writer
+# handles check, and copying one (use of moved value) or
+# reaching its private descriptor field is rejected by name.
+run_check_pass "std.io buffered native fixture checks" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_std_io_buffered_native.cat"
+run_check_fail "std.io buffered reader copy" \
+  "$FIXTURE_DIR/revise_bad_std_io_buffered_reader_copy.cat" \
+  "Use of moved value"
+run_check_fail "std.io buffered writer copy" \
+  "$FIXTURE_DIR/revise_bad_std_io_buffered_writer_copy.cat" \
+  "Use of moved value"
+run_check_fail "std.io buffered reader private field" \
+  "$FIXTURE_DIR/revise_bad_std_io_buffered_reader_field.cat" \
+  "Field 'fd' of BufferedReader (from std.io) is private"
+run_check_fail "std.io buffered writer private field" \
+  "$FIXTURE_DIR/revise_bad_std_io_buffered_writer_field.cat" \
+  "Field 'fd' of BufferedWriter (from std.io) is private"
+# Integrasi70: cross-module may-replace summaries.
+# An imported helper whose proven summary does not
+# name the whole-value parameter (generic touch,
+# per-parameter mark, import/local/module alias,
+# transitive forwarding, imported generic method,
+# concrete field sentinel) is legal in `drop` exact;
+# an imported helper that replaces whole -- directly,
+# transitively, through aliases, module-qualified,
+# as a later parameter, through an imported method,
+# or by forwarding to an unknown `fn`-valued callee
+# -- is exactly one CAT0109. A shadowed or
+# reassigned callable never borrows a safe summary.
+run_check_pass "i70 drop imported legal" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_i70_drop_imported_legal"
+run_check_pass "i70 drop fn alias legal" \
+  "$FIXTURE_DIR/revise_i70_drop_fn_alias_legal.cat"
+run_check_pass "i70 drop stdlib legal" \
+  "$FIXTURE_DIR/revise_i70_drop_stdlib_legal.cat"
+run_check_fail_once_cat0109 "i70 drop transitive imported replace" \
+  "$FIXTURE_DIR/revise_bad_i70_drop_transitive_imported_replace"
+run_check_fail_once_cat0109 "i70 drop alias imported replace" \
+  "$FIXTURE_DIR/revise_bad_i70_drop_alias_imported_replace"
+run_check_fail_once_cat0109 "i70 drop module imported replace" \
+  "$FIXTURE_DIR/revise_bad_i70_drop_module_imported_replace"
+run_check_fail_once_cat0109 "i70 drop second param imported replace" \
+  "$FIXTURE_DIR/revise_bad_i70_drop_second_param_imported_replace"
+run_check_fail_once_cat0109 "i70 drop imported apply unknown" \
+  "$FIXTURE_DIR/revise_bad_i70_drop_imported_apply_unknown"
+run_check_fail_once_cat0109 "i70 drop imported method replace" \
+  "$FIXTURE_DIR/revise_bad_i70_drop_imported_method_replace"
+run_check_fail_once_cat0109 "i70 drop shadow fn replace" \
+  "$FIXTURE_DIR/revise_bad_i70_drop_shadow_fn_replace.cat"
+run_check_fail_once_cat0109 "i70 drop closure reassign replace" \
+  "$FIXTURE_DIR/revise_bad_i70_drop_closure_reassign_replace.cat"
+run_check_fail_once_cat0109 "i70 drop operator replace" \
+  "$FIXTURE_DIR/revise_bad_i70_drop_operator_replace.cat"
+
 echo "[frontend/pass] $FRONTEND_CASES counted cases"

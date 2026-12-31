@@ -1,0 +1,20 @@
+// Integrasi70: exactly one CAT0109. An import alias
+// keeps the proven summary of the replacing helper
+// it names.
+import src.base.{ Inner, make_inner }
+import src.helper.{ replace_any as swap_any }
+
+share shape Guard {
+    share id: Int32
+    inner: Inner
+}
+
+share fn make_guard(id: Int32) -> Guard {
+    return Guard { id: id, inner: make_inner(id + 10) }
+}
+
+implements Guard with Drop {
+    fn drop(self: ref mut) {
+        swap_any(ref mut self, Guard { id: 2, inner: make_inner(12) })
+    }
+}

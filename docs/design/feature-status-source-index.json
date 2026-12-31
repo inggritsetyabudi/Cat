@@ -3379,6 +3379,13 @@
       "source_excerpt": "`Char` is one Unicode scalar value, not a byte"
     },
     {
+      "id": "G2-STDLIB-IO-BUFFERED",
+      "source": "PRD:22",
+      "source_anchor": "docs/design/prd/PRD.md#22-final-decisions-of-19-december-2026-13-decisions-and-the-arena-revision",
+      "requirement_description": "Bundled Cat stdlib std.io buffered reader/writer: concrete move-only BufferedReader/BufferedWriter over descriptors 0/1/2 with private fields, 8192-byte buffer, read_line strict UTF-8 with clean-EOF None, read_bytes short only at EOF, flush and flush-on-drop, shared IoError codes with EINTR retry; public names provisional pending author ratification.",
+      "source_excerpt": "`Char` is one Unicode scalar value, not a byte"
+    },
+    {
       "id": "G2-STATIC-TAKE",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-final-decisions-of-19-december-2026-13-decisions-and-the-arena-revision",

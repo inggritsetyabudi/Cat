@@ -1,0 +1,14 @@
+// A BufferedWriter is move-only: consuming it twice is a
+// use-of-moved error, so buffered bytes flush exactly once
+// from exactly one owner.
+import std.io.{ BufferedWriter, stdout_writer }
+
+fn take(writer: BufferedWriter) {
+    println("taken")
+}
+
+fn main() {
+    val writer = stdout_writer()
+    take(writer)
+    take(writer)
+}

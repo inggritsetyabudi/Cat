@@ -1,0 +1,21 @@
+// Integrasi70: the concrete field sentinel lives in
+// its own module; the `drop` in lib.cat hands it the
+// field place, and the generic helpers in helper.cat
+// forward to it for their own locals.
+share shape Inner {
+    share id: Int32
+}
+
+implements Inner with Drop {
+    fn drop(self: ref mut) {
+        println(f"inner {self.id}")
+    }
+}
+
+share fn make_inner(id: Int32) -> Inner {
+    return Inner { id: id }
+}
+
+share fn sentinel_inner(inner: ref mut Inner) {
+    inner.id = 0 - 1
+}

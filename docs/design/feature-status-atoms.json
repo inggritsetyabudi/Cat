@@ -3401,6 +3401,36 @@
       }
     ]
   },
+  "G2-STDLIB-IO-BUFFERED": {
+    "source_anchor": "docs/design/prd/PRD.md#22-final-decisions-of-19-december-2026-13-decisions-and-the-arena-revision",
+    "fixtures": [
+      "compiler/claw_tests/codegen/native/fixtures/revise_std_io_buffered_native.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_bad_std_io_buffered_reader_copy.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_bad_std_io_buffered_writer_field.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"std-io-buffered-native\": ("
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "std.io buffered streams (i70) controlled scenarios"
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_eintr_fault_tests.py",
+        "text": "std.io buffered {name} EINTR x2 retried"
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"std.io buffered reader copy\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"std.io buffered writer private field\""
+      }
+    ]
+  },
   "G2-STATIC-TAKE": {
     "source_anchor": "docs/design/prd/PRD.md#22-final-decisions-of-19-december-2026-13-decisions-and-the-arena-revision",
     "fixtures": [

@@ -600,6 +600,13 @@ ADMITTED = {
     "std-process-io-native": (
         FIXTURES / "revise_std_process_io_native.cat",
         "idle argc=1\nenv-mode=none\n"),
+    # std.io buffered streams (i70): idle form here (no
+    # CAT_I70_MODE, stdin untouched); controlled stdin/stdout/
+    # stderr scenarios, including the sanitizer merge, run in
+    # the dedicated section in main().
+    "std-io-buffered-native": (
+        FIXTURES / "revise_std_io_buffered_native.cat",
+        "idle\n"),
     # F-string native lowering (PRD section 22 point 11): builtin
     # Show interpolation (every integer width incl. MIN/MAX, Bool,
     # Char UTF-8, Float32 %.9g / Float64 %.17g as print renders,
@@ -2556,6 +2563,23 @@ ADMITTED = {
         + "guard 6\ninner 60\nguard-done 6\ninner 99\nreplaced 5\nguard 5\n"
         + "inner 50\nguard-done 5\ninner 99\nafter-replace-outside-drop\ntrue\n1\n"
         + "after-emptied\ntrue\n1\ndone\n"),
+    # Integrasi70 legal: imported helpers handed the
+    # whole `ref mut self` in `drop` whose proven
+    # may-replace summaries do not name that parameter
+    # (generic touch, per-parameter mark, import/local
+    # alias, module-qualified transitive forwarding,
+    # imported generic method, concrete field
+    # sentinel); fields drop after `drop` returns.
+    # Exact debug and release, 19 stdout lines.
+    "i70-drop-imported-legal": (
+        FIXTURES / "revise_i70_drop_imported_legal" /
+        "main.cat",
+        "1\nguard-live\nguard 1\ntouch -1\n"
+        "inner -1\nmark-flag\ntrue\ntouch -1\n"
+        "inner -1\ntouch -1\ninner -1\n-1\n"
+        "janitor-clean\n-1\n"
+        "guard-done 1 -1\ninner -1\n"
+        "after-guard\ndone\n"),
     "default-dispatch-claim-legal-native": (
         FIXTURES /
         "revise_default_dispatch_claim_legal_native.cat",
@@ -3424,6 +3448,171 @@ def main() -> int:
             run_scenario(variant, "valid", {
                 b"ASAN_OPTIONS": b"detect_leaks=1:halt_on_error=1",
                 b"UBSAN_OPTIONS": b"halt_on_error=1:print_stacktrace=1"})
+
+        # std.io buffered streams (i70) controlled scenarios:
+        # exact stdin/stdout/stderr bytes in debug and release
+        # for read_line (multi-line, empty line, CRLF, lone CR
+        # content, final line without newline, immediate EOF,
+        # >8192-byte line, multibyte characters split across
+        # the refill boundary, invalid UTF-8 consumed and
+        # recovered, truncated UTF-8 at EOF), read_bytes
+        # (binary exact, zero count, short only at EOF, counts
+        # above the buffer), interleaved line/bytes order, and
+        # the writer (ordering against println, explicit flush,
+        # interior NUL, empty write, stderr, drop flush,
+        # auto-flush and bypass above 8192, exactly-full
+        # accumulation vs exactly-8192 bypass, closed
+        # descriptors with the shared IoError codes). Selected
+        # scenarios also run exact under the whole-program
+        # ASan/UBSan/LSan merge, reusing the sanitizer clang
+        # probed for std.process above.
+        buffered = FIXTURES / "revise_std_io_buffered_native.cat"
+        pattern = bytes(i % 251 for i in range(20000))
+        buffered_scenarios = {
+            "lines-multi": (
+                "lines", b"alpha\n\nbeta\r\ngamma",
+                b"line len=5 sum=518 text=alpha\n"
+                b"line len=0 sum=0 text=\n"
+                b"line len=4 sum=412 text=beta\n"
+                b"line len=5 sum=515 text=gamma\n"
+                b"line none\nline none\n", b""),
+            "lines-empty": (
+                "lines", b"", b"line none\nline none\n", b""),
+            "lines-crlf": (
+                "lines", b"\r\n\r\n",
+                b"line len=0 sum=0 text=\n"
+                b"line len=0 sum=0 text=\n"
+                b"line none\nline none\n", b""),
+            "lines-cr-content": (
+                "lines", b"a\rb\nlast\r",
+                b"line len=3 sum=208 text=a\rb\n"
+                b"line len=5 sum=449 text=last\r\n"
+                b"line none\nline none\n", b""),
+            "lines-long": (
+                "lines", b"a" * 20000 + b"\nshort\n",
+                b"line len=20000 sum=1940000 text=" + b"a" * 20000
+                + b"\nline len=5 sum=560 text=short\n"
+                b"line none\nline none\n", b""),
+            "lines-utf8-split-2byte": (
+                "lines", b"a" * 8191 + "é".encode() + b"b\n",
+                b"line len=8194 sum=794989 text=" + b"a" * 8191
+                + "é".encode() + b"b\nline none\nline none\n", b""),
+            "lines-utf8-split-4byte": (
+                "lines", b"a" * 8190 + "\U0001f600".encode() + b"b\n",
+                b"line len=8195 sum=795207 text=" + b"a" * 8190
+                + "\U0001f600".encode() + b"b\nline none\nline none\n", b""),
+            "lines-invalid": (
+                "lines", b"s\xff\nok\n",
+                b"line fail=invalid_utf8 category=invalid_input\n"
+                b"line len=2 sum=218 text=ok\n"
+                b"line none\nline none\n", b""),
+            "lines-invalid-split": (
+                "lines", b"a" * 8191 + b"\xc3(\n",
+                b"line fail=invalid_utf8 category=invalid_input\n"
+                b"line none\nline none\n", b""),
+            "lines-invalid-truncated-eof": (
+                "lines", b"abc\xc3",
+                b"line fail=invalid_utf8 category=invalid_input\n"
+                b"line none\nline none\n", b""),
+            "mixed": (
+                "mixed", b"head\nXYZtail\n",
+                b"line len=4 sum=402 text=head\n"
+                b"mixed-bytes len=3 sum=267 first=88 last=90\n"
+                b"line len=4 sum=426 text=tail\n"
+                b"line none\n", b""),
+            "bytes-small": (
+                "bytes", b"A\x00\xffB\nC",
+                b"b3 len=3 sum=320 first=65 last=255\n"
+                b"b0 len=0 sum=0 first=-1 last=-1\n"
+                b"b15000a len=3 sum=143 first=66 last=67\n"
+                b"b15000b len=0 sum=0 first=-1 last=-1\n", b""),
+            "bytes-large": (
+                "bytes", pattern,
+                b"b3 len=3 sum=3 first=0 last=2\n"
+                b"b0 len=0 sum=0 first=-1 last=-1\n"
+                b"b15000a len=15000 sum=1869843 first=3 last=193\n"
+                b"b15000b len=4997 sum=623314 first=194 last=170\n",
+                b""),
+            "writer": (
+                "writer", b"",
+                b"before\nw-text=6\nmiddle\nbuf-a\nflush=ok\n"
+                b"after-flush\nw-bytes=4\nw-empty=0\nend\nB\x00C\n",
+                b"err-1\nerr-2\n"),
+            "writer-big": (
+                "writer-big", b"",
+                b"marker-1\n" + b"x" * 5000 + b"marker-2\n"
+                + b"y" * 5000 + b"z" * 9000
+                + b"marker-3\nend\ntail\n", b""),
+            "writer-exact": (
+                "writer-exact", b"",
+                b"a" * 8192 + b"bypass-marker\nexact-marker\n"
+                + b"c" * 8192 + b"exact-end\nb\n", b""),
+            "writer-assign": (
+                "writer-assign", b"",
+                b"one\nassign-marker\nassign-end\ntwo\n", b""),
+            "boundary": (
+                "boundary", b"a" * 8192 + b"\ntail\n",
+                b"b8192 len=8192 sum=794624 first=97 last=97\n"
+                b"line len=0 sum=0 text=\n"
+                b"line len=4 sum=426 text=tail\n"
+                b"line none\n", b""),
+            "closed": (
+                "closed", b"",
+                b"line fail=read_failed(9) category=other\n",
+                b"flush-closed=write_failed(9) category=other\n"
+                b"drop-closed=ignored\n"),
+        }
+        def run_buffered(exe, name, extra_env=None):
+            mode_name, stdin, want_out, want_err = \
+                buffered_scenarios[name]
+            full_env = {b"PATH": os.fsencode(os.environ.get("PATH", "")),
+                        b"CAT_I70_MODE": mode_name.encode()}
+            if extra_env:
+                full_env.update(extra_env)
+            proc = subprocess.run(
+                [os.fsencode(exe)], input=stdin, env=full_env,
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                cwd=str(artifacts), timeout=60)
+            got = (proc.returncode, proc.stdout, proc.stderr)
+            want = (0, want_out, want_err)
+            assert got == want, (
+                f"std-io-buffered/{name} {exe} mismatch: {got!r} "
+                f"expected {want!r}")
+        for mode in ("debug", "release"):
+            exe = artifacts / f"default-{mode}-std-io-buffered-native.exe"
+            assert exe.is_file(), f"std-io-buffered {mode} binary missing"
+            for name in buffered_scenarios:
+                run_buffered(exe, name)
+        if sys.platform.startswith("linux"):
+            inspected = runner.run([claw, "llvm", buffered])
+            assert inspected.returncode == 0, (
+                f"std-io-buffered claw llvm failed: "
+                f"{inspected.stdout}{inspected.stderr}")
+            program_ir = artifacts / "std-io-buffered.ll"
+            program_ir.write_text(inspected.stdout, encoding="utf-8")
+            combined = artifacts / "std-io-buffered.san.ll"
+            combined.unlink(missing_ok=True)
+            proc = runner.run([helper, "--whole-program-sanitizer",
+                               program_ir, combined])
+            assert proc.returncode == 0 and combined.is_file(), (
+                f"std-io-buffered sanitizer IR failed: "
+                f"{proc.stdout}{proc.stderr}")
+            variant = artifacts / "std-io-buffered.san.exe"
+            variant.unlink(missing_ok=True)
+            proc = runner.run(
+                [clang, "-Wno-override-module", "-O0",
+                 "-fsanitize=address,undefined,leak",
+                 "-fno-omit-frame-pointer", "-g", combined, "-o", variant])
+            assert proc.returncode == 0 and variant.is_file(), (
+                f"std-io-buffered sanitizer relink failed: "
+                f"{proc.stdout}{proc.stderr}")
+            for name in ("lines-invalid", "lines-utf8-split-4byte",
+                         "bytes-large", "writer", "writer-big",
+                         "writer-exact", "closed"):
+                run_buffered(variant, name, {
+                    b"ASAN_OPTIONS": b"detect_leaks=1:halt_on_error=1",
+                    b"UBSAN_OPTIONS":
+                        b"halt_on_error=1:print_stacktrace=1"})
 
         # Bounds defects: named fatal message and abort (SIGABRT),
         # exact stderr and empty stdout in debug and release.

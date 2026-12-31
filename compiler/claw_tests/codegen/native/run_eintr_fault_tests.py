@@ -15,7 +15,12 @@ open/read/write/lseek/unlink/close call with -1/EINTR:
   succeeds;
 - std.io (i67 union) retries an interrupted stdin read and
   marker stdout write the same way, and its closed-descriptor
-  tail pins read_failed(9)/write_failed(9) code capture.
+  tail pins read_failed(9)/write_failed(9) code capture;
+- std.io buffered streams (i70) retry the same way: the
+  BufferedReader refill read and the BufferedWriter flush
+  write (the marker text, flushed explicitly) each survive
+  two consecutive interruptions with the exact success
+  output.
 
 Both profiles (debug and release) run every case exact.
 Linux/glibc only: LD_PRELOAD interposition is the mechanism.
@@ -35,6 +40,7 @@ FIXTURES = HERE / "fixtures"
 INTERPOSER_SOURCE = HERE / "fault_injection" / "eintr_syscalls.c"
 SOURCE = FIXTURES / "revise_std_fs_eintr_native.cat"
 IO_SOURCE = FIXTURES / "revise_std_io_eintr_native.cat"
+BUFFERED_SOURCE = FIXTURES / "revise_std_io_buffered_native.cat"
 SUCCESS = (
     "create=ok\nwrite=5\nsize=5\nclose=ok\n"
     "open=ok\nread=hello\nclose2=ok\nremove=ok\n"
@@ -50,6 +56,9 @@ IO_SUCCESS = (
     "stdin-closed=read_failed(9) category=other\n"
 )
 IO_STDERR = "stdout-closed=write_failed(9) category=other\n"
+BUFFERED_SUCCESS = (
+    "i67-eintr-io\nline len=5 sum=532 text=hello\n"
+)
 
 
 class Failure(Exception):
@@ -122,8 +131,11 @@ def build(claw: Path, output: Path, artifacts: Path,
 
 def execute(output: Path, artifacts: Path, interposer: Path,
             spec: str | None, input_text: str | None = None,
+            extra_env: dict[str, str] | None = None,
             ) -> subprocess.CompletedProcess[str]:
     env = dict(os.environ)
+    if extra_env:
+        env.update(extra_env)
     env.pop("CLAW_TEST_EINTR", None)
     env.pop("LD_PRELOAD", None)
     if spec is not None:
@@ -205,11 +217,32 @@ def main() -> int:
                                  f"{name}:2", input_text="hello\n"),
                          IO_SUCCESS, IO_STDERR)
             executions += 1
+        # revise_std_io_buffered_native.cat mode "eintr": the
+        # refill read and flush write retry like the
+        # unbuffered surface above.
+        buffered_output = artifacts / f"std-io-buffered-eintr-{profile}.exe"
+        build(claw, buffered_output, artifacts, release, BUFFERED_SOURCE)
+        buffered_env = {"CAT_I70_MODE": "eintr"}
+        expect_exact(f"{profile} std.io buffered control",
+                     execute(buffered_output, artifacts, interposer,
+                             None, input_text="hello\n",
+                             extra_env=buffered_env),
+                     BUFFERED_SUCCESS)
+        executions += 1
+        for name in ("stdin", "stdout"):
+            expect_exact(
+                f"{profile} std.io buffered {name} EINTR x2 retried",
+                execute(buffered_output, artifacts, interposer,
+                        f"{name}:2", input_text="hello\n",
+                        extra_env=buffered_env),
+                BUFFERED_SUCCESS)
+            executions += 1
 
     print(
         f"[eintr-fault/pass] {executions} exact executions "
         "(debug+release): open/write/lseek/read/unlink and "
-        "std.io stdin/stdout EINTR retried, close EINTR "
+        "std.io stdin/stdout (unbuffered and buffered) EINTR "
+        "retried, close EINTR "
         "reported as close_failed(4), std.io closed "
         "descriptors as read_failed(9)/write_failed(9)"
     )
