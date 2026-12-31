@@ -1,6 +1,7 @@
 #include "claw_driver/workspace/workspace_internal.h"
 
 #include "claw_frontend/ast/ast.h"
+#include "claw_semantic/type_checking/drop_replace_summary.h"
 
 #include <functional>
 #include <unordered_set>
@@ -23,6 +24,34 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
         exportCache[key] = summary;
         return summary;
     }
+
+    // Whole-value may-replace summaries for every body
+    // in this module (integrasi70), to a fixpoint over
+    // the proven summaries of the callees this module
+    // imports, so an exported helper that only mutates
+    // fields proves exact in the importer and one that
+    // replaces whole still reports CAT0109 in a `drop`
+    // there. Stamped on each exported signature below;
+    // the same walker reports `drop` bodies in sema.
+    const DropReplaceSummaries dropReplaceSummaries =
+        computeDropReplaceSummaries(
+            unit.ast.get(),
+            dropReplaceContextFromImports(
+                unit.importedBindings));
+    const auto stampMayReplace =
+        [&dropReplaceSummaries](FunctionSignature& signature,
+                                const FnDecl* fn) {
+            if (!fn || !fn->body) {
+                return;
+            }
+            const auto found =
+                dropReplaceSummaries.byDecl.find(fn);
+            if (found == dropReplaceSummaries.byDecl.end()) {
+                return;
+            }
+            signature.mayReplaceParams = found->second;
+            signature.mayReplaceProven = true;
+        };
 
     TypeCatalog catalog = buildExportTypeCatalog(unit);
     std::vector<Diagnostic> diagnostics;
@@ -499,6 +528,7 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
                 : makePlainResolvedType("Unit");
             populateFunctionScopeMetadata(signature);
             deriveExportedViewReturnSource(signature, fn, "", walkContext);
+            stampMayReplace(signature, fn);
             // Same as exported methods below: an imported
             // `@deprecated` share fn warns at the call site
             // (CAT0118) in the importing module.
@@ -817,6 +847,7 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
             }
             populateFunctionScopeMetadata(signature);
             deriveExportedViewReturnSource(signature, method.get(), impl->typeName, walkContext);
+            stampMayReplace(signature, method.get());
             signature.isDeprecated = method->hasAnnotation("deprecated");
             signature.identity =
                 moduleName + "::" + impl->typeName + "." + method->name;

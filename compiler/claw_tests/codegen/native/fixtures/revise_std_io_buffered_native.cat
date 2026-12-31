@@ -1,0 +1,329 @@
+// std.io buffered streams (i70): BufferedReader read_line /
+// read_bytes and BufferedWriter write_text / write_bytes /
+// flush / flush-on-drop over descriptors 0/1/2. The runner
+// drives this fixture with CAT_I70_MODE selecting the
+// scenario and controlled stdin bytes (multi-line, CRLF,
+// no final newline, immediate EOF, lines and multibyte
+// characters split across the 8192-byte refill boundary,
+// invalid UTF-8, binary read_bytes, writer ordering against
+// println, auto-flush and bypass above 8192 bytes, closed
+// descriptors) in debug, release and the whole-program
+// sanitizer merge; the EINTR fault suite drives mode
+// "eintr" under the LD_PRELOAD interposer. With no
+// CAT_I70_MODE in the environment it prints the idle line
+// the plain admitted sweep pins, without touching stdin.
+import std.io.{ BufferedReader, BufferedWriter, stdin_reader, stdout_writer, stderr_writer, stderr_write_text }
+import std.process.{ env_get }
+import std.string.{ StringBuilder }
+import std.fs.{ IoError }
+
+foreign c {
+    fn close(fd: int32) -> int32
+}
+
+// Print one read_line result; returns false only at clean
+// EOF, so the lines loop continues past an invalid line.
+fn report_line(result: result[maybe[string], IoError]) -> bool {
+    pick result {
+        Fail(e) {
+            println(f"line fail={e.show()} category={e.category().show()}")
+            return true
+        }
+        Ok(found) {
+            pick found {
+                None {
+                    println("line none")
+                    return false
+                }
+                Some(text) {
+                    var sum: usize = 0
+                    val view = text.as_str()
+                    scan byte over view {
+                        sum += byte as usize
+                    }
+                    println(f"line len={text.len()} sum={sum} text={text}")
+                    return true
+                }
+            }
+        }
+    }
+}
+
+fn report_bytes(label: ref str, result: result[vec[uint8], IoError]) {
+    pick result {
+        Fail(e) { println(f"{label} fail={e.show()}") }
+        Ok(data) {
+            var sum: usize = 0
+            var i: usize = 0
+            loop i < data.len() {
+                sum += data[i] as usize
+                i += 1
+            }
+            var first: int32 = 0 - 1
+            var last: int32 = 0 - 1
+            if not data.is_empty() {
+                first = data[0] as int32
+                last = data[data.len() - 1] as int32
+            }
+            println(f"{label} len={data.len()} sum={sum} first={first} last={last}")
+        }
+    }
+}
+
+// A write result that must succeed silently; a failure is
+// printed where it happens so the byte order stays pinned.
+fn check_write(result: result[usize, IoError]) {
+    pick result {
+        Ok(_) {}
+        Fail(e) { println(f"write-fail={e.show()}") }
+    }
+}
+
+fn check_flush(result: result[unit, IoError]) {
+    pick result {
+        Ok(_) {}
+        Fail(e) { println(f"flush-fail={e.show()}") }
+    }
+}
+
+fn report_count(label: ref str, result: result[usize, IoError]) {
+    pick result {
+        Ok(n) { println(f"{label}={n}") }
+        Fail(e) { println(f"{label}={e.show()}") }
+    }
+}
+
+fn make_bytes(value: uint8, count: usize) -> vec[uint8] {
+    var out: vec[uint8] = vec[uint8].default()
+    var i: usize = 0
+    loop i < count {
+        out.push(value)
+        i += 1
+    }
+    return out
+}
+
+fn make_text(chunk: ref str, repeats: usize) -> string {
+    var builder = StringBuilder.new()
+    var i: usize = 0
+    loop i < repeats {
+        builder.append_str(chunk.as_str())
+        i += 1
+    }
+    return builder.finish()
+}
+
+fn run_lines() {
+    var reader = stdin_reader()
+    var more = true
+    var count: usize = 0
+    loop more and count < 16 {
+        more = report_line(reader.read_line())
+        count += 1
+    }
+    // EOF is remembered: asking again is still clean None,
+    // never a new syscall or a phantom empty line.
+    val again = report_line(reader.read_line())
+    val _ = again
+}
+
+fn run_mixed() {
+    var reader = stdin_reader()
+    val first = report_line(reader.read_line())
+    val _ = first
+    report_bytes("mixed-bytes", reader.read_bytes(3))
+    val second = report_line(reader.read_line())
+    val _ = second
+    val third = report_line(reader.read_line())
+    val _ = third
+}
+
+fn run_bytes() {
+    var reader = stdin_reader()
+    report_bytes("b3", reader.read_bytes(3))
+    report_bytes("b0", reader.read_bytes(0))
+    report_bytes("b15000a", reader.read_bytes(15000))
+    report_bytes("b15000b", reader.read_bytes(15000))
+}
+
+fn run_writer() {
+    println("before")
+    var writer = stdout_writer()
+    var err = stderr_writer()
+    report_count("w-text", writer.write_text("buf-a\n"))
+    println("middle")
+    val flushed = writer.flush()
+    pick flushed {
+        Ok(_) { println("flush=ok") }
+        Fail(e) { println(f"flush={e.show()}") }
+    }
+    check_flush(writer.flush())
+    println("after-flush")
+    var payload: vec[uint8] = vec[uint8].default()
+    payload.push(66)
+    payload.push(0)
+    payload.push(67)
+    payload.push(10)
+    val payload_view = payload.span()
+    report_count("w-bytes", writer.write_bytes(payload_view))
+    report_count("w-empty", writer.write_text(""))
+    check_write(err.write_text("err-1\n"))
+    check_flush(err.flush())
+    check_write(err.write_text("err-2\n"))
+    println("end")
+    // Both writers drop here, err first (reverse declaration
+    // order): err-2 reaches stderr and the B/NUL/C bytes reach
+    // stdout after "end", with no explicit flush.
+}
+
+fn run_writer_big() {
+    var writer = stdout_writer()
+    val xs = make_bytes(120, 5000)
+    val xs_view = xs.span()
+    check_write(writer.write_bytes(xs_view))
+    println("marker-1")
+    val ys = make_bytes(121, 5000)
+    val ys_view = ys.span()
+    check_write(writer.write_bytes(ys_view))
+    println("marker-2")
+    val zs = make_text("zzzzzzzzzz", 900)
+    check_write(writer.write_text(zs.as_str()))
+    println("marker-3")
+    check_write(writer.write_text("tail\n"))
+    println("end")
+    // Drop flushes "tail\n" after "end".
+}
+
+fn run_writer_exact() {
+    var writer = stdout_writer()
+    val bypass = make_bytes(97, 8192)
+    val bypass_view = bypass.span()
+    check_write(writer.write_bytes(bypass_view))
+    println("bypass-marker")
+    val half = make_bytes(99, 4096)
+    val half_view = half.span()
+    check_write(writer.write_bytes(half_view))
+    check_write(writer.write_bytes(half_view))
+    println("exact-marker")
+    check_write(writer.write_text("b\n"))
+    println("exact-end")
+    // A single write of exactly 8192 bytes bypasses the
+    // buffer and lands before "bypass-marker"; two writes
+    // accumulating to exactly 8192 stay buffered past
+    // "exact-marker" until the next write flushes them, and
+    // the drop flushes "b\n" after "exact-end".
+}
+
+fn run_writer_assign() {
+    var writer = stdout_writer()
+    check_write(writer.write_text("one\n"))
+    writer = stdout_writer()
+    println("assign-marker")
+    check_write(writer.write_text("two\n"))
+    println("assign-end")
+    // Assign-over dropped the first writer and flushed
+    // "one\n" before "assign-marker"; the second writer's
+    // drop flushes "two\n" after "assign-end".
+}
+
+fn run_boundary() {
+    var reader = stdin_reader()
+    report_bytes("b8192", reader.read_bytes(8192))
+    val first = report_line(reader.read_line())
+    val _ = first
+    val second = report_line(reader.read_line())
+    val _ = second
+    val third = report_line(reader.read_line())
+    val _ = third
+}
+
+fn note_stderr(text: ref str) {
+    val sent = stderr_write_text(text.as_str())
+    pick sent {
+        Ok(_) {}
+        Fail(_) {}
+    }
+}
+
+fn run_closed() {
+    var closed: int32 = 0
+    raw { closed = close(0) }
+    if closed != 0 { println("close-stdin=failed") }
+    var reader = stdin_reader()
+    val more = report_line(reader.read_line())
+    val _ = more
+    var writer = stdout_writer()
+    check_write(writer.write_text("gone\n"))
+    raw { closed = close(1) }
+    val flushed = writer.flush()
+    pick flushed {
+        Ok(_) { note_stderr("flush-closed=ok\n") }
+        Fail(e) {
+            val note = f"flush-closed={e.show()} category={e.category().show()}\n"
+            note_stderr(note.as_str())
+        }
+    }
+    drop_into_closed()
+    note_stderr("drop-closed=ignored\n")
+}
+
+fn drop_into_closed() {
+    var dropper = stdout_writer()
+    check_write(dropper.write_text("gone-too\n"))
+    // Drop flushes into the closed descriptor and ignores
+    // the failure; the program still exits cleanly.
+}
+
+fn run_eintr() {
+    var writer = stdout_writer()
+    check_write(writer.write_text("i67-eintr-io\n"))
+    check_flush(writer.flush())
+    var reader = stdin_reader()
+    val more = report_line(reader.read_line())
+    val _ = more
+}
+
+fn main() {
+    val mode = env_get("CAT_I70_MODE")
+    var mode_text = "".to_string()
+    var active = false
+    pick mode {
+        Fail(e) { println(e.show()) }
+        Ok(found) {
+            pick found {
+                Some(value) {
+                    mode_text = value
+                    active = true
+                }
+                None {}
+            }
+        }
+    }
+    if not active {
+        println("idle")
+        return
+    }
+    if mode_text.as_str() == "lines" {
+        run_lines()
+    } else if mode_text.as_str() == "mixed" {
+        run_mixed()
+    } else if mode_text.as_str() == "bytes" {
+        run_bytes()
+    } else if mode_text.as_str() == "writer" {
+        run_writer()
+    } else if mode_text.as_str() == "writer-big" {
+        run_writer_big()
+    } else if mode_text.as_str() == "writer-exact" {
+        run_writer_exact()
+    } else if mode_text.as_str() == "writer-assign" {
+        run_writer_assign()
+    } else if mode_text.as_str() == "boundary" {
+        run_boundary()
+    } else if mode_text.as_str() == "closed" {
+        run_closed()
+    } else if mode_text.as_str() == "eintr" {
+        run_eintr()
+    } else {
+        println(f"unknown-mode={mode_text}")
+    }
+}

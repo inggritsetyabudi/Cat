@@ -57,6 +57,7 @@ set(CLAW_FRONTEND_SOURCES
     compiler/claw_semantic/type_checking/sema/sema_declaration_analysis.cpp
     compiler/claw_semantic/type_checking/sema/sema_blocks.cpp
     compiler/claw_semantic/type_checking/sema/sema_statements.cpp
+    compiler/claw_semantic/type_checking/drop_replace_summary.cpp
     compiler/claw_semantic/type_checking/sema/sema_drop_replace.cpp
     compiler/claw_semantic/type_checking/sema/sema_expressions.cpp
     compiler/claw_semantic/type_checking/sema/sema_operator_expressions.cpp

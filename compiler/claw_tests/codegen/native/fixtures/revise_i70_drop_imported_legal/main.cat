@@ -1,0 +1,12 @@
+import src.lib.{ Guard, guard_id, make_guard }
+
+fn main() -> Int32 {
+    if true {
+        val guard: Guard = make_guard(1)
+        println(guard_id(ref guard))
+        println("guard-live")
+    }
+    println("after-guard")
+    println("done")
+    return 0
+}

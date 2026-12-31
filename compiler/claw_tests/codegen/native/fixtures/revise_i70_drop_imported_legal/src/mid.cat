@@ -1,0 +1,20 @@
+// Integrasi70: transitive forwarding across modules.
+// The summary fixpoint composes helper.cat's proven
+// summaries through these bodies, so forwarding the
+// whole value to a field-only helper stays exact and
+// forwarding it to a replacing helper (the bad
+// fixture) still reports exactly one CAT0109.
+import src.base.{ Inner, sentinel_inner }
+import src.helper.{ replace_any, touch }
+
+share fn forward_touch[T](value: ref mut T) {
+    touch(value)
+}
+
+share fn forward_sentinel(inner: ref mut Inner) {
+    sentinel_inner(inner)
+}
+
+share fn forward_replace[T](value: ref mut T, replacement: T) {
+    replace_any(value, replacement)
+}

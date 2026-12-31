@@ -1,0 +1,14 @@
+// A BufferedReader is move-only: consuming it twice is a
+// use-of-moved error, so two owners can never drain the
+// same buffered bytes.
+import std.io.{ BufferedReader, stdin_reader }
+
+fn take(reader: BufferedReader) {
+    println("taken")
+}
+
+fn main() {
+    val reader = stdin_reader()
+    take(reader)
+    take(reader)
+}
