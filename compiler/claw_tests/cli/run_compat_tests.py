@@ -87,7 +87,7 @@ def main() -> int:
         root = Path(temporary)
 
         result = suite.single(root, "since_ok.cat", """
-@since(version = "0.4.0", edition = "2026", description = "new api")
+@since(version = "0.4.0", edition = "0.4", description = "new api")
 fn fresh() -> Int32 { return 1 }
 @deprecated(since = "0.4.0", removed_in = "0.5.0", replacement = "fresh", description = "use fresh")
 fn old() -> Int32 { return 2 }
@@ -108,27 +108,38 @@ fn main() -> Int32 { println(future()) return 0 }
                       "@since newer than the edition target is CAT0120", result)
 
         since_main = """
-@since(version = "0.4.0", edition = "2026")
+@since(version = "0.4.0", edition = "0.4")
 fn fresh() -> Int32 { return 1 }
 fn main() -> Int32 { println(fresh()) return 0 }
 """
-        folder = suite.project(root, "p2025", "2025", since_main)
+        folder = suite.project(root, "p03", "0.3", since_main)
         result = suite.run("check", str(folder))
         suite.require(result.returncode != 0 and "error[CAT0120]" in result.stderr
-                      and "2025" in result.stderr and "2026" in result.stderr,
-                      "edition 2025 project cannot use a 0.4.0/2026 API", result)
-        folder = suite.project(root, "p2026", "2026", since_main)
+                      and "0.3" in result.stderr and "0.4" in result.stderr,
+                      "edition 0.3 project cannot use a 0.4.0/0.4 API", result)
+        folder = suite.project(root, "p04", "0.4", since_main)
         result = suite.run("check", str(folder))
-        suite.require(result.returncode == 0, "edition 2026 project can use a 0.4.0 API", result)
+        suite.require(result.returncode == 0, "edition 0.4 project can use a 0.4.0 API", result)
         folder = suite.project(root, "pnone", None, since_main)
         result = suite.run("check", str(folder))
         suite.require(result.returncode == 0,
                       "absent edition defaults to the current edition", result)
-        folder = suite.project(root, "pbad", "2099", "fn main() -> Int32 { return 0 }\n")
+        folder = suite.project(root, "pbad", "0.9", "fn main() -> Int32 { return 0 }\n")
         result = suite.run("check", str(folder))
-        suite.require(result.returncode != 0 and "2099" in result.stderr
-                      and "2026" in result.stderr,
+        suite.require(result.returncode != 0 and "0.9" in result.stderr
+                      and "0.4" in result.stderr,
                       "unknown edition is an error naming the known editions", result)
+        # While Cat is 0.x editions are named by language
+        # version; annual names start at 1.0, so a year is not
+        # an edition alias.
+        folder = suite.project(root, "pyear", "2026",
+                               "fn main() -> Int32 { return 0 }\n")
+        result = suite.run("check", str(folder))
+        suite.require(result.returncode != 0
+                      and "unknown project edition '2026'" in result.stderr.lower()
+                      and '"0.3", "0.4"' in result.stderr,
+                      "annual edition name is rejected while Cat is 0.x",
+                      result)
 
         result = suite.single(root, "removed.cat", """
 @deprecated(since = "0.3.0", removed_in = "0.4.0", replacement = "fresh")
@@ -160,7 +171,7 @@ fn main() -> Int32 { println(old()) return 0 }
         doc_source = root / "doc.cat"
         doc_source.write_text("""
 /// Fresh thing.
-@since(version = "0.4.0", edition = "2026", description = "brand new")
+@since(version = "0.4.0", edition = "0.4", description = "brand new")
 share fn fresh() -> Int32 { return 1 }
 /// Old thing.
 @deprecated(since = "0.4.0", removed_in = "0.5.0", replacement = "fresh", description = "migrate")
@@ -171,7 +182,7 @@ fn main() -> Int32 { return 0 }
 """, encoding="utf-8")
         result = suite.run("doc", str(doc_source))
         suite.require(result.returncode == 0 and "**Since** 0.4.0" in result.stdout
-                      and "edition 2026" in result.stdout
+                      and "edition 0.4" in result.stdout
                       and "**Deprecated** since 0.4.0, removed in 0.5.0" in result.stdout
                       and "Use `fresh` instead" in result.stdout
                       and "# undocumented_but_dated" in result.stdout,
@@ -185,11 +196,11 @@ fn main() -> Int32 { return 0 }
             "since-description-only": '@since(description = "x")\nfn f() -> Int32 { return 1 }\nfn main() -> Int32 { return f() }\n',
             "removed-not-after": '@deprecated(since = "0.5.0", removed_in = "0.5.0")\nfn f() -> Int32 { return 1 }\nfn main() -> Int32 { return f() }\n',
             "one-release": '@deprecated(since = "0.4.0", removed_in = "0.6.0")\nfn f() -> Int32 { return 1 }\nfn main() -> Int32 { return f() }\n',
-            "bad-edition": '@since(edition = "2099")\nfn f() -> Int32 { return 1 }\nfn main() -> Int32 { return f() }\n',
+            "bad-edition": '@since(edition = "0.9")\nfn f() -> Int32 { return 1 }\nfn main() -> Int32 { return f() }\n',
             "non-string": '@since(version = 4)\nfn f() -> Int32 { return 1 }\nfn main() -> Int32 { return f() }\n',
             "unknown-annotation": '@sparkle\nfn f() -> Int32 { return 1 }\nfn main() -> Int32 { return f() }\n',
             "since-on-implements": 'shape P { x: Int32 }\n@since(version = "0.4.0")\nimplements P { fn get(self: ref) -> Int32 { return self.x } }\nfn main() -> Int32 { return 0 }\n',
-            "edition-version-mismatch": '@since(version = "0.4.0", edition = "2025")\nfn f() -> Int32 { return 1 }\nfn main() -> Int32 { return f() }\n',
+            "edition-version-mismatch": '@since(version = "0.4.0", edition = "0.3")\nfn f() -> Int32 { return 1 }\nfn main() -> Int32 { return f() }\n',
         }
         for name, source in negatives.items():
             result = suite.single(root, f"neg_{name}.cat", source)
@@ -218,7 +229,7 @@ fn main() -> Int32 { val p: Future = Future { x: 1 } println(p.x) return 0 }
                       "@since shape newer than the edition is CAT0120", result)
 
         folder = suite.project(
-            root, "pimp", "2026",
+            root, "pimp", "0.4",
             "import src.lib.{ old_add }\nfn main() -> Int32 { println(old_add(1, 2)) return 0 }\n",
             lib='@deprecated(since = "0.4.0", removed_in = "0.5.0", replacement = "add")\n'
                 'share fn old_add(a: Int32, b: Int32) -> Int32 { return a + b }\n')
@@ -247,24 +258,24 @@ fn main() -> Int32 { println(old_id(7)) return 0 }
 
         # Union with the package lanes: each package gates
         # against its own manifest edition. A dependency on
-        # edition 2025 cannot use its own 0.4.0/2026 API
-        # internally, even for a 2026 consumer; the same
-        # dependency on edition 2026 can, while a 2025
+        # edition 0.3 cannot use its own 0.4.0/0.4 API
+        # internally, even for a 0.4 consumer; the same
+        # dependency on edition 0.4 can, while a 0.3
         # consumer still cannot call the dated API directly.
         dated_lib = (
-            '@since(version = "0.4.0", edition = "2026")\n'
+            '@since(version = "0.4.0", edition = "0.4")\n'
             'share fn fresh() -> Int32 { return 1 }\n'
             'share fn use_fresh() -> Int32 { return fresh() }\n')
         for dep_edition, consumer_edition, main_source, ok, label in (
-            ("2025", "2026",
+            ("0.3", "0.4",
              "import dated.{ use_fresh }\nfn main() -> Int32 { println(use_fresh()) return 0 }\n",
-             False, "dependency gates against its own edition 2025"),
-            ("2026", "2026",
+             False, "dependency gates against its own edition 0.3"),
+            ("0.4", "0.4",
              "import dated.{ use_fresh }\nfn main() -> Int32 { println(use_fresh()) return 0 }\n",
-             True, "dependency on edition 2026 uses its 0.4.0 API"),
-            ("2026", "2025",
+             True, "dependency on edition 0.4 uses its 0.4.0 API"),
+            ("0.4", "0.3",
              "import dated.{ fresh }\nfn main() -> Int32 { println(fresh()) return 0 }\n",
-             False, "edition 2025 consumer cannot call a 0.4.0 dependency API"),
+             False, "edition 0.3 consumer cannot call a 0.4.0 dependency API"),
         ):
             case = root / f"dep_{dep_edition}_{consumer_edition}_{ok}"
             dep = case / "dated"
@@ -291,8 +302,8 @@ fn main() -> Int32 { println(old_id(7)) return 0 }
         # The bundled stdlib is the official `std` package:
         # its units gate against stdlib/claw.toml, not a
         # hard-coded current edition. A copied stdlib package
-        # declaring edition 2025 rejects an internal use of a
-        # 0.4.0/2026 API; the shipped edition 2026 accepts it.
+        # declaring edition 0.3 rejects an internal use of a
+        # 0.4.0/0.4 API; the shipped edition 0.4 accepts it.
         repo_stdlib = Path(__file__).resolve().parents[3] / "stdlib"
         uses_std = root / "uses_std.cat"
         uses_std.write_text(
@@ -300,18 +311,18 @@ fn main() -> Int32 { println(old_id(7)) return 0 }
             "fn main() -> Int32 { var b = StringBuilder.new() "
             "b.append_str(\"claw\") println(b.finish()) return 0 }\n",
             encoding="utf-8")
-        for std_edition, ok in (("2025", False), ("2026", True)):
+        for std_edition, ok in (("0.3", False), ("0.4", True)):
             copied = root / f"stdlib_{std_edition}"
             shutil.copytree(repo_stdlib, copied)
             manifest = copied / "claw.toml"
             manifest.write_text(
                 manifest.read_text(encoding="utf-8").replace(
-                    'edition = "2026"', f'edition = "{std_edition}"'),
+                    'edition = "0.4"', f'edition = "{std_edition}"'),
                 encoding="utf-8")
             gate = copied / "lib.cat"
             gate.write_text(
                 gate.read_text(encoding="utf-8")
-                + '\n@since(version = "0.4.0", edition = "2026")\n'
+                + '\n@since(version = "0.4.0", edition = "0.4")\n'
                 + 'share fn dated_probe() -> Int32 { return 1 }\n'
                 + 'share fn use_dated_probe() -> Int32 { return dated_probe() }\n',
                 encoding="utf-8")

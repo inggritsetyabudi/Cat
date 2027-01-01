@@ -375,7 +375,7 @@ def check_import_chain(label, depth, expect_rc, expect_text=None):
     with tempfile.TemporaryDirectory() as td:
         with open(os.path.join(td, "claw.toml"), "w") as fh:
             fh.write('[project]\nname = "p"\nversion = "0.1.0"\n'
-                     'edition = "2025"\nentry = "main.cat"\n\n'
+                     'edition = "0.3"\nentry = "main.cat"\n\n'
                      '[dependencies]\n')
         with open(os.path.join(td, "main.cat"), "w") as fh:
             fh.write("import work.m0.{ f0 }\n"

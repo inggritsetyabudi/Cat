@@ -688,17 +688,18 @@ shape Point {
 
 
 **Update 1 Jan 2027 (compatibility decision, ratified):** a project
-targets a language **edition** in `claw.toml` (`edition = "2025"`
-targets language version 0.3.x; `edition = "2026"` targets 0.4.x and
-is current; an absent edition defaults to the current edition so
-older projects keep working, an unknown edition is an error naming
+targets a language **edition** in `claw.toml` (`edition = "0.3"`
+targets language version 0.3.x; `edition = "0.4"` targets 0.4.x and
+is current; while Cat is 0.x editions are named by the language
+version they target and annual edition names start at 1.0; an absent
+edition defaults to the current edition so older projects keep working, an unknown edition is an error naming
 the known editions, and a standalone `.cat` file targets the current
 edition). The manifest `version` is the package's own Semantic
 Version, not the language target. Breaking changes land only in a
 major release — while Cat is 0.x the minor number is the breaking
 number — an API is deprecated for exactly one release before
 removal, and there is **no ABI promise** across releases. The closed
-annotation list gains `@since(version = "0.4.0", edition = "2026",
+annotation list gains `@since(version = "0.4.0", edition = "0.4",
 description = "...")` and the dated form
 `@deprecated(since = "0.4.0", removed_in = "0.5.0", replacement =
 "...", description = "...")` (the bare `@deprecated` stays valid):

@@ -1,7 +1,7 @@
 [project]
 name = "revise_foreign_c_link_m"
 version = "0.1.0"
-edition = "2025"
+edition = "0.3"
 
 [link]
 libraries = ["m", "m"]

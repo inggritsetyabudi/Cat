@@ -362,7 +362,7 @@ def main() -> int:
         missing = runner.artifacts / "missing-symbol"
         missing.mkdir(exist_ok=True)
         (missing / "claw.toml").write_text(
-            '[project]\nname = "missing_symbol"\nversion = "0.1.0"\nedition = "2025"\n\n'
+            '[project]\nname = "missing_symbol"\nversion = "0.1.0"\nedition = "0.3"\n\n'
             '[dependencies]\n')
         (missing / "main.cat").write_text(
             "foreign c {\n"

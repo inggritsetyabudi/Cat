@@ -203,7 +203,7 @@ def main() -> int:
     project.mkdir(exist_ok=True)
     (project / "claw.toml").write_text(
         '[project]\nname = "bare-workspace"\nversion = "0.1.0"\n'
-        'edition = "2025"\nentry = "main.cat"\n\n[dependencies]\n',
+        'edition = "0.3"\nentry = "main.cat"\n\n[dependencies]\n',
         encoding="utf-8")
     (project / "main.cat").write_text(SOURCE, encoding="utf-8")
     for argv in (["build"], ["build", "--release"], ["run"]):

@@ -79,7 +79,7 @@ def canonical_sha(root):
 
 def manifest(name, version, entry, deps=""):
     return (f'[project]\nname = "{name}"\nversion = "{version}"\n'
-            f'edition = "2026"\nentry = "{entry}"\n\n'
+            f'edition = "0.4"\nentry = "{entry}"\n\n'
             f'[dependencies]\n{deps}')
 
 def main():  # run_paw_fetch_tests.py fixture+runner in one
@@ -279,11 +279,11 @@ def main():  # run_paw_fetch_tests.py fixture+runner in one
               manifest("edapp", "0.1.0", "main.cat",
                        f'mylib = {{ git = "{my_url}", '
                        f'tag = "v0.1.0" }}\n').replace(
-                           'edition = "2026"', 'edition = "2099"'))
+                           'edition = "0.4"', 'edition = "0.9"'))
         write(base, "edapp/main.cat", "fn main() { println(1) }\n")
         r = run(paw, "fetch", str(base / "edapp"), env=env)
-        req(r.returncode != 0 and "unknown project edition '2099'"
-            in r.stderr and "2026" in r.stderr,
+        req(r.returncode != 0 and "unknown project edition '0.9'"
+            in r.stderr and "0.4" in r.stderr,
             "unknown edition rejected by paw naming known editions", r)
         req(not (base / "edapp/paw.lock").exists(),
             "unknown-edition fetch writes no paw.lock")

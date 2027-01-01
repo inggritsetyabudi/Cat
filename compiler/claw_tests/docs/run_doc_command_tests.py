@@ -150,7 +150,7 @@ def main() -> int:
         compat_source = temp / "compat.cat"
         compat_source.write_text(
             "/// Fresh thing.\n"
-            "@since(version = \"0.4.0\", edition = \"2026\", description = \"brand new\")\n"
+            "@since(version = \"0.4.0\", edition = \"0.4\", description = \"brand new\")\n"
             "share fn fresh() -> Int32 { return 1 }\n"
             "/// Old thing.\n"
             "@deprecated(since = \"0.4.0\", removed_in = \"0.5.0\", replacement = \"fresh\", description = \"migrate\")\n"
@@ -163,7 +163,7 @@ def main() -> int:
         require(result.returncode == 0, "dated share items should render successfully", result)
         require(result.stdout == (
             "# fresh\n\nFresh thing.\n\n"
-            "**Since** 0.4.0 (edition 2026). brand new\n\n"
+            "**Since** 0.4.0 (edition 0.4). brand new\n\n"
             "# old\n\nOld thing.\n\n"
             "**Deprecated** since 0.4.0, removed in 0.5.0. "
             "Use `fresh` instead. migrate\n\n"
@@ -175,7 +175,7 @@ def main() -> int:
         (gate / "src").mkdir(parents=True)
         (gate / "claw.toml").write_text(
             '[project]\nname = "gate"\nversion = "0.1.0"\n'
-            'edition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n',
+            'edition = "0.4"\nentry = "lib.cat"\n\n[dependencies]\n',
             encoding="utf-8")
         (gate / "src" / "api.cat").write_text(
             "/// Old reader.\n"

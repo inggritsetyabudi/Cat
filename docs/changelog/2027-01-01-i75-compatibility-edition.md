@@ -10,8 +10,10 @@ the accepted ledger slice is `G2-COMPAT-EDITION`.
 
 ## What landed
 
-- **Editions.** Known editions are `"2025"` (language version 0.3.x)
-  and `"2026"` (0.4.x, current). An absent `edition` defaults to the
+- **Editions.** Known editions are `"0.3"` (language version 0.3.x)
+  and `"0.4"` (0.4.x, current): while Cat is 0.x an edition is
+  named by the language version it targets, and annual edition
+  names start at 1.0 (author decision, 1 January 2027). An absent `edition` defaults to the
   current edition so older projects keep working; an unknown edition
   is a tutor error naming the known editions, never a guess.
   `claw init` writes the current edition. Each package in a
@@ -21,11 +23,11 @@ the accepted ledger slice is `G2-COMPAT-EDITION`.
   Semantic Version (`MAJOR.MINOR.PATCH`), validated as such and kept
   separate from the language target: a young package at
   `version = "0.1.0"` can use a 0.4.0 language API by declaring
-  `edition = "2026"`. One policy header
+  `edition = "0.4"`. One policy header
   (`compiler/claw_frontend/compat/compat.h`) owns the edition table,
   SemVer parsing, and the next-breaking-release rule so the parser,
   sema, the workspace loader, and `claw doc` cannot disagree.
-- **Annotations.** `@since(version = "0.4.0", edition = "2026",
+- **Annotations.** `@since(version = "0.4.0", edition = "0.4",
   description = "...")` joins the closed builtin list, and
   `@deprecated` gains the dated form
   `@deprecated(since = "0.4.0", removed_in = "0.5.0", replacement =
@@ -70,7 +72,7 @@ the accepted ledger slice is `G2-COMPAT-EDITION`.
 - New `compiler/claw_tests/cli/run_compat_tests.py`, registered in
   ctest (`compat-edition`, both build variants; the `--release`
   artifact check skips loudly on the no-LLVM variant) and in
-  `run_all_tests.sh`: edition 2025/2026/absent/unknown, `@since`
+  `run_all_tests.sh`: edition 0.3/2026/absent/unknown, `@since`
   ok/future, removal, release warning-only artifact, doc rendering,
   twelve annotation negatives, bare `@deprecated`, and
   shape/method/generic/imported gating.
@@ -116,7 +118,6 @@ frontend counted suite (2205 cases).
   naming the contract in a bound or implementation does.
 - No ABI compatibility mechanism is implemented or promised; future
   editions require a ratified table and docs update.
-- The edition→language-version mapping (`"2025"` → 0.3.x,
-  `"2026"` → 0.4.x) and the package-version/language-target
-  separation are the lane's interpretation of the decision and need
-  author ratification.
+- The edition naming (`"0.3"`/`"0.4"` while Cat is 0.x, annual
+  names from 1.0) and the package-version/language-target
+  separation were ratified by the author on 1 January 2027.

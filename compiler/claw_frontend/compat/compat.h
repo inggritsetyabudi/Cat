@@ -7,10 +7,12 @@
 // analysis (use-site gating), the workspace loader (claw.toml
 // edition), and `claw doc` can never disagree:
 //
-// - A project targets a language edition in claw.toml. Known
-//   editions map to the language version they target; an absent
-//   edition defaults to the current one so older projects keep
-//   working, and an unknown edition is an error, never a guess.
+// - A project targets a language edition in claw.toml. While Cat
+//   is 0.x an edition is named by the language version it
+//   targets (`"0.4"` is current); annual edition names start at
+//   1.0. An absent edition defaults to the current one so older
+//   projects keep working, and an unknown edition is an error,
+//   never a guess.
 // - Breaking changes land only in a major release; while Cat is
 //   0.x the minor number is the breaking number.
 // - An API is deprecated for exactly one release before removal.
@@ -93,8 +95,8 @@ struct EditionInfo {
 };
 
 inline constexpr EditionInfo kKnownEditions[] = {
-    {"2025", Version{0, 3, 0}},
-    {"2026", Version{0, 4, 0}},
+    {"0.3", Version{0, 3, 0}},
+    {"0.4", Version{0, 4, 0}},
 };
 
 inline const char* currentEdition() {
@@ -117,7 +119,7 @@ inline bool isKnownEdition(std::string_view edition) {
     return editionLanguageVersion(edition).has_value();
 }
 
-// `"2025", "2026"` for tutor diagnostics.
+// `"0.3", "0.4"` for tutor diagnostics.
 inline std::string knownEditionsList() {
     std::string list;
     for (const auto& info : kKnownEditions) {

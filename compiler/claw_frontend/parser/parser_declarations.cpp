@@ -289,7 +289,7 @@ std::string compatAnnotationError(const Annotation& annotation) {
                                            "replacement",
                                            "description"};
     const std::string form =
-        isSince ? "`@since(version = \"0.4.0\", edition = \"2026\", "
+        isSince ? "`@since(version = \"0.4.0\", edition = \"0.4\", "
                   "description = \"...\")`"
                 : "`@deprecated(since = \"0.4.0\", "
                   "removed_in = \"0.5.0\", replacement = \"...\", "
@@ -463,7 +463,7 @@ std::vector<Annotation> Parser::parseAnnotations() {
             consume(TokenKind::RParen, "Expected ')' after '@derive(...)' contracts");
         } else if (annotation.name == "since" ||
                    annotation.name == "deprecated") {
-            // `@since(version = "0.4.0", edition = "2026", ...)` /
+            // `@since(version = "0.4.0", edition = "0.4", ...)` /
             // `@deprecated(since = "0.4.0", removed_in = "0.5.0",
             // replacement = "...", ...)`: named string fields
             // only, each at most once. The bare `@deprecated`
