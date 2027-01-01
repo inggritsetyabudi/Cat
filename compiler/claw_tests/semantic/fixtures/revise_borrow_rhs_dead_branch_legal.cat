@@ -1,8 +1,8 @@
 // A provably dead branch mutating the owner stays
 // legal: the reset never runs, so the carrier written
 // through after the value is still valid. Frontend
-// only: the unreachable-branch warning promotes to a
-// release error by design.
+// only: the unreachable-branch CAT0301 warning is a
+// warning in every profile; no native case is claimed.
 fn main() -> Int32 {
     var pool: Pool[Maybe[String], 3] = Pool[Maybe[String], 3].new()
     val id = pool.alloc(Some("aa".to_string()))

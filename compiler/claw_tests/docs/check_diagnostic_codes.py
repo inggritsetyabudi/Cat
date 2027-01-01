@@ -3,8 +3,9 @@
 
 Every CATxxxx code the compiler can issue must be documented, every
 documented CAT01xx category must be issued somewhere in compiler/,
-and the retired generic semantic bucket must not reappear under
-compiler/ (dated changelogs are the only place it may survive).
+and the retired codes (the generic semantic bucket and the former
+release warning-promotion summary) must not reappear under
+compiler/ (dated changelogs are the only place they may survive).
 
 Usage: python3 compiler/claw_tests/docs/check_diagnostic_codes.py [--root DIR]
 Runs inside run_doc_tests.sh (PRD documentation tests suite).
@@ -39,6 +40,12 @@ def check(root: Path) -> list[str]:
         errors.append(
             f"retired {retired} reappeared in {issued[retired]}; "
             "semantic diagnostics carry an explicit CAT01xx category")
+    retired_summary = "CAT" + "0008"
+    if retired_summary in issued:
+        errors.append(
+            f"retired {retired_summary} reappeared in "
+            f"{issued[retired_summary]}; warnings stay warnings in "
+            "every profile, release included")
     for code in sorted(set(issued) - documented):
         errors.append(f"{code} issued in {issued[code]} but not documented in {DOC}")
     for number in range(101, 122):
@@ -59,7 +66,7 @@ def main() -> int:
         print(f"diagnostic-codes: {error}", file=sys.stderr)
     if errors:
         return 1
-    print("diagnostic-codes: documented codes match compiler codes; generic bucket retired")
+    print("diagnostic-codes: documented codes match compiler codes; retired codes absent")
     return 0
 
 

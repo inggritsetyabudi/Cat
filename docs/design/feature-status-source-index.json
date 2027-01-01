@@ -3393,6 +3393,13 @@
       "source_excerpt": "`Char` is one Unicode scalar value, not a byte"
     },
     {
+      "id": "G2-STDLIB-READDIR-METADATA",
+      "source": "PRD:22",
+      "source_anchor": "docs/design/prd/PRD.md#22-final-decisions-of-19-december-2026-13-decisions-and-the-arena-revision",
+      "requirement_description": "Bundled Cat stdlib std.fs read_dir directory listing (getdents64 into a Cat-owned confined buffer, bounds-checked Linux linux_dirent64 records, kind from the type byte with symlinks never followed, strict UTF-8 names) and metadata from one stat (size, file/dir kind, modification seconds/nanoseconds at stated Linux x86_64 offsets); public names provisional pending author ratification.",
+      "source_excerpt": "`Char` is one Unicode scalar value, not a byte"
+    },
+    {
       "id": "G2-PACKAGE-PATH",
       "source": "PRD:17",
       "source_anchor": "docs/design/prd/PRD.md#17-modularity",

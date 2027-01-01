@@ -164,7 +164,7 @@ fn main() -> Int32 { println(old()) return 0 }
             suite.require(result.returncode == 0 and output.exists()
                           and "warning[CAT0118]" in result.stderr
                           and "error[CAT0118]" not in result.stderr
-                          and "CAT0008" not in result.stderr,
+                          and "error[CAT" "0008]" not in result.stderr,
                           "deprecation stays a warning in --release and the build succeeds",
                           result)
 

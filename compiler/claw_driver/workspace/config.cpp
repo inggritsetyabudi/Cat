@@ -436,6 +436,13 @@ bool isValidGitUrl(const std::string& url, std::string* why) {
         if (schemeEnd + 3 >= url.size()) {
             return fail("has nothing after '" + scheme + "://'");
         }
+        if (url[schemeEnd + 3] == '-') {
+            // ssh reads an authority starting with '-' as an
+            // option (the -oProxyCommand shape); git refuses
+            // it today, claw refuses it by name first.
+            return fail("has an authority starting with '-', "
+                        "which ssh would read as an option");
+        }
         return true;
     }
     if (url.find("::") != std::string::npos) {

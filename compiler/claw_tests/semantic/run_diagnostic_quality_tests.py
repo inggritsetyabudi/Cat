@@ -307,8 +307,8 @@ CASES = [
      "_ { println(9) } }\n    return 0\n}\n", False,
      "warning[CAT0301]: variant 'extra' of choice 'Signal' is never used",
      (1, 37, 5), "remove the variant", "variant 'ready'"),
-    # external review round 2: an unused parameter IS dead code (CAT0301,
-    # release error); CLI.md once claimed otherwise. The only
+    # external review round 2: an unused parameter IS dead code (CAT0301
+    # warning in every profile); CLI.md once claimed otherwise. The only
     # discard spelling is exactly `_`.
     ("unused_parameter_reported",
      "fn helper(other: Int32, pid: Int32) -> Int32 {\n"

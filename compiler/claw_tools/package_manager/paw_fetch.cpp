@@ -16,7 +16,15 @@
 #include <utility>
 #include <vector>
 
-#ifndef _WIN32
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/types.h>
@@ -52,12 +60,30 @@ constexpr uint64_t kMaxTotalBytes = 256ull * 1024 * 1024;
 std::optional<std::filesystem::path> envPath(const char* name) {
     const char* value = std::getenv(name);
     if (value == nullptr || *value == '\0') return std::nullopt;
-    return std::filesystem::path(value);
+    std::string text(value);
+    // Same rule as claw: a quoted "~/..." is not expanded by
+    // the shell, so expand the one leading form here --
+    // otherwise Paw fills a literal "~" folder while claw
+    // reads the real home and finds an empty cache.
+    if (text == "~" || text.rfind("~/", 0) == 0 ||
+        text.rfind("~\\", 0) == 0) {
+        const char* home = std::getenv("HOME");
+        if (home == nullptr || *home == '\0') {
+            home = std::getenv("USERPROFILE");
+        }
+        if (home != nullptr && *home != '\0') {
+            text = std::string(home) + text.substr(1);
+        }
+    }
+    return std::filesystem::path(text);
 }
 
+// Names scratch/staged folders per process: a constant 0
+// on Windows made two concurrent fetches of one package
+// share (and delete) each other's staging tree.
 long long processId() {
 #ifdef _WIN32
-    return 0;
+    return static_cast<long long>(::GetCurrentProcessId());
 #else
     return static_cast<long long>(getpid());
 #endif
@@ -233,10 +259,18 @@ bool hasPrebuiltExtension(const std::string& relative) {
 
 // Scan a package tree under the extraction rules above and
 // return its files in canonical (byte-sorted path) order.
-// `origin` names the package in diagnostics.
+// `origin` names the package in diagnostics. A clone scratch
+// tree carries a top-level .git that is not package content;
+// a cache (or staged cache) tree must not: the checksum
+// excludes .git, so a planted one would ride along unhashed
+// inside the immutable folder. Cache trees also hold no
+// empty directories -- Paw installs files only, so an empty
+// folder is tampering, not package content.
 std::vector<TreeFile> scanTree(const std::filesystem::path& root,
-                               const std::string& origin) {
+                               const std::string& origin,
+                               bool cacheTree = false) {
     std::vector<TreeFile> files;
+    std::vector<std::string> directories;
     uint64_t totalBytes = 0;
     std::error_code ec;
     std::filesystem::recursive_directory_iterator it(
@@ -255,6 +289,16 @@ std::vector<TreeFile> scanTree(const std::filesystem::path& root,
         const std::string relative = relativePath.generic_string();
         if (relative == ".git" ||
             relative.rfind(".git/", 0) == 0) {
+            if (cacheTree) {
+                throw PawError(
+                    "cached package " + origin + " contains '" +
+                    relative +
+                    "'; Paw never caches a .git, and the tree "
+                    "checksum excludes it, so it cannot ride "
+                    "along inside the immutable cache. Hint: "
+                    "delete that cache folder and run "
+                    "`paw fetch` again to restore it.");
+            }
             if (entry.is_directory(ec)) it.disable_recursion_pending();
             continue;
         }
@@ -288,7 +332,10 @@ std::vector<TreeFile> scanTree(const std::filesystem::path& root,
                 "symlink could point outside it. Hint: replace "
                 "the symlink with the file it points at.");
         }
-        if (entry.is_directory(ec)) continue;
+        if (entry.is_directory(ec)) {
+            directories.push_back(relative);
+            continue;
+        }
         if (!entry.is_regular_file(ec)) {
             throw PawError("package " + origin +
                            " contains non-regular file '" +
@@ -336,6 +383,25 @@ std::vector<TreeFile> scanTree(const std::filesystem::path& root,
               [](const TreeFile& a, const TreeFile& b) {
                   return a.relative < b.relative;
               });
+    if (cacheTree) {
+        for (const auto& directory : directories) {
+            const std::string prefix = directory + "/";
+            const bool holdsFile = std::any_of(
+                files.begin(), files.end(),
+                [&](const TreeFile& file) {
+                    return file.relative.rfind(prefix, 0) == 0;
+                });
+            if (!holdsFile) {
+                throw PawError(
+                    "cached package " + origin +
+                    " contains empty folder '" + directory +
+                    "'; Paw installs package files only, so "
+                    "the immutable cache was modified. Hint: "
+                    "delete that cache folder and run "
+                    "`paw fetch` again to restore it.");
+            }
+        }
+    }
     return files;
 }
 
@@ -408,6 +474,13 @@ void makeReadOnly(const std::filesystem::path& root) {
 // first; failure to clean scratch is not a fetch failure.
 void removeTreeQuietly(const std::filesystem::path& root) {
     std::error_code ec;
+    // A pre-planted symlink at a scratch/staged path is
+    // unlinked itself, never walked: following it would
+    // chmod (and try to delete) whatever tree it points at.
+    if (std::filesystem::is_symlink(root, ec)) {
+        std::filesystem::remove(root, ec);
+        return;
+    }
     if (!std::filesystem::exists(root, ec)) return;
     for (const auto& entry :
          std::filesystem::recursive_directory_iterator(root, ec)) {
@@ -435,51 +508,324 @@ struct LockedPackage {
     std::set<std::string> dependencies;  // "name version" edges
 };
 
-// An existing paw.lock entry, read leniently: fetch only
-// needs the immutability check (same name+version must keep
-// its checksum), claw validates the format strictly.
+// An existing paw.lock, parsed with the same strict format
+// rules claw enforces (sorted entries, exact keys, closed
+// DAG graph). Fetch needs its checksums for the immutability
+// check (same name+version must keep its checksum), so a
+// malformed prior lock is a named error, never leniently
+// half-read: deleting a sha256 line must not turn a moved
+// tag into a silent re-pin. Re-pinning explicitly is
+// deleting paw.lock whole, as the diagnostics tutor.
 struct PriorLockEntry {
     std::string version;
+    std::string source;
     std::string sha256;
+    std::vector<std::string> dependencies;
 };
+
+bool isLowerHexOf(const std::string& text, size_t length) {
+    if (text.size() != length) return false;
+    for (const char ch : text) {
+        const bool ok = (ch >= '0' && ch <= '9') ||
+                        (ch >= 'a' && ch <= 'f');
+        if (!ok) return false;
+    }
+    return true;
+}
+
+bool isPriorLockSource(const std::string& source) {
+    if (source == "registry") return true;
+    if (source.rfind("git+", 0) != 0) return false;
+    const size_t hash = source.rfind('#');
+    if (hash == std::string::npos || hash <= 4) return false;
+    if (!isLowerHexOf(source.substr(hash + 1), 40)) return false;
+    const std::string url = source.substr(4, hash - 4);
+    if (url.empty() || url.front() == '-') return false;
+    for (const char ch : url) {
+        const auto byte = static_cast<unsigned char>(ch);
+        if (byte <= 0x20 || byte == 0x7F || ch == '"' ||
+            ch == '\'' || ch == '\\' || ch == '#') {
+            return false;
+        }
+    }
+    const size_t schemeEnd = url.find("://");
+    if (schemeEnd != std::string::npos) {
+        const std::string scheme = url.substr(0, schemeEnd);
+        if (scheme != "https" && scheme != "http" &&
+            scheme != "git" && scheme != "ssh" &&
+            scheme != "file") {
+            return false;
+        }
+        const size_t authority = schemeEnd + 3;
+        return authority < url.size() && url[authority] != '-';
+    }
+    return url.find("::") == std::string::npos;
+}
 
 std::map<std::string, PriorLockEntry> readPriorLock(
     const std::filesystem::path& lockPath) {
     std::map<std::string, PriorLockEntry> entries;
     std::error_code ec;
-    if (!std::filesystem::is_regular_file(lockPath, ec)) return entries;
-    const std::string text = readFileBytes(lockPath);
-    std::string name;
-    PriorLockEntry current;
-    const auto flush = [&]() {
-        if (!name.empty() && !current.version.empty() &&
-            !current.sha256.empty()) {
-            entries[name] = current;
+    if (!std::filesystem::is_regular_file(lockPath, ec)) {
+        if (std::filesystem::exists(
+                std::filesystem::symlink_status(lockPath, ec))) {
+            throw PawError(
+                "existing paw.lock at '" + lockPath.string() +
+                "' is not a regular file. Hint: remove that "
+                "entry and run `paw fetch` to regenerate "
+                "paw.lock.");
         }
-        name.clear();
-        current = PriorLockEntry{};
+        return entries;
+    }
+    const std::string text = readFileBytes(lockPath);
+    const auto fail = [&lockPath](size_t line,
+                                  const std::string& message) {
+        throw PawError(
+            "existing paw.lock at '" + lockPath.string() +
+            "' is invalid (line " + std::to_string(line) +
+            "): " + message +
+            " Hint: paw.lock is written by Paw and its "
+            "checksums are what make a moved tag a named "
+            "conflict, so fetch never half-reads a malformed "
+            "lock. Restore paw.lock from version control, or "
+            "delete it whole and run `paw fetch` to re-pin "
+            "explicitly.");
     };
+    const auto parseString = [](const std::string& value,
+                                std::string* out) {
+        if (value.size() < 2 || value.front() != '"' ||
+            value.back() != '"') {
+            return false;
+        }
+        const std::string inner = value.substr(1, value.size() - 2);
+        if (inner.find_first_of("\"\\") != std::string::npos) {
+            return false;
+        }
+        *out = inner;
+        return true;
+    };
+
+    bool sawVersion = false;
+    std::string currentName;
+    PriorLockEntry current;
+    bool inEntry = false;
+    bool seenName = false, seenVersion = false, seenSource = false,
+         seenSha = false, seenDeps = false;
+    const auto finishEntry = [&](size_t line) {
+        if (!inEntry) return;
+        if (!seenName || !seenVersion || !seenSource || !seenSha ||
+            !seenDeps) {
+            fail(line, "a [[package]] entry is missing one of "
+                       "name, version, source, sha256, "
+                       "dependencies.");
+        }
+        if (!entries.empty() &&
+            entries.rbegin()->first >= currentName) {
+            fail(line, "entries must be sorted by package name "
+                       "and unique ('" +
+                           entries.rbegin()->first + "' before '" +
+                           currentName + "').");
+        }
+        entries[currentName] = current;
+        inEntry = false;
+    };
+
     std::istringstream lines(text);
     std::string raw;
+    size_t lineNumber = 0;
     while (std::getline(lines, raw)) {
+        ++lineNumber;
         const std::string line = trimCopy(raw);
+        if (line.empty() || line.front() == '#') continue;
         if (line == "[[package]]") {
-            flush();
+            if (!sawVersion) {
+                fail(lineNumber,
+                     "the first entry must be `version = 1`.");
+            }
+            finishEntry(lineNumber);
+            currentName.clear();
+            current = PriorLockEntry{};
+            seenName = seenVersion = seenSource = seenSha =
+                seenDeps = false;
+            inEntry = true;
             continue;
         }
         const size_t equal = line.find('=');
-        if (equal == std::string::npos) continue;
-        const std::string key = trimCopy(line.substr(0, equal));
-        std::string value = trimCopy(line.substr(equal + 1));
-        if (value.size() >= 2 && value.front() == '"' &&
-            value.back() == '"') {
-            value = value.substr(1, value.size() - 2);
+        if (equal == std::string::npos) {
+            fail(lineNumber, "expected `key = value` or "
+                             "`[[package]]`, got '" + line + "'.");
         }
-        if (key == "name") name = value;
-        if (key == "version" && !name.empty()) current.version = value;
-        if (key == "sha256") current.sha256 = value;
+        const std::string key = trimCopy(line.substr(0, equal));
+        const std::string value = trimCopy(line.substr(equal + 1));
+        if (!inEntry) {
+            if (key != "version" || sawVersion) {
+                fail(lineNumber, "only `version = 1` may appear "
+                                 "before the first [[package]].");
+            }
+            if (value != "1") {
+                fail(lineNumber,
+                     "lock format version '" + value +
+                     "' is not supported by this Paw (it writes "
+                     "version 1).");
+            }
+            sawVersion = true;
+            continue;
+        }
+        if (key == "dependencies") {
+            if (seenDeps) {
+                fail(lineNumber, "duplicate key 'dependencies'.");
+            }
+            seenDeps = true;
+            if (value.size() < 2 || value.front() != '[' ||
+                value.back() != ']') {
+                fail(lineNumber, "dependencies must be a list "
+                                 "like [\"other 0.2.0\"].");
+            }
+            const std::string inner =
+                trimCopy(value.substr(1, value.size() - 2));
+            size_t itemStart = 0;
+            while (!inner.empty() && itemStart <= inner.size()) {
+                const size_t comma = inner.find(',', itemStart);
+                const std::string item = trimCopy(inner.substr(
+                    itemStart,
+                    comma == std::string::npos
+                        ? std::string::npos
+                        : comma - itemStart));
+                std::string dep;
+                if (!parseString(item, &dep)) {
+                    fail(lineNumber, "dependency '" + item +
+                                         "' must be a quoted "
+                                         "\"name version\" pair.");
+                }
+                const size_t space = dep.find(' ');
+                if (space == std::string::npos ||
+                    !isDependencyName(dep.substr(0, space)) ||
+                    !isExactVersion(dep.substr(space + 1))) {
+                    fail(lineNumber, "dependency '" + dep +
+                                         "' must be \"name "
+                                         "MAJOR.MINOR.PATCH\".");
+                }
+                if (!current.dependencies.empty() &&
+                    current.dependencies.back() >= dep) {
+                    fail(lineNumber,
+                         "dependencies must be sorted and "
+                         "unique.");
+                }
+                current.dependencies.push_back(dep);
+                if (comma == std::string::npos) break;
+                itemStart = comma + 1;
+            }
+            continue;
+        }
+        std::string parsed;
+        if (!parseString(value, &parsed)) {
+            fail(lineNumber, "key '" + key +
+                                 "' must be a double-quoted "
+                                 "string without escapes.");
+        }
+        if (key == "name") {
+            if (seenName) fail(lineNumber, "duplicate key 'name'.");
+            seenName = true;
+            if (!isDependencyName(parsed)) {
+                fail(lineNumber, "package name '" + parsed +
+                                     "' is not a lowercase "
+                                     "dependency name.");
+            }
+            currentName = parsed;
+        } else if (key == "version") {
+            if (seenVersion) {
+                fail(lineNumber, "duplicate key 'version'.");
+            }
+            seenVersion = true;
+            if (!isExactVersion(parsed)) {
+                fail(lineNumber, "version '" + parsed +
+                                     "' is not an exact "
+                                     "MAJOR.MINOR.PATCH version.");
+            }
+            current.version = parsed;
+        } else if (key == "source") {
+            if (seenSource) {
+                fail(lineNumber, "duplicate key 'source'.");
+            }
+            seenSource = true;
+            if (!isPriorLockSource(parsed)) {
+                fail(lineNumber, "source '" + parsed +
+                                     "' must be \"registry\" or "
+                                     "\"git+<url>#<40-hex "
+                                     "revision>\" with a fetchable "
+                                     "URL.");
+            }
+            current.source = parsed;
+        } else if (key == "sha256") {
+            if (seenSha) fail(lineNumber, "duplicate key 'sha256'.");
+            seenSha = true;
+            if (!isLowerHexOf(parsed, 64)) {
+                fail(lineNumber, "sha256 must be 64 lowercase "
+                                 "hex digits.");
+            }
+            current.sha256 = parsed;
+        } else {
+            fail(lineNumber, "unknown key '" + key +
+                                 "' in [[package]] (keys are "
+                                 "name, version, source, sha256, "
+                                 "dependencies).");
+        }
     }
-    flush();
+    finishEntry(lineNumber);
+    if (!sawVersion) {
+        fail(1, "the first entry must be `version = 1`.");
+    }
+    // Closed graph, no self-dependency, DAG -- same rules as
+    // claw, checked iteratively so a tampered deep chain is
+    // a named error, not stack depth.
+    for (const auto& [name, entry] : entries) {
+        for (const auto& dep : entry.dependencies) {
+            const size_t space = dep.find(' ');
+            const std::string depName = dep.substr(0, space);
+            if (depName == name) {
+                fail(1, "package '" + name +
+                            "' depends on itself.");
+            }
+            const auto it = entries.find(depName);
+            if (it == entries.end() ||
+                it->second.version != dep.substr(space + 1)) {
+                fail(1, "package '" + name + "' depends on '" +
+                            dep +
+                            "', which paw.lock does not lock at "
+                            "that version; the lockfile must "
+                            "cover the whole graph.");
+            }
+        }
+    }
+    std::map<std::string, int> state;
+    for (const auto& [rootName, rootEntry] : entries) {
+        (void)rootEntry;
+        if (state[rootName] != 0) continue;
+        std::vector<std::pair<std::string, size_t>> stack;
+        stack.emplace_back(rootName, 0);
+        state[rootName] = 1;
+        while (!stack.empty()) {
+            auto& [name, nextDep] = stack.back();
+            const auto& deps = entries[name].dependencies;
+            if (nextDep >= deps.size()) {
+                state[name] = 2;
+                stack.pop_back();
+                continue;
+            }
+            const std::string& dep = deps[nextDep++];
+            const std::string depName =
+                dep.substr(0, dep.find(' '));
+            if (state[depName] == 1) {
+                fail(1, "the locked graph has a dependency "
+                        "cycle through '" + depName +
+                        "'; packages must form a DAG.");
+            }
+            if (state[depName] == 0) {
+                state[depName] = 1;
+                stack.emplace_back(depName, 0);
+            }
+        }
+    }
     return entries;
 }
 
@@ -503,6 +849,7 @@ class Fetcher {
                 "paw fetch <folder>.");
         }
         const Manifest root = loadManifest(manifestPath);
+        rootName_ = root.name;
         priorLock_ = readPriorLock(projectRoot_ / "paw.lock");
         // Package identity is project.name, not the folder
         // name (ratified 2027-01-01): register the root
@@ -586,9 +933,30 @@ class Fetcher {
                 "Hint: point path at the library package root "
                 "(relative to the declaring claw.toml).");
         }
-        // One name, one package: a path package and a fetched
-        // package with the same name would collide in the
-        // graph claw loads.
+        // One name, one package, in every source form and
+        // every walk order: the root project's own name, a
+        // fetched git package, and a path package at a
+        // different root are all collisions in the graph claw
+        // loads, whether or not anything imports the name.
+        if (name == rootName_) {
+            // Name both folders: package identity is
+            // project.name, so the collision is between the
+            // root project and this dependency root, not
+            // between two folder names.
+            throw PawError(
+                "dependency '" + name + "' of " + owner +
+                " at '" + root.string() +
+                "' has the root project's own name (the root "
+                "project at '" +
+                std::filesystem::weakly_canonical(
+                    std::filesystem::absolute(projectRoot_, ec),
+                    ec)
+                    .string() +
+                "'); a package cannot depend on itself. "
+                "Hint: rename one package (its project.name "
+                "and every declaration of it); one name has "
+                "one version in a graph.");
+        }
         if (locked_.count(name) != 0) {
             throw PawError(
                 "dependency '" + name +
@@ -632,8 +1000,9 @@ class Fetcher {
             if (byName->second != root) {
                 throw PawError(
                     "dependency '" + name +
-                    "' resolves to two different packages in "
-                    "one graph ('" + byName->second.string() +
+                    "' resolves to two different path "
+                    "packages in one graph ('" +
+                    byName->second.string() +
                     "' and '" + root.string() +
                     "'); a package is its project.name, not "
                     "its folder, and one project.name has one "
@@ -683,6 +1052,22 @@ class Fetcher {
                 manifest.name + " = { path = \"...\" }, or "
                 "rename the package in its claw.toml.");
         }
+        if (manifest.entry != "lib.cat" ||
+            !std::filesystem::is_regular_file(root / "lib.cat", ec)) {
+            throw PawError(
+                "path dependency '" + name + "' of " + owner +
+                " at '" + root.string() +
+                "' is not a library package (entry = \"" +
+                manifest.entry +
+                "\"); only a library package (entry = "
+                "\"lib.cat\" with a root lib.cat gate) can be "
+                "a dependency. Hint: set entry = \"lib.cat\" "
+                "in its claw.toml, or remove the dependency.");
+        }
+        // The version assertion is checked for every
+        // declaration, including a diamond re-visit: load
+        // order must never decide whether a wrong assertion
+        // passes (same rule as claw).
         if (!spec.version.empty() &&
             spec.version != manifest.version) {
             throw PawError(
@@ -700,22 +1085,48 @@ class Fetcher {
         note_("path dependency " + name + " " + manifest.version +
               " (local, not fetched)");
         pathStack_.emplace_back(name, root);
-        walkManifest(manifest, root, "'" + name + "'");
+        try {
+            walkManifest(manifest, root, "'" + name + "'");
+        } catch (...) {
+            pathStack_.pop_back();
+            throw;
+        }
         pathStack_.pop_back();
     }
 
     void fetchGit(const std::string& name, const DependencySpec& spec,
                   const std::string& owner) {
-        // A git dependency claiming the root package's name
-        // or a path package's name collides in the graph claw
+        // One name, one package, in every walk order (the
+        // path-first order reaches here with the name already
+        // claimed by a path package or the root project).
+        if (name == rootName_) {
+            std::error_code ec;
+            throw PawError(
+                "dependency '" + name + "' of " + owner +
+                " (git = \"" + spec.git +
+                "\") has the root project's own name (the "
+                "root project at '" +
+                std::filesystem::weakly_canonical(
+                    std::filesystem::absolute(projectRoot_, ec),
+                    ec)
+                    .string() +
+                "'); a package cannot depend on itself. "
+                "Hint: rename one package (its project.name "
+                "and every declaration of it); one name has "
+                "one version in a graph.");
+        }
+        // A git dependency claiming a path package's name
+        // collides in the graph claw
         // loads, whichever declaration is walked first; name
         // both sides before any clone starts.
         const auto pathClaim = pathPackagesByName_.find(name);
         if (pathClaim != pathPackagesByName_.end()) {
             throw PawError(
                 "dependency '" + name + "' of " + owner +
-                " is declared as a git dependency (" + spec.git +
-                ") but the graph already holds package '" + name +
+                " is declared both as a path dependency ('" +
+                pathClaim->second.string() +
+                "') and as a git dependency (" + spec.git +
+                "); the graph already holds package '" + name +
                 "' at '" + pathClaim->second.string() +
                 "'; a package is its project.name, not its "
                 "folder, and one project.name has one package "
@@ -813,8 +1224,25 @@ class Fetcher {
                            "; refusing a different pin than "
                            "declared.");
         }
-        gitOrFail({"git", "-C", scratch.string(), "checkout",
-                   "--quiet", "--detach", revision},
+        // Extract the exact committed blobs: a package's
+        // .gitattributes (ident, text/eol, filter) and the
+        // user's git config (core.autocrlf) must not rewrite
+        // source between the repository and the cache, or
+        // the same pin would checksum differently on
+        // different machines. $GIT_DIR/info/attributes has
+        // the highest attribute precedence, so unsetting the
+        // transforming attributes there makes checkout
+        // byte-exact; the -c pins cover config-driven
+        // conversion for anything attributes do not name.
+        {
+            const auto infoDir = scratch / ".git" / "info";
+            std::filesystem::create_directories(infoDir, ec);
+            writeFileBytes(infoDir / "attributes",
+                           "* -text -ident -filter -eol\n");
+        }
+        gitOrFail({"git", "-c", "core.autocrlf=false", "-c",
+                   "core.eol=lf", "-C", scratch.string(),
+                   "checkout", "--quiet", "--detach", revision},
                   "checking out " + pin + " of dependency '" + name +
                       "'");
 
@@ -931,11 +1359,26 @@ class Fetcher {
         const auto destination =
             cacheRoot_ / (name + "-" + version + "-" + sha256);
         std::error_code ec;
+        if (std::filesystem::is_symlink(destination, ec) ||
+            (std::filesystem::exists(destination, ec) &&
+             !std::filesystem::is_directory(destination, ec))) {
+            // The checksum-named cache folder must be a real
+            // folder Paw installed, never a link out of the
+            // cache (claw refuses a symlinked cache root too)
+            // or a stray file squatting on the name.
+            throw PawError(
+                "cached package '" + name + " " + version +
+                "' at '" + destination.string() +
+                "' is not a real cache folder (it is a link "
+                "or a file); the immutable cache was "
+                "modified. Hint: delete that entry and run "
+                "`paw fetch` again to restore it.");
+        }
         if (std::filesystem::is_directory(destination, ec)) {
             // Idempotent re-fetch: the cached tree must still
             // hash to the checksum its folder name claims.
             const std::vector<TreeFile> cachedFiles =
-                scanTree(destination, "'" + name + "' (cache)");
+                scanTree(destination, "'" + name + "' (cache)", true);
             const std::string cachedSha = treeChecksum(cachedFiles);
             if (cachedSha != sha256) {
                 throw PawError(
@@ -983,7 +1426,7 @@ class Fetcher {
         // Verify the staged copy before it becomes the cache:
         // what is renamed in must hash to the pinned checksum.
         const std::string stagedSha =
-            treeChecksum(scanTree(staged, "'" + name + "' (staged)"));
+            treeChecksum(scanTree(staged, "'" + name + "' (staged)", true));
         if (stagedSha != sha256) {
             throw PawError(
                 "staged copy of '" + name +
@@ -997,7 +1440,7 @@ class Fetcher {
             // first; that is success if it verifies.
             if (std::filesystem::is_directory(destination, ec)) {
                 const std::string cachedSha = treeChecksum(
-                    scanTree(destination, "'" + name + "' (cache)"));
+                    scanTree(destination, "'" + name + "' (cache)", true));
                 if (cachedSha == sha256) {
                     ++cached_;
                     note_("cached " + name + " " + version +
@@ -1038,8 +1481,69 @@ class Fetcher {
             (void)name;
         }
         const auto lockPath = projectRoot_ / "paw.lock";
-        const auto stagedPath = projectRoot_ / "paw.lock.tmp";
-        writeFileBytes(stagedPath, text);
+        // Stage beside the lock and rename over it, but
+        // never through a pre-planted name: a cloned project
+        // could carry a paw.lock.tmp symlink pointing at a
+        // file outside the project, and truncating through
+        // it would destroy that file. The staged file is
+        // created exclusively (O_EXCL, no follow) under a
+        // per-process name, retrying past collisions.
+        std::filesystem::path stagedPath;
+        bool stagedWritten = false;
+        for (int attempt = 0; attempt < 100 && !stagedWritten;
+             ++attempt) {
+            stagedPath = projectRoot_ /
+                ("paw.lock.tmp-" + std::to_string(processId()) +
+                 "-" + std::to_string(++scratchCounter_));
+#ifdef _WIN32
+            std::error_code existsEc;
+            if (std::filesystem::exists(
+                    std::filesystem::symlink_status(stagedPath,
+                                                    existsEc))) {
+                continue;
+            }
+            writeFileBytes(stagedPath, text);
+            stagedWritten = true;
+#else
+            const int fd = ::open(stagedPath.c_str(),
+                                  O_WRONLY | O_CREAT | O_EXCL |
+                                      O_NOFOLLOW,
+                                  0644);
+            if (fd < 0) {
+                if (errno == EEXIST) continue;
+                throw PawError("cannot write paw.lock at '" +
+                               lockPath.string() + "': " +
+                               std::strerror(errno) + ".");
+            }
+            size_t written = 0;
+            bool writeOk = true;
+            while (written < text.size()) {
+                const ssize_t chunk = ::write(
+                    fd, text.data() + written,
+                    text.size() - written);
+                if (chunk <= 0) {
+                    if (errno == EINTR) continue;
+                    writeOk = false;
+                    break;
+                }
+                written += static_cast<size_t>(chunk);
+            }
+            const int closeResult = ::close(fd);
+            if (!writeOk || closeResult != 0) {
+                std::error_code removeEc;
+                std::filesystem::remove(stagedPath, removeEc);
+                throw PawError("cannot write paw.lock at '" +
+                               lockPath.string() + "'.");
+            }
+            stagedWritten = true;
+#endif
+        }
+        if (!stagedWritten) {
+            throw PawError("cannot write paw.lock at '" +
+                           lockPath.string() +
+                           "': no free staged file name beside "
+                           "it.");
+        }
         std::error_code ec;
         std::filesystem::rename(stagedPath, lockPath, ec);
         if (ec) {
@@ -1069,6 +1573,7 @@ class Fetcher {
         pathPackageVersionByName_;
     std::vector<std::pair<std::string, std::filesystem::path>>
         pathStack_;
+    std::string rootName_;
     size_t fetched_ = 0;
     size_t cached_ = 0;
     size_t scratchCounter_ = 0;

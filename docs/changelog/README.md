@@ -5,6 +5,7 @@ This folder holds the compiler and documentation change log by topic/date. The c
 This index is generated from file names (newest first; titles are taken from each file's first heading). Update it by regenerating, do not edit the list manually.
 ## 2027-01
 - [`2027-01-01-i75-stdlib-package.md`](./2027-01-01-i75-stdlib-package.md) — i75: the standard library is the first official package — 2027-01-01
+- [`2027-01-01-i74-release-warnings-dce.md`](./2027-01-01-i74-release-warnings-dce.md) — i74: warnings stay warnings in release, LLVM DCE owns dead code — 2027-01-01
 - [`2027-01-01-readme-fast-safe.md`](./2027-01-01-readme-fast-safe.md) — README: fast compile, safety without lifetimes, measured speed — 2027-01-01
 ## 2026-12
 - [`2026-12-31-i70-buffered-io.md`](./2026-12-31-i70-buffered-io.md) — i70 buffered `std.io`: `BufferedReader` / `BufferedWriter` (2026-12-31)

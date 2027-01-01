@@ -3451,6 +3451,32 @@
       }
     ]
   },
+  "G2-STDLIB-READDIR-METADATA": {
+    "source_anchor": "docs/design/prd/PRD.md#22-final-decisions-of-19-december-2026-13-decisions-and-the-arena-revision",
+    "fixtures": [
+      "compiler/claw_tests/codegen/native/fixtures/revise_std_fs_readdir_metadata_native.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_bad_std_fs_dir_entry_field.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_bad_std_fs_metadata_field.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"std-fs-readdir-metadata-native\": ("
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"std.fs read_dir/metadata native fixture checks\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"std.fs DirEntry private field\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"std.fs Metadata private field\""
+      }
+    ]
+  },
   "G2-PACKAGE-PATH": {
     "source_anchor": "docs/design/prd/PRD.md#17-modularity",
     "fixtures": [

@@ -1,0 +1,276 @@
+// std.fs directory listing + metadata (i74): read_dir
+// returns every entry except `.`/`..` with its name and
+// kind from the directory record itself (symlinks are
+// reported as symlinks, never followed), in OS order --
+// this fixture checks membership and kind, never order.
+// metadata is one stat call: size, file/dir kind, and the
+// modification time; a missing path is stat_failed(2),
+// unlike exists which answers Ok(false). The probe trees
+// remove themselves. With CAT_I74_MODE=links the fixture
+// lists cat-i74-ext (created by the runner with a file, a
+// directory, a symlink, and a dangling symlink); with
+// CAT_I74_MODE=nonutf8 it lists cat-i74-nonutf8 (one entry
+// whose name is not valid UTF-8) and must fail
+// invalid_utf8 instead of inventing a name.
+import std.fs.{ File, IoError, DirEntry, remove_file, exists, create_dir, remove_dir, read_dir, DirEntryKind, metadata, Metadata }
+import std.process.{ env_get }
+
+fn report_unit(label: ref str, result: result[unit, IoError]) {
+    pick result {
+        Ok(_) { println(f"{label}=ok") }
+        Fail(e) { println(f"{label}={e.show()} category={e.category().show()}") }
+    }
+}
+
+fn ignore_unit(result: result[unit, IoError]) {
+    pick result {
+        Ok(_) { }
+        Fail(_) { }
+    }
+}
+
+// The kind name of the entry called `name`, or "absent".
+fn kind_of(entries: ref vec[DirEntry], name: ref str) -> string {
+    scan entry over entries {
+        if entry.name() == name {
+            return entry.kind().show()
+        }
+    }
+    return "absent".to_string()
+}
+
+fn report_listing(label: ref str, path: ref str) {
+    val listing = read_dir(path)
+    pick listing {
+        Fail(e) { println(f"{label}={e.show()} category={e.category().show()}") }
+        Ok(entries) {
+            println(f"{label}-count={entries.len()}")
+            val kind1 = kind_of(ref entries, "alpha.txt")
+            println(f"{label}-alpha={kind1}")
+            val kind2 = kind_of(ref entries, "beta")
+            println(f"{label}-beta={kind2}")
+            val kind3 = kind_of(ref entries, "sub")
+            println(f"{label}-sub={kind3}")
+            val kind4 = kind_of(ref entries, ".hidden")
+            println(f"{label}-hidden={kind4}")
+            val kind5 = kind_of(ref entries, "sp ace")
+            println(f"{label}-space={kind5}")
+            val kind6 = kind_of(ref entries, "héllo.txt")
+            println(f"{label}-utf8={kind6}")
+            val kind7 = kind_of(ref entries, ".")
+            println(f"{label}-dot={kind7}")
+            val kind8 = kind_of(ref entries, "..")
+            println(f"{label}-dotdot={kind8}")
+            val kind9 = kind_of(ref entries, "nope")
+            println(f"{label}-missing={kind9}")
+        }
+    }
+}
+
+fn write_file(path: ref str, text: ref str) {
+    val created = File.create(path)
+    pick created {
+        Fail(e) { println(f"create-{path}={e.show()}") }
+        Ok(file) {
+            val written = file.write_text(text)
+            pick written {
+                Fail(e) { println(f"write-{path}={e.show()}") }
+                Ok(_) { }
+            }
+            report_unit("close", file.close())
+        }
+    }
+}
+
+fn main() {
+    val mode = env_get("CAT_I74_MODE")
+    pick mode {
+        Fail(e) { println(e.show()) }
+        Ok(found) {
+            pick found {
+                Some(value) {
+                    if value.as_str() == "links" {
+                        val listing = read_dir("cat-i74-ext")
+                        pick listing {
+                            Fail(e) { println(f"links={e.show()}") }
+                            Ok(entries) {
+                                println(f"links-count={entries.len()}")
+                                val kind10 = kind_of(ref entries, "good.txt")
+                                println(f"links-file={kind10}")
+                                val kind11 = kind_of(ref entries, "sub")
+                                println(f"links-dir={kind11}")
+                                val kind12 = kind_of(ref entries, "link")
+                                println(f"links-link={kind12}")
+                                val kind13 = kind_of(ref entries, "dangling")
+                                println(f"links-dangling={kind13}")
+                            }
+                        }
+                        // metadata follows the link; read_dir
+                        // above reported the link itself.
+                        val meta = metadata("cat-i74-ext/link")
+                        pick meta {
+                            Fail(e) { println(f"links-meta={e.show()}") }
+                            Ok(m) { println(f"links-meta-size={m.size()} file={m.is_file()}") }
+                        }
+                        // A pre-epoch mtime (runner-set to
+                        // -100.25s) reads back exact: negative
+                        // seconds, non-negative nanoseconds.
+                        val old = metadata("cat-i74-ext/old.txt")
+                        pick old {
+                            Fail(e) { println(f"links-old={e.show()}") }
+                            Ok(m) { println(f"links-old-sec={m.modified_seconds()} nsec={m.modified_nanoseconds()}") }
+                        }
+                        val dangling = metadata("cat-i74-ext/dangling")
+                        pick dangling {
+                            Fail(e) { println(f"links-dangling-meta={e.show()} category={e.category().show()}") }
+                            Ok(_) { println("links-dangling-meta=ok") }
+                        }
+                        return
+                    }
+                    if value.as_str() == "nonutf8" {
+                        val listing = read_dir("cat-i74-nonutf8")
+                        pick listing {
+                            Fail(e) { println(f"nonutf8={e.show()} category={e.category().show()}") }
+                            Ok(entries) { println(f"nonutf8-count={entries.len()}") }
+                        }
+                        return
+                    }
+                }
+                None { }
+            }
+        }
+    }
+
+    // Clean any leftovers from a previous run, then build
+    // the probe tree.
+    ignore_unit(remove_file("cat-i74-probe/alpha.txt"))
+    ignore_unit(remove_file("cat-i74-probe/beta"))
+    ignore_unit(remove_file("cat-i74-probe/.hidden"))
+    ignore_unit(remove_file("cat-i74-probe/sp ace"))
+    ignore_unit(remove_file("cat-i74-probe/héllo.txt"))
+    ignore_unit(remove_dir("cat-i74-probe/sub"))
+    ignore_unit(remove_dir("cat-i74-probe"))
+    report_unit("create-dir", create_dir("cat-i74-probe"))
+    report_unit("create-sub", create_dir("cat-i74-probe/sub"))
+    write_file("cat-i74-probe/alpha.txt", "hello")
+    write_file("cat-i74-probe/beta", "")
+    write_file("cat-i74-probe/.hidden", "h")
+    write_file("cat-i74-probe/sp ace", "s")
+    write_file("cat-i74-probe/héllo.txt", "héllo")
+
+    report_listing("list", "cat-i74-probe")
+    report_listing("list-slash", "cat-i74-probe/")
+
+    val file_meta = metadata("cat-i74-probe/alpha.txt")
+    pick file_meta {
+        Fail(e) { println(f"meta-file={e.show()}") }
+        Ok(m) {
+            println(f"meta-file-size={m.size()}")
+            println(f"meta-file-is-file={m.is_file()}")
+            println(f"meta-file-is-dir={m.is_dir()}")
+            println(f"meta-file-mtime-positive={m.modified_seconds() > 0}")
+            val nanos = m.modified_nanoseconds()
+            println(f"meta-file-nanos-in-range={nanos >= 0 and nanos < 1000000000}")
+        }
+    }
+    val utf8_meta = metadata("cat-i74-probe/héllo.txt")
+    pick utf8_meta {
+        Fail(e) { println(f"meta-utf8={e.show()}") }
+        Ok(m) { println(f"meta-utf8-size={m.size()}") }
+    }
+    val dir_meta = metadata("cat-i74-probe/sub")
+    pick dir_meta {
+        Fail(e) { println(f"meta-dir={e.show()}") }
+        Ok(m) {
+            println(f"meta-dir-is-dir={m.is_dir()}")
+            println(f"meta-dir-is-file={m.is_file()}")
+            println(f"meta-dir-size-nonneg={m.size() >= 0}")
+        }
+    }
+    val missing_meta = metadata("cat-i74-probe/nope")
+    pick missing_meta {
+        Fail(e) { println(f"meta-missing={e.show()} category={e.category().show()}") }
+        Ok(_) { println("meta-missing=ok") }
+    }
+    val bad_meta = metadata("a\0b")
+    pick bad_meta {
+        Fail(e) { println(f"meta-bad={e.show()} category={e.category().show()}") }
+        Ok(_) { println("meta-bad=ok") }
+    }
+
+    val missing_list = read_dir("cat-i74-probe/nope")
+    pick missing_list {
+        Fail(e) { println(f"list-missing={e.show()} category={e.category().show()}") }
+        Ok(entries) { println(f"list-missing-count={entries.len()}") }
+    }
+    val file_list = read_dir("cat-i74-probe/alpha.txt")
+    pick file_list {
+        Fail(e) { println(f"list-file={e.show()} category={e.category().show()}") }
+        Ok(entries) { println(f"list-file-count={entries.len()}") }
+    }
+    val bad_list = read_dir("a\0b")
+    pick bad_list {
+        Fail(e) { println(f"list-bad={e.show()} category={e.category().show()}") }
+        Ok(entries) { println(f"list-bad-count={entries.len()}") }
+    }
+    val empty_list = read_dir("cat-i74-probe/sub")
+    pick empty_list {
+        Fail(e) { println(f"list-empty={e.show()}") }
+        Ok(entries) { println(f"list-empty-count={entries.len()}") }
+    }
+
+    // Many entries: 300 files with padded names overflow
+    // one 8192-byte directory buffer, so the listing must
+    // resume across getdents calls and lose nothing.
+    ignore_unit(remove_dir("cat-i74-many"))
+    report_unit("create-many", create_dir("cat-i74-many"))
+    var i: int32 = 0
+    loop i < 300 {
+        val name = f"cat-i74-many/entry-{i}-padding-padding"
+        val created = File.create(name.as_str())
+        pick created {
+            Fail(e) { println(f"many-create-{i}={e.show()}") }
+            Ok(file) { ignore_unit(file.close()) }
+        }
+        i += 1
+    }
+    val many = read_dir("cat-i74-many")
+    pick many {
+        Fail(e) { println(f"many={e.show()}") }
+        Ok(entries) {
+            println(f"many-count={entries.len()}")
+            var total_len: usize = 0
+            var all_files = true
+            scan entry over entries {
+                total_len += entry.name().len()
+                if entry.kind().show().as_str() != "file" { all_files = false }
+            }
+            println(f"many-all-files={all_files}")
+            val kind14 = kind_of(ref entries, "entry-0-padding-padding")
+            println(f"many-first={kind14}")
+            val kind15 = kind_of(ref entries, "entry-299-padding-padding")
+            println(f"many-last={kind15}")
+            println(f"many-total-len-positive={total_len > 3000}")
+        }
+    }
+    var j: int32 = 0
+    loop j < 300 {
+        val name = f"cat-i74-many/entry-{j}-padding-padding"
+        ignore_unit(remove_file(name.as_str()))
+        j += 1
+    }
+    report_unit("remove-many", remove_dir("cat-i74-many"))
+
+    ignore_unit(remove_file("cat-i74-probe/alpha.txt"))
+    ignore_unit(remove_file("cat-i74-probe/beta"))
+    ignore_unit(remove_file("cat-i74-probe/.hidden"))
+    ignore_unit(remove_file("cat-i74-probe/sp ace"))
+    ignore_unit(remove_file("cat-i74-probe/héllo.txt"))
+    ignore_unit(remove_dir("cat-i74-probe/sub"))
+    report_unit("remove-dir", remove_dir("cat-i74-probe"))
+    val after = exists("cat-i74-probe")
+    pick after {
+        Ok(value) { println(f"exists-after={value}") }
+        Fail(e) { println(f"exists-after={e.show()}") }
+    }
+}

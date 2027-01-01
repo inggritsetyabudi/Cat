@@ -216,8 +216,9 @@ echo "[check/pass] test_frontend/revise_surface.cat"
 "$CLAW_EXE" check "$FIXTURE_DIR/revise_surface.cat"
 run_check_pass "top-level documentation comments and unchanged nested comments" "$FIXTURE_DIR/revise_doc_comments.cat"
 
-# CAT0301 dead code: warning (non-fatal) in check/debug, with the
-# exact tutor texts; the clean fixture must produce none.
+# CAT0301 dead code: warning (non-fatal) in every profile, with
+# the exact tutor texts; the clean fixture must produce none.
+# Release behavior is pinned in run_build_ux_tests.py.
 count_case
 echo "[check/warning] dead code CAT0301 scope"
 dead_code_output="$("$CLAW_EXE" check "$FIXTURE_DIR/revise_dead_code.cat" 2>&1)" || {
@@ -6498,6 +6499,16 @@ run_check_pass "std.io buffered native fixture checks" \
 # current_dir/exit (i72): the new module and surface check.
 run_check_pass "std.path/fs/process native fixture checks" \
   "$SCRIPT_DIR/../codegen/native/fixtures/revise_std_path_fs_process_native.cat"
+# std.fs directory listing + metadata (i74): the surface
+# checks, and DirEntry/Metadata fields stay private.
+run_check_pass "std.fs read_dir/metadata native fixture checks" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_std_fs_readdir_metadata_native.cat"
+run_check_fail "std.fs DirEntry private field" \
+  "$FIXTURE_DIR/revise_bad_std_fs_dir_entry_field.cat" \
+  "Field 'entry_name' of DirEntry (from std.fs) is private"
+run_check_fail "std.fs Metadata private field" \
+  "$FIXTURE_DIR/revise_bad_std_fs_metadata_field.cat" \
+  "Field 'meta_size' of Metadata (from std.fs) is private"
 run_check_fail "std.io buffered reader copy" \
   "$FIXTURE_DIR/revise_bad_std_io_buffered_reader_copy.cat" \
   "Use of moved value"

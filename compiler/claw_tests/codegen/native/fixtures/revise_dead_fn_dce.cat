@@ -1,0 +1,9 @@
+fn unused_helper() -> Int32 {
+    println("dead-fn-marker-i74")
+    return 41
+}
+
+fn main() -> Int32 {
+    println("alive")
+    return 0
+}

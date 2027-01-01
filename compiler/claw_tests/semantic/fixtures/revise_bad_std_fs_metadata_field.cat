@@ -1,0 +1,12 @@
+// Metadata fields are private to std.fs: a Metadata is
+// only constructed by asking the OS through metadata(),
+// and read through its accessors.
+import std.fs.{ metadata, Metadata }
+
+fn main() {
+    val meta = metadata(".")
+    pick meta {
+        Ok(m) { println(m.meta_size) }
+        Fail(_) { }
+    }
+}

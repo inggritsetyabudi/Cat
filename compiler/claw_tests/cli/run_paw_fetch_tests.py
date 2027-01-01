@@ -502,6 +502,273 @@ def main():  # run_paw_fetch_tests.py fixture+runner in one
             "git dep claiming root project.name rejected", r)
         print("[paw/pass] duplicate project.name graph "
               "rejected naming both paths")
+        # --- i74 hardening: source-form identity, strict
+        # prior lock, cache tamper shapes, graph identity ---
+        # A registry version declaration never matches a git
+        # lock pin carrying the same version (root, unused,
+        # and cached transitive edge forms).
+        write(base, "app/claw.toml", manifest(
+            "app", "0.1.0", "main.cat", 'mylib = "0.1.0"\n'))
+        r = run(claw, "run", str(base / "app"), env=env)
+        req(r.returncode != 0 and "different sources" in r.stderr
+            and "git" in r.stderr,
+            "version-form vs git lock rejected named", r)
+        write(base, "app/main.cat", "fn main() { println(1) }\n")
+        r = run(claw, "check", str(base / "app"), env=env)
+        req(r.returncode != 0 and "different sources" in r.stderr,
+            "unused version-form vs git lock rejected", r)
+        write(base, "app/main.cat",
+              "import mylib.{ answer }\n"
+              "fn main() { println(answer()) }\n")
+        write(base, "app/claw.toml", manifest(
+            "app", "0.1.0", "main.cat",
+            f'mylib = {{ git = "{my_url}", tag = "v0.1.0" }}\n'))
+        my_toml = my_cache / "claw.toml"
+        my_toml.chmod(0o644)
+        my_toml.write_text(manifest(
+            "mylib", "0.1.0", "lib.cat", 'otherlib = "0.2.0"\n'))
+        r = run(claw, "check", str(base / "app"), env=env)
+        req(r.returncode != 0 and "registry" in r.stderr
+            and "git pin" in r.stderr,
+            "cached version edge vs git lock rejected", r)
+        my_toml.write_text(manifest(
+            "mylib", "0.1.0", "lib.cat",
+            f'otherlib = {{ git = "{other_url}", '
+            f'tag = "v0.2.0" }}\n'))
+        my_toml.chmod(0o444)
+        r = run(claw, "check", str(base / "app"), env=env)
+        req(r.returncode == 0, "restored git graph checks exact", r)
+        print("[paw/pass] version-form vs git lock rejected "
+              "root/unused/transitive")
+
+        # A malformed paw.lock is never silently ignored,
+        # even with no locked dependency declared; Paw
+        # refuses to half-read it too (its checksums guard
+        # the moved-tag conflict), and deleting it whole is
+        # the explicit re-pin.
+        write(base, "plain/claw.toml",
+              manifest("plain", "0.1.0", "main.cat"))
+        write(base, "plain/main.cat", "fn main() { println(1) }\n")
+        write(base, "plain/paw.lock", "garbage not a lock\n")
+        r = run(claw, "check", str(base / "plain"), env=env)
+        req(r.returncode != 0 and "paw.lock" in r.stderr,
+            "malformed lock with no locked deps rejected", r)
+        r = run(paw, "fetch", str(base / "plain"), env=env)
+        req(r.returncode != 0 and "existing paw.lock" in r.stderr
+            and "invalid" in r.stderr,
+            "paw fetch refuses malformed prior lock", r)
+        (base / "plain" / "paw.lock").unlink()
+        r = run(paw, "fetch", str(base / "plain"), env=env)
+        req(r.returncode == 0 and "0 locked" in r.stdout,
+            "fetch after deleting lock writes empty graph", r)
+        r = run(claw, "check", str(base / "plain"), env=env)
+        req(r.returncode == 0, "empty lock checks exact", r)
+        # Deleting sha256 lines must not bypass immutability.
+        good_lock = (base / "app" / "paw.lock").read_text()
+        write(base, "app/paw.lock", "\n".join(
+            line for line in good_lock.splitlines()
+            if not line.startswith("sha256")) + "\n")
+        r = run(paw, "fetch", str(base / "app"), env=env)
+        req(r.returncode != 0 and "existing paw.lock" in r.stderr,
+            "prior lock without sha256 rejected, not half-read", r)
+        write(base, "app/paw.lock", good_lock)
+        print("[paw/pass] malformed prior lock named, never "
+              "half-read")
+
+        # A pre-planted paw.lock.tmp symlink (a cloned
+        # project could carry one) is never written through.
+        victim = write(base, "victim.txt", "PRECIOUS\n")
+        (base / "app" / "paw.lock.tmp").symlink_to(victim)
+        r = run(paw, "fetch", str(base / "app"), env=env)
+        req(r.returncode == 0
+            and victim.read_text() == "PRECIOUS\n"
+            and not (base / "app" / "paw.lock").is_symlink()
+            and (base / "app" / "paw.lock").read_text() == good_lock,
+            "paw.lock.tmp symlink never followed", r)
+        (base / "app" / "paw.lock.tmp").unlink()
+        print("[paw/pass] lock staging never follows a planted "
+              "symlink")
+
+        # Graph identity across source forms, every order.
+        write(base, "otherlocal/claw.toml",
+              manifest("otherlib", "0.2.0", "lib.cat"))
+        write(base, "otherlocal/lib.cat",
+              "share fn base() -> Int32 { return 1 }\n")
+        write(base, "mid2/claw.toml", manifest(
+            "mid2", "0.1.0", "lib.cat",
+            'otherlib = { path = "../otherlocal" }\n'))
+        write(base, "mid2/lib.cat",
+              "import otherlib.{ base }\n"
+              "share fn mid() -> Int32 { return base() }\n")
+        app = consumer(
+            "mixapp",
+            'mid2 = { path = "../mid2" }\n'
+            f'otherlib = {{ git = "{other_url}", '
+            f'tag = "v0.2.0" }}\n')
+        r = run(paw, "fetch", str(app), env=env)
+        req(r.returncode != 0 and "both as a path" in r.stderr,
+            "path-first then git same name rejected", r)
+        write(base, "dup1/claw.toml",
+              manifest("duplib", "0.1.0", "lib.cat"))
+        write(base, "dup1/lib.cat",
+              "share fn f() -> Int32 { return 1 }\n")
+        write(base, "dup2/claw.toml",
+              manifest("duplib", "0.2.0", "lib.cat"))
+        write(base, "dup2/lib.cat",
+              "share fn f() -> Int32 { return 2 }\n")
+        for side, dup in (("left", "dup1"), ("right", "dup2")):
+            write(base, f"{side}/claw.toml", manifest(
+                side, "0.1.0", "lib.cat",
+                f'duplib = {{ path = "../{dup}" }}\n'))
+            write(base, f"{side}/lib.cat",
+                  "import duplib.{ f }\n"
+                  f"share fn {side}() -> Int32 "
+                  "{ return f() }\n")
+        app = consumer("dupapp",
+                       'left = { path = "../left" }\n'
+                       'right = { path = "../right" }\n')
+        r = run(paw, "fetch", str(app), env=env)
+        req(r.returncode != 0 and "two different path" in r.stderr,
+            "two path packages one name rejected", r)
+        app = consumer(
+            "mylib",
+            f'mylib = {{ git = "{my_url}", tag = "v0.1.0" }}\n')
+        r = run(paw, "fetch", str(app), env=env)
+        req(r.returncode != 0 and "root project's own name"
+            in r.stderr,
+            "git dep named as root rejected", r)
+        app = consumer(
+            "assertapp",
+            'mid2 = { path = "../mid2", version = "9.9.9" }\n')
+        r = run(paw, "fetch", str(app), env=env)
+        req(r.returncode != 0 and "declares version 9.9.9"
+            in r.stderr,
+            "path version assertion checked by paw", r)
+        write(base, "pa/claw.toml", manifest(
+            "pa", "0.1.0", "lib.cat", 'pb = { path = "../pb" }\n'))
+        write(base, "pa/lib.cat",
+              "share fn a() -> Int32 { return 1 }\n")
+        write(base, "pb/claw.toml", manifest(
+            "pb", "0.1.0", "lib.cat", 'pa = { path = "../pa" }\n'))
+        write(base, "pb/lib.cat",
+              "share fn b() -> Int32 { return 2 }\n")
+        app = consumer("cycapp", 'pa = { path = "../pa" }\n')
+        r = run(paw, "fetch", str(app), env=env)
+        req(r.returncode != 0 and "cycle" in r.stderr,
+            "path dependency cycle rejected", r)
+        write(base, "tool/claw.toml",
+              manifest("tool", "0.1.0", "main.cat"))
+        write(base, "tool/main.cat", "fn main() { println(1) }\n")
+        app = consumer("toolapp", 'tool = { path = "../tool" }\n')
+        r = run(paw, "fetch", str(app), env=env)
+        req(r.returncode != 0 and "not a library package"
+            in r.stderr,
+            "path application package rejected", r)
+        print("[paw/pass] graph identity across source forms")
+
+        # Fetched manifests Paw cannot honor honestly fail
+        # fetch, never cache+lock first: [link] traversal,
+        # missing edition, ssh option-shaped authority.
+        link_repo, _ = make_repo(base, "linklib2-repo", {
+            "claw.toml": manifest(
+                "linklib2", "0.1.0", "lib.cat", "",
+                ) + '\n[link]\nlibraries = ["../evil"]\n',
+            "lib.cat": "share fn f() -> Int32 { return 1 }\n",
+        }, tag="v0.1.0")
+        app = consumer(
+            "link2app",
+            f'linklib2 = {{ git = "file://{link_repo}", '
+            f'tag = "v0.1.0" }}\n')
+        r = run(paw, "fetch", str(app), env=env)
+        req(r.returncode != 0 and "invalid library name"
+            in r.stderr,
+            "fetched [link] traversal rejected at fetch", r)
+        noed_repo, _ = make_repo(base, "noed-repo", {
+            "claw.toml": ('[project]\nname = "noed"\n'
+                          'version = "0.1.0"\n'
+                          'entry = "lib.cat"\n\n[dependencies]\n'),
+            "lib.cat": "share fn f() -> Int32 { return 1 }\n",
+        }, tag="v0.1.0")
+        app = consumer(
+            "noedapp",
+            f'noed = {{ git = "file://{noed_repo}", '
+            f'tag = "v0.1.0" }}\n')
+        r = run(paw, "fetch", str(app), env=env)
+        req(r.returncode != 0 and "edition" in r.stderr,
+            "fetched missing edition rejected at fetch", r)
+        app = consumer(
+            "sshapp",
+            'mylib = { git = "ssh://-oProxyCommand=evil@host/r", '
+            'tag = "v0.1.0" }\n')
+        r = run(paw, "fetch", str(app), env=env)
+        req(r.returncode != 0 and "authority starting" in r.stderr,
+            "ssh option authority rejected by name (paw)", r)
+        r = run(claw, "check", str(app), env=env)
+        req(r.returncode != 0 and "authority starting" in r.stderr,
+            "ssh option authority rejected by name (claw)", r)
+        print("[paw/pass] unhonorable fetched manifests fail "
+              "fetch")
+
+        # Exact committed blobs: .gitattributes transforms
+        # and a user autocrlf config never rewrite source
+        # between repository and cache.
+        ident_repo, _ = make_repo(base, "ident-repo", {
+            "claw.toml": manifest("identlib", "0.1.0", "lib.cat"),
+            ".gitattributes": "lib.cat ident text eol=crlf\n",
+            "lib.cat": "// $Id$\n"
+                       "share fn f() -> Int32 { return 1 }\n",
+        }, tag="v0.1.0")
+        app = consumer(
+            "identapp",
+            f'identlib = {{ git = "file://{ident_repo}", '
+            f'tag = "v0.1.0" }}\n')
+        gitconfig = write(base, "gitconfig",
+                          "[core]\n\tautocrlf = true\n")
+        ident_env = {"PAW_HOME": str(base / "pawhome-ident"),
+                     "CLAW_HOME": str(base / "clawhome-empty"),
+                     "GIT_CONFIG_GLOBAL": str(gitconfig)}
+        r = run(paw, "fetch", str(app), env=ident_env)
+        req(r.returncode == 0, "ident/autocrlf fetch", r)
+        ident_cache = next(
+            (base / "pawhome-ident" / "cache" / "packages")
+            .iterdir())
+        req((ident_cache / "lib.cat").read_bytes() ==
+            b"// $Id$\nshare fn f() -> Int32 { return 1 }\n",
+            "cache holds exact committed blob bytes")
+        print("[paw/pass] exact-blob extraction")
+
+        # Cache tamper shapes: planted .git, empty folder,
+        # symlinked cache root.
+        for p in sorted(my_cache.rglob("*"), reverse=True):
+            p.chmod(0o755)
+        my_cache.chmod(0o755)
+        write(my_cache, ".git/config", "[core]\n")
+        r = run(paw, "fetch", str(base / "app"), env=env)
+        req(r.returncode != 0 and ".git" in r.stderr,
+            "cache .git tamper rejected on re-fetch", r)
+        r = run(claw, "check", str(base / "app"), env=env)
+        req(r.returncode != 0 and ".git" in r.stderr,
+            "cache .git tamper rejected by claw", r)
+        shutil.rmtree(my_cache / ".git")
+        (my_cache / "emptydir").mkdir()
+        r = run(paw, "fetch", str(base / "app"), env=env)
+        req(r.returncode != 0 and "empty folder" in r.stderr,
+            "cache empty folder tamper rejected", r)
+        shutil.rmtree(my_cache / "emptydir")
+        real_my = base / "real-mylib"
+        shutil.copytree(my_cache, real_my)
+        shutil.rmtree(my_cache)
+        my_cache.symlink_to(real_my, target_is_directory=True)
+        r = run(paw, "fetch", str(base / "app"), env=env)
+        req(r.returncode != 0 and "not a real cache folder"
+            in r.stderr,
+            "symlinked cache root rejected by paw", r)
+        my_cache.unlink()
+        shutil.copytree(real_my, my_cache)
+        r = run(claw, "run", str(base / "app"), env=env)
+        req(r.returncode == 0 and r.stdout.strip() == "42",
+            "restored cache runs exact after tamper cases", r)
+        print("[paw/pass] cache tamper shapes rejected")
 
     print("Paw fetch tests passed")
     return 0

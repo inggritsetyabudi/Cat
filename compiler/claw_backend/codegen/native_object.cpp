@@ -139,8 +139,9 @@ NativeTarget createNativeTarget(bool optimize) {
     // Release dead-code elimination at link time: one section per
     // function/global lets LLD --gc-sections drop what the whole
     // program never reaches. This is LLVM/LLD DCE only; Cat's CAT0301
-    // dead-code diagnostic has already run in the frontend and its
-    // debug-warning/release-error policy is unchanged. Debug keeps
+    // dead-code diagnostic has already run in the frontend as a
+    // warning (every profile, release included) and does not
+    // reject the build. Debug keeps
     // the faithful single-section layout.
     options.FunctionSections = optimize;
     options.DataSections = optimize;

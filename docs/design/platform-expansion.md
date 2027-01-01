@@ -1,7 +1,10 @@
 # Platform expansion readiness (toward 0.4)
 
-Status as of 2026-12-30, audited on `a7882804` and re-measured in
-i68 on `895cd6c8` from a GNU/Linux x86_64 host. **Only GNU/Linux
+Status as of 2026-12-31, audited on `a7882804`, re-measured in
+i68 on `895cd6c8`, and re-audited in i74 on `1828c33d` (tree
+identical to remote main `4e1e3d7e`) from a GNU/Linux x86_64
+host. The i74 section at the end records what changed and what
+did not. **Only GNU/Linux
 x86_64 is proven.** Nothing below
 claims support for Windows, macOS, or Linux AArch64; each platform
 is claimed only after build + run + CI on a real runner of that OS,
@@ -11,8 +14,9 @@ with the Linux gate unchanged.
 
 - Target triple selection is host-driven, not hard-coded Linux:
   `nativeTargetTriple()` (`compiler/claw_backend/codegen/llvm.cpp`)
-  returns `aarch64/x86_64-apple-darwin`, `x86_64-w64-windows-gnu`,
-  or `aarch64/x86_64-unknown-linux-gnu` by host macros.
+  returns `aarch64/x86_64-apple-darwin`, `aarch64/x86_64-w64-windows-gnu` (i74: Windows ARM64 no
+  longer misreports the x86_64 triple), or
+  `aarch64/x86_64-unknown-linux-gnu` by host macros.
 - The default executable suffix is target-OS driven:
   `nativeExecutableSuffix()` returns `.exe` only on Windows;
   explicit output paths are used exactly as given.
@@ -155,6 +159,120 @@ exists on this host, so no cross-built program was run.
   layouts. Object emission and bare linking already reach
   AArch64 (above); everything after object emission is missing,
   and there is no AArch64 host or qemu here to run anything.
+
+## i74 stage-(a) re-audit (2026-12-31, measured, not support)
+
+Basis `1828c33d`, tree identical to remote main `4e1e3d7e`
+(verified by empty diff after fetching that ref; no push).
+Stage (a) means the frontend-only variant
+(`CLAW_WITHOUT_LLVM=ON`) building and passing its ctest gate
+on a real runner of the OS; nothing here ran on Windows,
+macOS, or AArch64 hardware, so no platform moved from
+unproven to proven.
+
+Fixed in i74 (non-workflow code only):
+
+- **Stdlib beside the executable now has a form per OS.**
+  `stdlibSearchRoots()` read `/proc/self/exe` behind a
+  unix-or-Apple guard: on macOS (no `/proc`) and Windows the
+  beside-the-executable roots silently never appeared, so a
+  portable layout could not find its own stdlib and only
+  `CLAW_STDLIB_DIR`/`CLAW_HOME` could save it. It now uses
+  `/proc/self/exe` on Linux, `_NSGetExecutablePath` on
+  macOS, and `GetModuleFileNameW` on Windows, canonicalized,
+  with truncation retried instead of trusted. The macOS and
+  Windows forms are compile-shaped only; they await a real
+  runner, and the probe workflows' hello smoke does not yet
+  import `std`, so it would not catch a regression here --
+  adding a `std` import to that smoke belongs with the
+  first run after this change merges.
+- **Windows ARM64 triple.** `nativeTargetTriple()` returned
+  `x86_64-w64-windows-gnu` for every Windows host; an ARM64
+  host now reports `aarch64-w64-windows-gnu`
+  (`__aarch64__`/`_M_ARM64`, both verified as predefined
+  macros of the bundled clang 23.1.3 for the Windows GNU
+  and MSVC triples). A name only: no backend follows it yet.
+- **Paw staging names on Windows.** `processId()` returned
+  a constant 0 there, so two concurrent `paw fetch` runs of
+  one package shared and deleted each other's scratch and
+  staged trees; it now uses `GetCurrentProcessId`. Git
+  fetching itself remains staged on Windows by named error.
+- **Cross-probe widened from 3 to 7 targets**, all measured
+  with the bundled LLVM 23.1.3 SDK on this host: object
+  emission and bare LLD linking succeed for
+  `aarch64-unknown-linux-gnu` (ELF64, 1,224 B),
+  `x86_64/aarch64-w64-windows-gnu` and
+  `x86_64/aarch64-pc-windows-msvc` (COFF, 1,024 B PE each),
+  and `aarch64/x86_64-apple-darwin` (Mach-O, 16,880 B /
+  8,384 B). First full-link blockers, exactly: `cannot open
+  Scrt1.o` (AArch64 Linux), `unable to find library
+  -lmingw32` (Windows GNU, both arches), `could not open
+  'libcmt.lib'` (Windows MSVC, both arches), `library not
+  found for -lSystem` (Darwin arm64), `library not found
+  for -lcrt1.o` (Darwin x86_64). No target CRT/sysroot,
+  cross stdlib headers, qemu, mingw, MSVC import libs, or
+  macOS SDK exists on this host, so no cross-built program
+  was run and no frontend source could be cross-compiled
+  here (the first missing header is the C++ standard
+  library's, before any Cat header).
+
+Audited and deliberately not half-fixed:
+
+- **Product-build gate order.** A product configure off
+  Linux x86_64 stops first in `NativeObject.cmake`
+  (native Linux x86_64, exact LLVM 23.1.3, SDK host-target
+  and archive checks), before the `native_object.cpp` host
+  gate, the runtime manifest pin, ELF-only linking/CRT
+  discovery (`Scrt1.o`/`crti.o`/`crtn.o`, GCC roots named
+  `x86_64-*`, `ld-linux-x86-64.so.2`), and the glibc x86_64
+  stack-guard layouts (SIGSEGV=11, `ucontext_t` REG_RSP at
+  160, `__libc_stack_end`). Lifting any one alone would
+  only move the failure; they lift per platform with that
+  platform's CRT/sysroot, linker driver, and guard design
+  (Darwin layouts and signal numbers; Windows vectored
+  exceptions), each proven on a real runner.
+- **Errno and stdlib libc surface.** The confined `errno()`
+  lowers to glibc `__errno_location` (Darwin: `__error`;
+  Windows UCRT: `_errno`), and `std.fs` states its Linux
+  flag values, errno numbers, `stat` buffer, `renameat`,
+  and a fixed-third-argument `open` declaration that is
+  ABI-correct on x86_64 SysV but not for Darwin ARM64
+  variadic calling. `std.path` is lexical over `/` only; a
+  backslash is an ordinary byte, so Windows path text is
+  not yet a surface decision. None of this is guessed at
+  in i74: per-OS values land with the per-OS runtime.
+- **`.exe` and packaging.** The default executable suffix
+  is target-OS driven (`.exe` on Windows only, explicit
+  paths exact), and the named-mutex project lock naming is
+  unit-tested on Linux with the `CreateMutexW` call site
+  still awaiting a Windows runner (abandoned-mutex
+  takeover and wait reporting unproven). The `.claw`
+  installer is not Windows-ready: it looks for `claw`, not
+  `claw.exe`, installs `bin/claw`, writes a POSIX `sh`
+  shim, and labels a Windows host `*-pc-windows-msvc`
+  while the compiler triple is `*-w64-windows-gnu`. That
+  is a packaging-stage design (shim form, suffix, triple
+  label), not a drive-by rename.
+- **Compiler stack.** The provisioned 512 MiB compiler
+  stack already has per-OS forms (pthread on unix/Apple,
+  `CreateThread` with `STACK_SIZE_PARAM_IS_A_RESERVATION`
+  on Windows); only the Linux form is live-proven. The
+  runtime stack guard above is a separate, generated-
+  program mechanism and remains glibc x86_64 only.
+- **Path separators in the driver** go through
+  `std::filesystem` plus the MSYS `/c/...` conversion and
+  the lock-name normalization (case fold, `/` to `\\`,
+  trailing separator); fingerprint/cache semantics on
+  case-insensitive Windows paths remain a Windows proof
+  pass, as gate 5 already states.
+
+Workflow delivery stays with the maintainer: the manual
+macOS stage-1 and Windows stage-(a) probe workflows plus
+the corrected parked-job gate are prepared as a bundle
+whose prerequisite is remote main `4e1e3d7e` exactly (the
+parked `windows-ucrt64` job in `ci.yml` stays `if: false`;
+no Windows CI is enabled by i74).
+
 
 ## Staged order
 

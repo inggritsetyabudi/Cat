@@ -61,7 +61,7 @@ const std::vector<HelpCommand>& helpCommands() {
     static const std::vector<HelpCommand> commands = {
         {"build", "build [--release] [input] [output]",
          "Compile a program into a native executable",
-         {{"--release", "Build with optimizations, stripped; warnings are errors"},
+         {{"--release", "Build with optimizations, stripped; warnings stay warnings"},
           {"-h, --help", "Print this help"}},
          {"There is one native backend and no flag selects it: LIR is built",
           "directly into an LLVM module, the runtime is emitted as LLVM IR,",
@@ -89,7 +89,7 @@ const std::vector<HelpCommand>& helpCommands() {
           "file defaults to build/<name> beside it."}},
         {"run", "run [--release] [input] [output]",
          "Build and run a project or a single .cat file",
-         {{"--release", "Build with optimizations, stripped; warnings are errors"},
+         {{"--release", "Build with optimizations, stripped; warnings stay warnings"},
           {"-h, --help", "Print this help"}},
          {"With no [input], the current folder must be a project root",
           "(claw.toml). A standalone .cat file runs directly; a folder",
@@ -105,7 +105,7 @@ const std::vector<HelpCommand>& helpCommands() {
          "Check a program for errors without building it",
          {{"-h, --help", "Print this help"}},
          {"Runs the same semantic, ownership, and MIR gates as build,",
-          "without code generation. Dead code is a warning here.",
+          "without code generation. Dead code is a warning, as in every profile.",
           "With no [input], the current folder must be a project root",
           "(claw.toml). A module file inside a project is checked in",
           "project context; a folder without claw.toml is rejected",
@@ -367,7 +367,7 @@ void printUsage(bool toStderr) {
          "Print help (also: claw <command> --help, claw help <command>)"},
         {"-V, --version", "Print the compiler version"},
         {"--release",
-         "Optimized build/run (warnings are errors); whole-program IR for llvm"},
+         "Optimized build/run; whole-program IR for llvm"},
     };
     size_t optionWidth = 0;
     for (const auto& option : options) {

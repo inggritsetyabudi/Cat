@@ -647,6 +647,42 @@ ADMITTED = {
         "category=not_found\n"
         "cwd-absolute=true\ncwd-nonempty=true\n"
         "cwd-parent-join=true\n"),
+    # std.fs directory listing + metadata (i74): read_dir
+    # membership/kind exact (OS order never relied on),
+    # metadata size/kind/mtime, named failures, 300 entries
+    # across getdents buffers. The links/nonutf8 forms
+    # (runner-created symlink tree, non-UTF-8 entry name)
+    # run in the dedicated section in main().
+    "std-fs-readdir-metadata-native": (
+        FIXTURES / "revise_std_fs_readdir_metadata_native.cat",
+        "create-dir=ok\ncreate-sub=ok\n"
+        "close=ok\nclose=ok\nclose=ok\nclose=ok\nclose=ok\n"
+        "list-count=6\nlist-alpha=file\nlist-beta=file\n"
+        "list-sub=directory\nlist-hidden=file\n"
+        "list-space=file\nlist-utf8=file\n"
+        "list-dot=absent\nlist-dotdot=absent\n"
+        "list-missing=absent\n"
+        "list-slash-count=6\nlist-slash-alpha=file\n"
+        "list-slash-beta=file\nlist-slash-sub=directory\n"
+        "list-slash-hidden=file\nlist-slash-space=file\n"
+        "list-slash-utf8=file\nlist-slash-dot=absent\n"
+        "list-slash-dotdot=absent\nlist-slash-missing=absent\n"
+        "meta-file-size=5\nmeta-file-is-file=true\n"
+        "meta-file-is-dir=false\n"
+        "meta-file-mtime-positive=true\n"
+        "meta-file-nanos-in-range=true\n"
+        "meta-utf8-size=6\nmeta-dir-is-dir=true\n"
+        "meta-dir-is-file=false\nmeta-dir-size-nonneg=true\n"
+        "meta-missing=stat_failed(2) category=not_found\n"
+        "meta-bad=bad_path category=invalid_input\n"
+        "list-missing=read_dir_failed(2) category=not_found\n"
+        "list-file=read_dir_failed(20) category=other\n"
+        "list-bad=bad_path category=invalid_input\n"
+        "list-empty-count=0\ncreate-many=ok\n"
+        "many-count=300\nmany-all-files=true\n"
+        "many-first=file\nmany-last=file\n"
+        "many-total-len-positive=true\n"
+        "remove-many=ok\nremove-dir=ok\nexists-after=false\n"),
     # F-string native lowering (PRD section 22 point 11): builtin
     # Show interpolation (every integer width incl. MIN/MAX, Bool,
     # Char UTF-8, Float32 %.9g / Float64 %.17g as print renders,
@@ -1723,8 +1759,9 @@ ADMITTED = {
     # forwarded/imported static Pool claim, a temporary
     # carrier by-value argument, and local closure assign /
     # if-merge pairs, exact in both modes. The dead-branch
-    # param store is frontend-only: its unreachable-branch
-    # warning promotes to a release error by design.
+    # param store stays frontend-only (its unreachable-branch
+    # CAT0301 warning is a warning in every profile; no native
+    # case is claimed for it here).
     "static-claim-legal": (
         FRONTEND / "revise_static_claim_legal.cat",
         "41\n1\n"),
@@ -3673,6 +3710,66 @@ def main() -> int:
             assert got == want, (
                 f"std-process-exit/{mode} mismatch: {got!r} "
                 f"expected {want!r}")
+
+        # std.fs read_dir/metadata (i74) controlled trees:
+        # cat-i74-ext holds a file, a directory, a symlink to
+        # the file, and a dangling symlink (read_dir reports
+        # both links as symlink, metadata follows the live
+        # one and fails stat_failed(2) on the dangling one);
+        # cat-i74-nonutf8 holds one entry whose name is not
+        # valid UTF-8, which must fail the listing with
+        # invalid_utf8. Both forms exact in debug and release;
+        # the trees are removed afterwards either way.
+        ext = artifacts / "cat-i74-ext"
+        nonutf8 = artifacts / "cat-i74-nonutf8"
+        for tree in (ext, nonutf8):
+            if tree.exists():
+                shutil.rmtree(tree)
+        try:
+            (ext / "sub").mkdir(parents=True)
+            (ext / "good.txt").write_bytes(b"xyz")
+            os.symlink("good.txt", ext / "link")
+            os.symlink("missing-target", ext / "dangling")
+            (ext / "old.txt").write_bytes(b"o")
+            os.utime(ext / "old.txt",
+                     ns=(-100250000000, -100250000000))
+            nonutf8.mkdir()
+            (nonutf8 / "good.txt").write_bytes(b"g")
+            fd = os.open(os.fsencode(nonutf8) + b"/bad-\xff",
+                         os.O_CREAT | os.O_WRONLY, 0o644)
+            os.close(fd)
+            for mode in ("debug", "release"):
+                exe = (artifacts /
+                       f"default-{mode}-std-fs-readdir-metadata-native.exe")
+                assert exe.is_file(), (
+                    f"std-fs-readdir-metadata {mode} binary missing")
+                for form, want in (
+                        ("links",
+                         b"links-count=5\nlinks-file=file\n"
+                         b"links-dir=directory\nlinks-link=symlink\n"
+                         b"links-dangling=symlink\n"
+                         b"links-meta-size=3 file=true\n"
+                         b"links-old-sec=-101 nsec=750000000\n"
+                         b"links-dangling-meta=stat_failed(2) "
+                         b"category=not_found\n"),
+                        ("nonutf8",
+                         b"nonutf8=invalid_utf8 "
+                         b"category=invalid_input\n")):
+                    proc = subprocess.run(
+                        [os.fsencode(exe)],
+                        env={b"PATH": os.fsencode(
+                                 os.environ.get("PATH", "")),
+                             b"CAT_I74_MODE": form.encode()},
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                        cwd=str(artifacts), timeout=60)
+                    got = (proc.returncode, proc.stdout, proc.stderr)
+                    assert got == (0, want, b""), (
+                        f"std-fs-readdir-{form}/{mode} mismatch: "
+                        f"{got!r} expected {(0, want, b'')!r}")
+        finally:
+            for tree in (ext, nonutf8):
+                if tree.exists():
+                    shutil.rmtree(tree)
 
         # Bounds defects: named fatal message and abort (SIGABRT),
         # exact stderr and empty stdout in debug and release.
