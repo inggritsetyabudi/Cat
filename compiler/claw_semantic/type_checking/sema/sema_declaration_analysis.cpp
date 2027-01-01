@@ -15,7 +15,15 @@ void SemanticAnalyzer::analyzeDecl(Decl* decl) {
         analyzeFnDecl(fn);
     } else if (auto* impl = dynamic_cast<ImplementsDecl*>(decl)) {
         for (const auto& method : impl->methods) {
+            // A generated `@constructor` body constructs its own
+            // shape: not a user use of a dated API.
+            if (method->isGeneratedConstructor) {
+                ++compatSuppressionDepth;
+            }
             analyzeFnDecl(method.get(), impl->typeName);
+            if (method->isGeneratedConstructor) {
+                --compatSuppressionDepth;
+            }
         }
     }
 }
@@ -373,6 +381,11 @@ void SemanticAnalyzer::analyzeFnDecl(FnDecl* fn, const std::string& receiverType
 
 void SemanticAnalyzer::analyzeShapeDecl(ShapeDecl* shape) {
     ShapeInfo info;
+    info.compat = shape->compatMetadata();
+    // A field naming the shape itself is the declaration, not
+    // a use of a dated API.
+    const std::string previousSuppressed = compatSuppressedTypeName;
+    compatSuppressedTypeName = shape->name;
     info.isViewShape = shape->isViewShape;
     info.scopeParamName = shape->scopeParamName;
     info.typeParams = shape->typeParams;
@@ -427,6 +440,7 @@ void SemanticAnalyzer::analyzeShapeDecl(ShapeDecl* shape) {
         }
     }
 
+    compatSuppressedTypeName = previousSuppressed;
     analysisResult.shapesByName[shape->name] = info;
     analysisResult.shapesByIdentity[nominalTypeIdentity(currentModuleName, shape->name)] = info;
     const std::string canonicalName = canonicalTypeName(shape->name);
@@ -437,6 +451,9 @@ void SemanticAnalyzer::analyzeShapeDecl(ShapeDecl* shape) {
 
 void SemanticAnalyzer::analyzeChoiceDecl(ChoiceDecl* choice) {
     ChoiceInfo info;
+    info.compat = choice->compatMetadata();
+    const std::string previousSuppressed = compatSuppressedTypeName;
+    compatSuppressedTypeName = choice->name;
     info.typeParams = choice->typeParams;
 
     std::unordered_set<std::string> localTypeParams(choice->typeParams.begin(), choice->typeParams.end());
@@ -501,6 +518,7 @@ void SemanticAnalyzer::analyzeChoiceDecl(ChoiceDecl* choice) {
         info.variantOrder.push_back(variant.tag);
     }
 
+    compatSuppressedTypeName = previousSuppressed;
     analysisResult.choicesByName[choice->name] = info;
     analysisResult.choicesByIdentity[nominalTypeIdentity(currentModuleName, choice->name)] = info;
     const std::string canonicalName = canonicalTypeName(choice->name);

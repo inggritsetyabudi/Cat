@@ -1,0 +1,4 @@
+@deprecated(since = "0.4.0", removed_in = "0.6.0")
+fn f() -> Int32 { return 1 }
+
+fn main() -> Int32 { println(f()) return 0 }

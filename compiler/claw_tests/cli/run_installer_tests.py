@@ -62,6 +62,9 @@ def main():
         req((tc1 / "bin" / "claw").is_file(), "toolchain binary")
         req((tc1 / "stdlib" / "std" / "string.cat").is_file(),
             "toolchain stdlib")
+        req((tc1 / "stdlib" / "claw.toml").is_file()
+            and (tc1 / "stdlib" / "lib.cat").is_file(),
+            "toolchain stdlib package gate files installed")
         req((home / "bin" / "claw").is_file(), "shim installed")
         req(not (home / "bin" / "claw").is_symlink(),
             "shim is a script, not a symlink")
@@ -118,6 +121,10 @@ def main():
         shutil.copytree(repo_stdlib, marker_stdlib)
         (marker_stdlib / "std" / "marker.cat").write_text(
             "share fn marker() -> Int32 { return 73 }\n")
+        # A new public stdlib module also re-exports through
+        # the package gate, like any library author.
+        with open(marker_stdlib / "lib.cat", "a") as gate:
+            gate.write("share import std.marker\n")
         stage = base / f"claw-v0.5.0-{TRIPLE}"
         stage.mkdir()
         shutil.copy2(claw, stage / "claw")

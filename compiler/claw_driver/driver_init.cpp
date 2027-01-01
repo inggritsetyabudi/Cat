@@ -1,6 +1,7 @@
 #include "claw_driver/driver_internal.h"
 
 #include "claw_driver/driver_fs.h"
+#include "claw_frontend/compat/compat.h"
 
 #include <algorithm>
 #include <cstdlib>
@@ -416,7 +417,8 @@ int executeInitPosix(const fs::path& dir, const fs::path& absoluteDir,
     }
     const std::string manifestText =
         "[project]\nname = \"" + escapeTomlBasicString(name) +
-        "\"\nversion = \"0.1.0\"\nedition = \"2025\"\n"
+        "\"\nversion = \"0.1.0\"\nedition = \"" +
+        claw::frontend::compat::currentEdition() + "\"\n"
         "entry = \"main.cat\"\n\n[dependencies]\n";
     Fd manifestFd = createFileExclusiveAt(dirFd.get(), "claw.toml", err);
     if (!manifestFd || !writeAll(manifestFd.get(), manifestText, err)) {
@@ -592,7 +594,8 @@ int runInitCommand(int argc, char** argv) {
     }
     const std::string manifestText =
         "[project]\nname = \"" + escapeTomlBasicString(name) +
-        "\"\nversion = \"0.1.0\"\nedition = \"2025\"\n"
+        "\"\nversion = \"0.1.0\"\nedition = \"" +
+        claw::frontend::compat::currentEdition() + "\"\n"
         "entry = \"main.cat\"\n\n[dependencies]\n";
     bool createdManifest = false;
     if (!writeNewFile(manifest, manifestText, createdManifest)) {

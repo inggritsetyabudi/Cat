@@ -2,6 +2,7 @@
 
 #include "claw_frontend/ast/ast.h"
 
+#include <algorithm>
 #include <array>
 #include <system_error>
 #include <utility>
@@ -11,6 +12,289 @@ namespace claw::workspace {
 
 using namespace claw::frontend;
 using namespace workspace_detail;
+
+namespace {
+// Import roots no dependency may claim (config.cpp rejects
+// them as dependency names). A package whose project.name is
+// one of these can never be declared under its own name, so
+// the name-mismatch tutor must say rename, not declare-as.
+bool isReservedPackageName(const std::string& name) {
+    return name == "work" || name == "std" || name == "core" ||
+           name == "sys" || name == "main" || name == "lib" ||
+           name == "super";
+}
+std::string nameMismatchHint(const std::string& packageName) {
+    if (isReservedPackageName(packageName)) {
+        return "Hint: '" + packageName +
+               "' is a reserved import root, so no dependency "
+               "may be declared under that name; rename the "
+               "package in its claw.toml (project.name) to a "
+               "plain lowercase identifier and declare it "
+               "under that name.";
+    }
+    return "Hint: declare it as " + packageName +
+           " = { path = \"...\" }, or rename the package "
+           "in its claw.toml.";
+}
+}  // namespace
+
+// Declared-graph identity walk (ratified 2027-01-01). The
+// folder a package sits in is not its identity: x/lib and
+// y/lib are two packages when their project.name values are
+// alpha and beta, and they are one name too many when both
+// declare project.name = "shared". Identity is therefore
+// checked over the graph claw.toml declares -- transitively,
+// imported or not -- exactly as the locked graph already
+// validates unimported. Only identity is eager: a path
+// dependency's manifest must exist, name the dependency and
+// satisfy a version assertion, but its entry form, lib.cat
+// gate, [link] libraries and sources are still validated
+// and loaded only when an import reaches it.
+ProjectLoader::GraphPackageIdentity&
+ProjectLoader::registerGraphPackage(
+    const std::string& name, const std::filesystem::path& root,
+    const std::string& version, bool locked,
+    const std::filesystem::path& declaringManifest) {
+    const auto byName = graphPackageByName.find(name);
+    if (byName != graphPackageByName.end()) {
+        if (byName->second.root != root) {
+            throwDiagnostic(declaringManifest, "module",
+                "Dependency '" + name + "' resolves to two "
+                "different packages in one graph ('" +
+                byName->second.root.string() + "' and '" +
+                root.string() +
+                "'); a package is its project.name, not its "
+                "folder, and one project.name has one package "
+                "in a graph. Hint: rename one package (its "
+                "project.name in claw.toml and every dependency "
+                "declaration of it), or align the declarations "
+                "to point at one package.");
+        }
+        return byName->second;
+    }
+    const auto byRoot = graphPackageNameByRoot.find(root.string());
+    if (byRoot != graphPackageNameByRoot.end()) {
+        throwDiagnostic(declaringManifest, "module",
+            "Package at '" + root.string() +
+            "' is already in the graph as '" + byRoot->second +
+            "'; one package has one name in a graph (rename is "
+            "not supported yet), so it cannot also be declared "
+            "as '" + name + "'. Hint: declare it as '" +
+            byRoot->second + "' everywhere.");
+    }
+    GraphPackageIdentity identity;
+    identity.name = name;
+    identity.root = root;
+    identity.version = version;
+    identity.locked = locked;
+    const auto inserted =
+        graphPackageByName.emplace(name, std::move(identity));
+    graphPackageNameByRoot[root.string()] = name;
+    return inserted.first->second;
+}
+
+void ProjectLoader::walkDeclaredDependencies(
+    const ProjectConfig& config,
+    const std::filesystem::path& root) {
+    const auto declaringManifest = root / "claw.toml";
+    // Sorted so the first diagnostic is deterministic; the
+    // manifest map itself is unordered.
+    std::vector<std::string> names;
+    for (const auto& [name, spec] : config.dependencies) {
+        (void)spec;
+        names.push_back(name);
+    }
+    std::sort(names.begin(), names.end());
+    for (const std::string& name : names) {
+        const DependencySpec spec = config.dependencies.at(name);
+        if (graphWalkStack.size() >= 512) {
+            throwDiagnostic(declaringManifest, "module",
+                "Dependency graph is too deep (limit 512) at "
+                "dependency '" + name + "' declared in '" +
+                declaringManifest.string() +
+                "'. Hint: flatten the dependency chain; a "
+                "package graph this deep is a layering problem, "
+                "not a graph the compiler walks recursively.");
+        }
+        if (!spec.path.empty()) {
+            std::filesystem::path depRoot = spec.path;
+            if (depRoot.is_relative()) depRoot = root / depRoot;
+            std::error_code ec;
+            depRoot = normalizePath(std::filesystem::weakly_canonical(
+                std::filesystem::absolute(depRoot, ec), ec));
+            // A cycle (including a package depending on
+            // itself) is not a graph that can build: the
+            // package would need itself first. The locked
+            // graph already rejects cycles in paw.lock; the
+            // declared path graph gets the same rule, naming
+            // the chain of folders that closes the loop.
+            for (const auto& [stackName, stackRoot] :
+                 graphWalkStack) {
+                if (stackRoot != depRoot) continue;
+                std::string chain;
+                for (const auto& [chainName, chainRoot] :
+                     graphWalkStack) {
+                    if (!chain.empty()) chain += " -> ";
+                    chain += chainName + " ('" +
+                             chainRoot.string() + "')";
+                }
+                chain += " -> " + name + " ('" +
+                         depRoot.string() + "')";
+                throwDiagnostic(declaringManifest, "module",
+                    "Dependency cycle in one graph: " + chain +
+                    "; a package cannot (transitively) depend "
+                    "on itself, and '" + stackName +
+                    "' is already being loaded from '" +
+                    stackRoot.string() +
+                    "'. Hint: break the cycle; shared code "
+                    "belongs in a third package both sides "
+                    "depend on, or remove the self-dependency "
+                    "from claw.toml.");
+            }
+            auto& identity = registerGraphPackage(
+                name, depRoot, std::string{}, false,
+                declaringManifest);
+            if (identity.walked) {
+                // Diamond: the same package reached again.
+                // This importer's version assertion must
+                // still hold, as on the import path.
+                if (!spec.version.empty() &&
+                    spec.version != identity.version) {
+                    throwDiagnostic(declaringManifest, "module",
+                        "Path dependency '" + name +
+                        "' declares version " + spec.version +
+                        " but the package at '" +
+                        depRoot.string() + "' is version " +
+                        identity.version +
+                        ". Hint: update the version assertion "
+                        "in claw.toml, or point path at the "
+                        "matching package.");
+                }
+                continue;
+            }
+            if (!std::filesystem::is_directory(depRoot, ec) ||
+                !hasProjectManifest(depRoot)) {
+                throwDiagnostic(declaringManifest, "module",
+                    "Path dependency '" + name + "' at '" +
+                    depRoot.string() +
+                    "' is not a package folder with claw.toml. "
+                    "Hint: point path at the library package "
+                    "root, or fix the relative path in "
+                    "claw.toml (it is relative to the "
+                    "manifest).");
+            }
+            ProjectConfig depConfig =
+                loadProjectConfig(depRoot / "claw.toml");
+            if (depConfig.name != name) {
+                throwDiagnostic(declaringManifest, "module",
+                    "Path dependency '" + name + "' points at "
+                    "package '" + depConfig.name + "' in '" +
+                    depRoot.string() +
+                    "'; the dependency name must match "
+                    "project.name (rename is not supported "
+                    "yet). " +
+                    nameMismatchHint(depConfig.name));
+            }
+            if (!spec.version.empty() &&
+                spec.version != depConfig.version) {
+                throwDiagnostic(declaringManifest, "module",
+                    "Path dependency '" + name +
+                    "' declares version " + spec.version +
+                    " but the package at '" + depRoot.string() +
+                    "' is version " + depConfig.version +
+                    ". Hint: update the version assertion in "
+                    "claw.toml, or point path at the matching "
+                    "package.");
+            }
+            identity.version = depConfig.version;
+            identity.walked = true;
+            graphWalkStack.emplace_back(name, depRoot);
+            walkDeclaredDependencies(depConfig, depRoot);
+            graphWalkStack.pop_back();
+            continue;
+        }
+        // Locked form (registry version or git pin): its
+        // identity is the paw.lock entry and the cache folder
+        // it names. A transitive locked dependency is part of
+        // the declared graph exactly like a root one, so a
+        // missing lock entry is the `paw fetch` tutor here,
+        // and a name already claimed by a path package or the
+        // root is the duplicate-name error naming both paths.
+        const auto& entries =
+            pawLock(declaringManifest, SourceSpan{});
+        const auto entryIt = std::find_if(
+            entries.begin(), entries.end(),
+            [&](const PawLockEntry& entry) {
+                return entry.name == name;
+            });
+        if (entryIt == entries.end()) {
+            throwDiagnostic(declaringManifest, "module",
+                "Dependency '" + name + "' declared in '" +
+                declaringManifest.string() +
+                "' is not in paw.lock. claw build is offline "
+                "and never downloads packages. Hint: run "
+                "`paw fetch` (Paw resolves claw.toml, updates "
+                "paw.lock and fills the package cache), then "
+                "build again.");
+        }
+        const PawLockEntry entry = *entryIt;
+        // The declaration must agree with the lock it names,
+        // as on the import path: a stale transitive
+        // declaration is not a different package, but it is
+        // not the locked one either.
+        if (!spec.git.empty()) {
+            const std::string wantPrefix =
+                "git+" + spec.git + "#";
+            if (entry.source.rfind(wantPrefix, 0) != 0 ||
+                (!spec.rev.empty() &&
+                 entry.source != wantPrefix + spec.rev)) {
+                throwDiagnostic(declaringManifest, "module",
+                    "Git dependency '" + name + "' declares " +
+                    spec.git + " in '" +
+                    declaringManifest.string() +
+                    "' but paw.lock pins source '" +
+                    entry.source +
+                    "'; the lockfile is stale. Hint: run "
+                    "`paw fetch` to re-resolve, or align the "
+                    "declaration in claw.toml with paw.lock.");
+            }
+        } else if (entry.version != spec.version) {
+            throwDiagnostic(declaringManifest, "module",
+                "Version dependency '" + name + "' declares " +
+                spec.version + " in '" +
+                declaringManifest.string() +
+                "' but paw.lock pins " + entry.version +
+                "; the lockfile is stale. Hint: run "
+                "`paw fetch` to re-resolve, or align the "
+                "version in claw.toml with paw.lock.");
+        }
+        auto [cacheRoot, cacheConfig] = validateCachePackage(
+            entry, declaringManifest, SourceSpan{});
+        auto& identity = registerGraphPackage(
+            name, cacheRoot, entry.version, true,
+            declaringManifest);
+        if (identity.walked) continue;
+        identity.walked = true;
+        graphWalkStack.emplace_back(name, cacheRoot);
+        walkDeclaredDependencies(cacheConfig, cacheRoot);
+        graphWalkStack.pop_back();
+    }
+}
+
+void ProjectLoader::validateDeclaredDependencyGraph(
+    const std::filesystem::path& root) {
+    graphPackageByName.clear();
+    graphPackageNameByRoot.clear();
+    graphWalkStack.clear();
+    if (!project.config.has_value()) return;
+    auto& rootIdentity = registerGraphPackage(
+        project.config->name, root, project.config->version,
+        false, root / "claw.toml");
+    rootIdentity.walked = true;
+    graphWalkStack.emplace_back(project.config->name, root);
+    walkDeclaredDependencies(*project.config, root);
+    graphWalkStack.pop_back();
+}
 
 size_t ProjectLoader::ensurePathDependency(
     size_t importerPackage, const std::string& name,
@@ -77,8 +361,8 @@ size_t ProjectLoader::ensurePathDependency(
         throwDiagnostic(importerPath, "module",
             "Path dependency '" + name + "' points at package '" +
             config.name + "'; the dependency name must match "
-            "project.name (rename is not supported yet). Hint: "
-            "declare it as " + config.name + " = { path = \"...\" }.",
+            "project.name (rename is not supported yet). " +
+            nameMismatchHint(config.name),
             span);
     }
     if (config.entry != "lib.cat") {
@@ -185,6 +469,16 @@ size_t ProjectLoader::loadUnitRecursive(
             .generic_string();
     }
     validateModulePath(unit, moduleNameOverride);
+    if (const auto existing =
+            checkModuleIdentity(unit, packageIndex)) {
+        // Same file, same module path, another spelling
+        // (for example through a symlinked stdlib root):
+        // reuse the loaded unit instead of splitting its
+        // identity across two units.
+        loadStack.erase(key);
+        unitIndexByPath[key] = *existing;
+        return *existing;
+    }
 
     project.units.push_back(std::move(unit));
     const size_t index = project.units.size() - 1;
@@ -376,7 +670,13 @@ LoadedProject ProjectLoader::load(const std::filesystem::path& inputPath) {
 
     packageIndexByName.clear();
     packageIndexByRoot.clear();
+    graphPackageByName.clear();
+    graphPackageNameByRoot.clear();
+    graphWalkStack.clear();
+    moduleIdentityByName.clear();
+    moduleIdentityByFile.clear();
     pawLockEntries.reset();
+    stdlibPackageIndex.reset();
     project.inputPath = normalizePath(inputPath);
     const std::filesystem::path& input = project.inputPath;
 
@@ -409,6 +709,10 @@ LoadedProject ProjectLoader::load(const std::filesystem::path& inputPath) {
         // offline, so a missing lock/cache is the `paw fetch`
         // tutor here, not an opaque binding later.
         validateRootLockedDependencies(root);
+        // Declared-graph identity (project.name, not folder
+        // name) over every reachable declaration, imported
+        // or not, before the entry unit loads.
+        validateDeclaredDependencyGraph(root);
         std::filesystem::path entry;
         bool entryIsLibraryRoot = false;
         if (entryFile != nullptr) {

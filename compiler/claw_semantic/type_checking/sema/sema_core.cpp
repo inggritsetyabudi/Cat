@@ -6,8 +6,15 @@ namespace claw::frontend {
 
 using namespace sema_detail;
 
-SemanticAnalyzer::SemanticAnalyzer(std::vector<ImportedBinding> importedBindings, TargetSpec target)
-    : importedBindings(std::move(importedBindings)), target(std::move(target)) {}
+SemanticAnalyzer::SemanticAnalyzer(std::vector<ImportedBinding> importedBindings, TargetSpec target,
+                                   std::string edition)
+    : importedBindings(std::move(importedBindings)), target(std::move(target)) {
+    if (const auto languageVersion =
+            compat::editionLanguageVersion(edition)) {
+        compatEdition = std::move(edition);
+        compatLanguageVersion = *languageVersion;
+    }
+}
 
 const std::vector<Diagnostic>& SemanticAnalyzer::warnings() const {
     return semanticWarnings;
@@ -227,7 +234,11 @@ void SemanticAnalyzer::reportError(const AstNode* node, const std::string& msg, 
 }
 
 void SemanticAnalyzer::reportWarning(const AstNode* node, const std::string& msg, const char* code) {
-    Diagnostic diagnostic{"semantic", msg, node ? node->span : SourceSpan{}};
+    reportWarning(node ? node->span : SourceSpan{}, msg, code);
+}
+
+void SemanticAnalyzer::reportWarning(const SourceSpan& span, const std::string& msg, const char* code) {
+    Diagnostic diagnostic{"semantic", msg, span};
     diagnostic.severity = DiagnosticSeverity::Warning;
     diagnostic.code = code;
     semanticWarnings.push_back(std::move(diagnostic));

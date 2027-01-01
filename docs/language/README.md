@@ -5,6 +5,10 @@ Staged. The current language reference is [`SPEC.md`](../../spec/SPEC.md) under
 [`docs/design/prd/PRD.md`](../design/prd/PRD.md). Ownership without
 lifetime jargon: [`docs/ownership/`](../ownership/README.md).
 
+- [`compatibility.md`](compatibility.md) — compatibility editions in
+  `claw.toml`, `@since`/`@deprecated` API dating, the one-release
+  deprecation window, and the no-ABI-promise policy (ratified
+  2027-01-01).
 - [`syntax-appendix.md`](syntax-appendix.md) — the canonical syntax
   appendix: every syntax form with its status on the recorded basis
   (N native / C check-staged / R rejected by name / ? unverified),

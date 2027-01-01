@@ -1,0 +1,4 @@
+@deprecated(since = "0.4.0", removed_in = "0.5.0", replacement = "NewPoint")
+shape OldPoint { x: Int32 }
+
+fn main() -> Int32 { val p: OldPoint = OldPoint { x: 1 } println(p.x) return 0 }

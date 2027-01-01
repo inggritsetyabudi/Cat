@@ -796,7 +796,7 @@ fresh="$clean_init_dir/fresh"
 "$CLAW_EXE" init "$fresh" >"$clean_out" 2>"$clean_err"
 [[ -f "$fresh/claw.toml" && -f "$fresh/main.cat" && ! -e "$fresh/src" ]] || fail "init did not create claw.toml + root main.cat only"
 grep -Fq 'entry = "main.cat"' "$fresh/claw.toml" || fail "init claw.toml entry is not root main.cat"
-printf '[project]\nname = "fresh"\nversion = "0.1.0"\nedition = "2025"\nentry = "main.cat"\n\n[dependencies]\n' > "$clean_init_dir/fresh-expected.toml"
+printf '[project]\nname = "fresh"\nversion = "0.1.0"\nedition = "2026"\nentry = "main.cat"\n\n[dependencies]\n' > "$clean_init_dir/fresh-expected.toml"
 cmp -s "$clean_init_dir/fresh-expected.toml" "$fresh/claw.toml" || fail "init claw.toml is not the exact license-free template"
 if grep -Fq 'license' "$fresh/claw.toml"; then fail "init template still writes a license field"; fi
 "$CLAW_EXE" run "$fresh" >"$clean_out" 2>"$clean_err" || fail "init project does not run"

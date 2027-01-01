@@ -44,6 +44,32 @@ The stdlib is part of the compiler: it lives inside its
 toolchain folder, so compiler and stdlib versions never drift.
 There is no shared `~/.claw/stdlib`.
 
+The stdlib is also the first official package (ratified
+2027-01-01), in the Rust sense: `stdlib/` is a library
+package named `std` with its own `claw.toml`
+(`entry = "lib.cat"`) and a root `lib.cat` gate that
+re-exports the public modules (`std.string`, `std.fs`,
+`std.process`, `std.io`, `std.path`). The compiler loads
+it through exactly the package/`lib.cat`/`share import`
+path an external library uses — there is no special
+stdlib loader. A module file under `stdlib/std/` that
+`lib.cat` does not re-export is internal to the package
+and cannot be imported from outside, however its items
+are `share`d for use inside the package; adding a public
+stdlib module means adding the file plus one
+`share import` line in `lib.cat`. Stdlib contributors
+work under the same contract as any library author
+(`claw check stdlib/`, `claw doc stdlib/`). The only
+differences from an external package are location (the
+toolchain folder above) and the reserved name: no
+dependency may be named `std` (nor `core`/`sys`/`work`),
+so nothing can shadow it, and a project folder named
+`std/` does not either. `import std` alone binds the
+gate, like `import mylib`. The `core` root stays
+reserved with no shipped modules yet; external `core.*`
+imports are rejected by name until that layer lands and
+is re-exported through the same gate.
+
 Stdlib resolution order, most specific first:
 
 1. `CLAW_STDLIB_DIR` — explicit override (packaging, tests).
@@ -160,6 +186,43 @@ the package is reached, so a diamond graph cannot smuggle a
 wrong assertion past whichever importer loaded it first.
 `claw doc <library>` documents the gate, rendering
 re-exported items with the `///` from their origin module.
+
+A package's identity is its `project.name`, never its folder
+name (ratified 2027-01-01). Two folders with the same
+basename at different paths -- `x/lib` declaring
+`name = "alpha"` and `y/lib` declaring `name = "beta"` --
+are two packages and may both be dependencies of one graph.
+The converse is an error: two packages with the same
+`project.name` at different roots in one declared graph --
+transitively, and whether or not any source imports them
+yet -- are rejected naming both paths, in `claw` and in
+`paw fetch` alike. The same rule covers a dependency
+claiming the root project's name, one folder declared under
+two names, a package depending on itself, and a dependency
+cycle; each diagnostic names the folders involved and tutors
+renaming one package (its `project.name` and every
+declaration of it) or aligning the declarations to one
+package. Identity is checked over the declared graph before
+source loads; an unimported path dependency's entry form,
+`lib.cat` gate, `[link]` libraries and sources are still
+validated and loaded only when an import reaches it.
+
+Module paths inside one package are unique the same way.
+One module path means one file: `math.cat` and a `math/`
+folder holding module files both claim module path `math`
+and are rejected naming both paths (a folder of plain
+assets claims no module path), a library package's
+`lib.cat` gate already is the module named by
+`project.name` so a same-named internal module collides
+with it, and a project `std/string.cat` loaded beside the
+bundled `std.string` collides with the bundled module.
+Each module path segment is a plain lowercase identifier
+naming one file or folder, so `a.b.cat` is rejected tutoring
+`a/b.cat` for module `a.b`. One file also loads under one
+module path only: reaching the same file through a
+symlinked or hard-linked alias under a second module path
+is rejected naming both paths, instead of splitting its
+types into two identical-looking identities.
 
 A version dependency declares an exact `MAJOR.MINOR.PATCH`
 version today; version ranges are resolved by Paw into the

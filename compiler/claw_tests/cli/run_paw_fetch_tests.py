@@ -272,6 +272,21 @@ def main():  # run_paw_fetch_tests.py fixture+runner in one
         r = run(paw, "fetch", str(app), env=env)
         req(r.returncode != 0 and "40-hex" in r.stderr,
             "short rev rejected", r)
+        # Unknown compatibility edition: Paw rejects it with
+        # claw's known list instead of fetching a package
+        # claw would refuse to load; no lock is written.
+        write(base, "edapp/claw.toml",
+              manifest("edapp", "0.1.0", "main.cat",
+                       f'mylib = {{ git = "{my_url}", '
+                       f'tag = "v0.1.0" }}\n').replace(
+                           'edition = "2026"', 'edition = "2099"'))
+        write(base, "edapp/main.cat", "fn main() { println(1) }\n")
+        r = run(paw, "fetch", str(base / "edapp"), env=env)
+        req(r.returncode != 0 and "unknown project edition '2099'"
+            in r.stderr and "2026" in r.stderr,
+            "unknown edition rejected by paw naming known editions", r)
+        req(not (base / "edapp/paw.lock").exists(),
+            "unknown-edition fetch writes no paw.lock")
         print("[paw/pass] branch/registry/unpinned/short-rev "
               "rejected by name")
 
@@ -388,6 +403,105 @@ def main():  # run_paw_fetch_tests.py fixture+runner in one
         req(r.returncode == 0 and r.stdout.strip() == "42",
             "path+git graph runs exact offline", r)
         print("[paw/pass] path dependency walked for git deps")
+
+        # --- Package identity is project.name, not the folder
+        # name (ratified 2027-01-01), in the declared graph
+        # Paw walks: same folder basename with distinct
+        # project.name values fetches fine; one project.name
+        # at two roots, the root name claimed by a dependency,
+        # one root under two names, a self-dependency and a
+        # path cycle are errors naming both paths, and a
+        # failed fetch writes no paw.lock. ---
+        def path_lib(rel, name, deps=""):
+            write(base, f"{rel}/claw.toml",
+                  manifest(name, "0.1.0", "lib.cat", deps))
+            write(base, f"{rel}/lib.cat",
+                  "share fn v() -> Int32 { return 1 }\n")
+        path_lib("dup/x/lib", "alpha")
+        path_lib("dup/y/lib", "beta")
+        app = consumer("dupapp",
+                       'alpha = { path = "../dup/x/lib" }\n'
+                       'beta = { path = "../dup/y/lib" }\n')
+        r = run(paw, "fetch", str(app), env=env)
+        req(r.returncode == 0 and "path dependency alpha" in r.stdout
+            and "path dependency beta" in r.stdout,
+            "same folder basename, distinct project.name", r)
+        path_lib("dup2/x/shared", "shared")
+        path_lib("dup2/y/shared", "shared")
+        path_lib("dup2/left", "left",
+                 'shared = { path = "../x/shared" }\n')
+        path_lib("dup2/right", "right",
+                 'shared = { path = "../y/shared" }\n')
+        app = consumer("dup2app",
+                       'left = { path = "../dup2/left" }\n'
+                       'right = { path = "../dup2/right" }\n')
+        r = run(paw, "fetch", str(app), env=env)
+        req(r.returncode != 0
+            and str(base / "dup2/x/shared") in r.stderr
+            and str(base / "dup2/y/shared") in r.stderr
+            and "project.name" in r.stderr,
+            "duplicate project.name diamond both paths", r)
+        req(not (app / "paw.lock").exists(),
+            "duplicate-name fetch writes no paw.lock")
+        path_lib("dup3/other", "dup3app")
+        app = consumer("dup3app",
+                       'dup3app = { path = "../dup3/other" }\n')
+        r = run(paw, "fetch", str(app), env=env)
+        req(r.returncode != 0
+            and str(base / "dup3/other") in r.stderr
+            and "dup3app" in r.stderr,
+            "root project.name claimed by dependency", r)
+        path_lib("dup4/real", "real")
+        app = consumer("dup4app",
+                       'real = { path = "../dup4/real" }\n'
+                       'zzz = { path = "../dup4/real" }\n')
+        r = run(paw, "fetch", str(app), env=env)
+        req(r.returncode != 0 and "one name" in r.stderr
+            and str(base / "dup4/real") in r.stderr,
+            "same root under two names rejected", r)
+        path_lib("dup5/selflib", "selflib",
+                 'selflib = { path = "." }\n')
+        app = consumer("dup5app",
+                       'selflib = { path = "../dup5/selflib" }\n')
+        r = run(paw, "fetch", str(app), env=env)
+        req(r.returncode != 0 and "cycle" in r.stderr
+            and str(base / "dup5/selflib") in r.stderr,
+            "self-dependency rejected as cycle", r)
+        path_lib("dup6/aa", "aa", 'bb = { path = "../bb" }\n')
+        path_lib("dup6/bb", "bb", 'aa = { path = "../aa" }\n')
+        app = consumer("dup6app",
+                       'aa = { path = "../dup6/aa" }\n')
+        r = run(paw, "fetch", str(app), env=env)
+        req(r.returncode != 0 and "cycle" in r.stderr
+            and str(base / "dup6/aa") in r.stderr
+            and str(base / "dup6/bb") in r.stderr,
+            "path cycle rejected naming chain", r)
+        # Git dependency claiming a path package's name,
+        # walked after the path declaration (sorted order:
+        # midlib path first, otherlib git second is distinct;
+        # here the git name equals the path name).
+        path_lib("dup7/otherlib", "otherlib")
+        app = consumer("dup7app",
+                       'aaa = { path = "../dup7/otherlib" }\n'
+                       f'otherlib = {{ git = "{other_url}", '
+                       f'tag = "v0.2.0" }}\n')
+        # aaa points at package otherlib: name mismatch fires
+        # first, still naming the path; the pure git-vs-path
+        # claim is the root-name form below.
+        r = run(paw, "fetch", str(app), env=env)
+        req(r.returncode != 0
+            and str(base / "dup7/otherlib") in r.stderr,
+            "path name mismatch names the folder", r)
+        app = consumer("otherlib",
+                       f'otherlib = {{ git = "{other_url}", '
+                       f'tag = "v0.2.0" }}\n')
+        r = run(paw, "fetch", str(app), env=env)
+        req(r.returncode != 0
+            and str(base / "otherlib") in r.stderr
+            and "project.name" in r.stderr,
+            "git dep claiming root project.name rejected", r)
+        print("[paw/pass] duplicate project.name graph "
+              "rejected naming both paths")
 
     print("Paw fetch tests passed")
     return 0

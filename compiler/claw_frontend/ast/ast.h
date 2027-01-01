@@ -6,6 +6,7 @@
 #include <vector>
 #include <optional>
 
+#include "claw_frontend/compat/compat.h"
 #include "claw_frontend/diagnostics/diagnostics.h"
 #include "claw_frontend/lexer/lexer.h"
 
@@ -339,14 +340,28 @@ struct RawStmt : public Stmt {
 };
 
 // A compiler-builtin annotation (`@constructor`, `@test`,
-// `@deprecated`, `@derive(Show, Default)`; PRD sections 15 and 22).
+// `@since(...)`, `@deprecated(...)`, `@derive(Show, Default)`;
+// PRD sections 15 and 22, compatibility decision 2027-01-01).
 // The parser rejects any other name, so an annotation is never
-// silently ignored. Only `@derive` takes arguments: the contract
-// names to derive.
+// silently ignored. `@derive` takes positional contract names
+// in `args`; `@since`/`@deprecated` take named string fields in
+// `namedArgs` (field name -> decoded string value, source
+// order), validated by the parser against the closed field
+// list of each annotation.
 struct Annotation {
     SourceSpan span;
     std::string name;
     std::vector<std::string> args;
+    std::vector<std::pair<std::string, std::string>> namedArgs;
+
+    std::optional<std::string> field(const std::string& fieldName) const {
+        for (const auto& [key, value] : namedArgs) {
+            if (key == fieldName) {
+                return value;
+            }
+        }
+        return std::nullopt;
+    }
 };
 
 // One contract bound of a generic declaration, written in the `with`
@@ -376,6 +391,47 @@ struct Decl : public AstNode {
         }
         return false;
     }
+    // The `@since`/`@deprecated` dating metadata of this
+    // declaration (parser-validated, so every version/edition
+    // here already parsed). Empty when neither annotation is
+    // present.
+    compat::CompatMetadata compatMetadata() const {
+        compat::CompatMetadata metadata;
+        for (const auto& annotation : annotations) {
+            if (annotation.name == "since") {
+                if (const auto version = annotation.field("version")) {
+                    metadata.sinceVersion =
+                        compat::parseVersion(*version);
+                }
+                if (const auto edition = annotation.field("edition")) {
+                    metadata.sinceEdition = *edition;
+                }
+                if (const auto description =
+                        annotation.field("description")) {
+                    metadata.sinceDescription = *description;
+                }
+            } else if (annotation.name == "deprecated") {
+                metadata.deprecated = true;
+                if (const auto since = annotation.field("since")) {
+                    metadata.deprecatedSince =
+                        compat::parseVersion(*since);
+                }
+                if (const auto removed =
+                        annotation.field("removed_in")) {
+                    metadata.removedIn = compat::parseVersion(*removed);
+                }
+                if (const auto replacement =
+                        annotation.field("replacement")) {
+                    metadata.replacement = *replacement;
+                }
+                if (const auto description =
+                        annotation.field("description")) {
+                    metadata.deprecatedDescription = *description;
+                }
+            }
+        }
+        return metadata;
+    }
     std::optional<std::string> documentation;
     SourceSpan documentationSpan;
 };
@@ -397,6 +453,12 @@ struct FnDecl : public Decl {
     // Declared inside `foreign c { ... }`: a body-less C signature
     // tracked by the frontend as a raw-only external contract.
     bool isForeignC = false;
+    // The `new(...)` the parser generates for `@constructor`:
+    // its signature/body name the shape itself, which is not a
+    // user use of a `@since`/`@deprecated` shape (the call site
+    // of `Name.new(...)` is, through the shape's metadata
+    // copied onto this declaration).
+    bool isGeneratedConstructor = false;
     std::vector<FnParam> params;
     std::unique_ptr<TypeNode> returnType;
     std::unique_ptr<BlockStmt> body;

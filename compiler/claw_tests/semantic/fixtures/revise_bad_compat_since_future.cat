@@ -1,0 +1,4 @@
+@since(version = "0.5.0")
+fn future() -> Int32 { return 1 }
+
+fn main() -> Int32 { println(future()) return 0 }

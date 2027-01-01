@@ -455,6 +455,11 @@ std::vector<BoundInfo> SemanticAnalyzer::resolveBounds(
             continue;
         }
         const auto contractIt = analysisResult.contractsByName.find(bound.contract);
+        if (contractIt != analysisResult.contractsByName.end()) {
+            // Naming a dated contract in a bound is a use of it.
+            checkCompatUse(bound.span.line != 0 ? bound.span : span,
+                           bound.contract, contractIt->second.compat);
+        }
         if (contractIt == analysisResult.contractsByName.end()) {
             reportError(
                 bound.span.line != 0 ? bound.span : span,

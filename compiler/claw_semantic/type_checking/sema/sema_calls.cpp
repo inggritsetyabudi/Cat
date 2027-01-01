@@ -738,6 +738,49 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 methodSignature->receiverType.describeDiagnostic() + "'");
     }
 
+    // Dating gate (compatibility decision 2027-01-01), before
+    // the generic dispatch below so a generic dated callee
+    // gates exactly like a plain one: `@since` newer than the
+    // project edition and use at/after `removed_in` are
+    // errors, a deprecated callee warns naming its replacement
+    // and removal version.
+    if (signature) {
+        checkCompatUse(call->span,
+                       describeCalleeExpr(call->callee.get()),
+                       signature->compat);
+        // `Point.new(...)` also names the type: a dated shape
+        // or choice gates there even when the associated
+        // function itself carries no dating metadata (a
+        // generated `@constructor` carries the shape's, and
+        // the check above already reported it).
+        if (signature->compat.empty()) {
+            if (const auto* member =
+                    dynamic_cast<const MemberExpr*>(call->callee.get())) {
+                if (const auto* objectIdent =
+                        dynamic_cast<const IdentExpr*>(
+                            member->object.get())) {
+                    const auto sym = lookupSymbol(objectIdent->name);
+                    if (sym && sym->kind == SymbolKind::Shape) {
+                        if (const ShapeInfo* info =
+                                lookupShape(objectIdent->name)) {
+                            checkCompatUse(call->span,
+                                           objectIdent->name,
+                                           info->compat);
+                        }
+                    } else if (sym &&
+                               sym->kind == SymbolKind::Choice) {
+                        if (const ChoiceInfo* info =
+                                lookupChoice(objectIdent->name)) {
+                            checkCompatUse(call->span,
+                                           objectIdent->name,
+                                           info->compat);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     // A named function in callee position is called, not read
     // as a value, so it is not analyzed as a bare name; every
     // other callee form (closure variable, undefined name) is.
@@ -769,13 +812,6 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
 
     if (opaqueExternalCall && rawDepth == 0) {
         reportError(call->callee.get(), opaqueExternalRawRequirementMessage(call->callee.get()), "CAT0115");
-    }
-    if (signature && signature->isDeprecated) {
-        reportWarning(
-            call,
-            "'" + describeCalleeExpr(call->callee.get()) +
-                "' is deprecated. Hint: move this call to the replacement "
-                "the deprecation points at, or keep it only while migrating.", "CAT0118");
     }
     if (signature && signature->externalInfo.has_value() && rawDepth == 0) {
         reportError(call->callee.get(), typedExternalRawRequirementMessage(call->callee.get()), "CAT0115");

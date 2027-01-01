@@ -1,5 +1,6 @@
 #pragma once
 
+#include "claw_frontend/compat/compat.h"
 #include "claw_frontend/diagnostics/diagnostics.h"
 
 #include <cstddef>
@@ -162,6 +163,10 @@ struct ShapeInfo {
     // Contracts derived with `@derive(Show, Default)` (PRD section
     // 22 point 3), in annotation order.
     std::vector<std::string> derivedContracts;
+    // `@since`/`@deprecated` dating metadata of the declaration
+    // (compatibility decision 2027-01-01): naming the type in a
+    // type position or constructing it gates on these facts.
+    compat::CompatMetadata compat;
 };
 
 struct ChoiceVariantInfo {
@@ -178,6 +183,8 @@ struct ChoiceInfo {
     // to ownership, variants stay not visible in the
     // importer until the choice is imported by name.
     bool isTransitiveOnly = false;
+    // `@since`/`@deprecated` dating metadata, as ShapeInfo.
+    compat::CompatMetadata compat;
 };
 
 
@@ -1115,8 +1122,11 @@ struct FunctionSignature {
     std::optional<size_t> scopeReturnSourceParam;
     bool isExternal = false;
     bool isBuiltin = false;
-    // `@deprecated` on the defining fn/method: call sites warn.
-    bool isDeprecated = false;
+    // `@since`/`@deprecated` dating metadata of the defining
+    // fn/method (compatibility decision 2027-01-01): call sites
+    // warn on a deprecated callee, and error on a callee newer
+    // than the project edition or already removed in it.
+    compat::CompatMetadata compat;
     std::optional<ExternalCallableInfo> externalInfo;
     // Module-qualified linkage symbol ("src.math::add") of the defining
     // declaration, carried from semantic analysis to the backends so
@@ -1143,6 +1153,10 @@ struct ContractInfo {
     // by hand.
     bool isBuiltin = false;
     bool isAutoDerived = false;
+    // `@since`/`@deprecated` dating metadata of the contract
+    // declaration: naming it in a bound or implementing it
+    // gates on these facts.
+    compat::CompatMetadata compat;
 };
 
 // One registered contract implementation, manual or `@derive`d:
@@ -1297,6 +1311,10 @@ struct ImportedBinding {
     // library gate renders re-exported items with the
     // documentation written where they are defined.
     std::optional<std::string> documentation;
+    // The origin declaration's `@since`/`@deprecated` dating
+    // metadata, carried the same way for `claw doc`; semantic
+    // gating reads the copy inside the signature/info above.
+    compat::CompatMetadata compat;
     // Shape/choice declarations this binding's types
     // name transitively (a maker returning a shape the
     // importer never imported by name, a shape field

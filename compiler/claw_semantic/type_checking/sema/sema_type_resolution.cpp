@@ -78,6 +78,52 @@ ResolvedType SemanticAnalyzer::resolveTypeNode(
                 "cannot be annotated, stored or returned.",
             "CAT0115");
     }
+    // Dating gate for type positions (compatibility decision
+    // 2027-01-01): naming a `@since`/`@deprecated` shape or
+    // choice anywhere in the written type tree — a binding
+    // annotation, a parameter, a field, a generic argument —
+    // is a use of that API. The declaration's own
+    // fields/payloads naming itself are suppressed by name,
+    // and a generated constructor's self-reference by depth.
+    if (node && compatSuppressionDepth == 0) {
+        const std::function<void(const TypeNode*)> checkTypeTree =
+            [&](const TypeNode* current) {
+                if (!current) {
+                    return;
+                }
+                if (!current->name.empty() &&
+                    current->name != compatSuppressedTypeName &&
+                    !localTypeParams.contains(current->name)) {
+                    if (const auto it =
+                            localCompatTypes.find(current->name);
+                        it != localCompatTypes.end()) {
+                        checkCompatUse(current->span, current->name,
+                                       it->second);
+                    } else if (const auto it = analysisResult.shapesByName.find(
+                            current->name);
+                        it != analysisResult.shapesByName.end() &&
+                        !it->second.isTransitiveOnly) {
+                        checkCompatUse(current->span, current->name,
+                                       it->second.compat);
+                    } else if (const auto it =
+                                   analysisResult.choicesByName.find(
+                                       current->name);
+                               it !=
+                                   analysisResult.choicesByName.end() &&
+                               !it->second.isTransitiveOnly) {
+                        checkCompatUse(current->span, current->name,
+                                       it->second.compat);
+                    }
+                }
+                for (const auto& param : current->params) {
+                    checkTypeTree(param.get());
+                }
+                if (current->fnReturnType) {
+                    checkTypeTree(current->fnReturnType.get());
+                }
+            };
+        checkTypeTree(node);
+    }
     ResolvedType type = typeCatalog.resolveType(node, localTypeParams, &diagnostics, target);
     if (node && node->isRawForeign &&
         isRawBorrowTypeName(type.name)) {

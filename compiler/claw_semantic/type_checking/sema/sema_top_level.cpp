@@ -343,6 +343,7 @@ void SemanticAnalyzer::declareTopLevel(const ModuleDecl* module) {
             sym->name = stat->name;
             sym->kind = SymbolKind::Variable;
             sym->isStatic = true;
+            sym->compat = stat->compatMetadata();
             sym->type = makeUnknownType(stat->name);
             if (!scopes.define(stat->name, sym)) {
                 reportError(spanOr(stat->nameSpan, stat->span),
@@ -505,6 +506,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                 continue;
             }
             ContractInfo info;
+            info.compat = contract->compatMetadata();
             info.name = contract->name;
             info.identity = currentModuleName + "::" + contract->name;
             info.typeParams = contract->typeParams;
@@ -515,6 +517,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
             selfTypeAllowed = true;
             for (const auto& method : contract->methods) {
                 FunctionSignature sig;
+                sig.compat = method->compatMetadata();
                 std::unordered_set<std::string> typeParams;
                 for (const auto& param : contract->typeParams) {
                     typeParams.insert(param);
@@ -739,7 +742,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                 // body is not safe-checked and stays unknown.
                 deriveConservativeViewReturnSource(signature);
             }
-            signature.isDeprecated = fn->hasAnnotation("deprecated");
+            signature.compat = fn->compatMetadata();
             if (fn->isForeignC) {
                 if (fn->name == "main") {
                     reportError(
@@ -793,6 +796,16 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
             // orphan implementation and is rejected; a wrapper
             // shape is the way to implement a foreign contract for
             // a foreign type.
+            // A generated `@constructor` block names its own
+            // shape as the target: not a user use of a dated
+            // API (restored after the method loop below).
+            const std::string previousCompatSuppressed =
+                compatSuppressedTypeName;
+            for (const auto& method : impl->methods) {
+                if (method->isGeneratedConstructor) {
+                    compatSuppressedTypeName = impl->typeName;
+                }
+            }
             std::vector<std::string> implTypeParams;
             for (const auto& arg : impl->targetArgs) {
                 collectImplTypeParams(*arg, typeCatalog, *this, implTypeParams);
@@ -839,6 +852,13 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
             }
             if (impl->contractName.has_value()) {
                 const std::string& contractName = *impl->contractName;
+                if (const auto contractIt =
+                        analysisResult.contractsByName.find(contractName);
+                    contractIt != analysisResult.contractsByName.end()) {
+                    // Implementing a dated contract is a use of it.
+                    checkCompatUse(impl->span, contractName,
+                                   contractIt->second.compat);
+                }
                 if (contractName == "Drop" &&
                     !(localType && lookupShape(impl->typeName) &&
                       !lookupShape(impl->typeName)->isViewShape)) {
@@ -1039,7 +1059,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                 deriveConservativeViewReturnSource(signature);
 
                 std::string fullMethodName = impl->typeName + "." + method->name;
-                signature.isDeprecated = method->hasAnnotation("deprecated");
+                signature.compat = method->compatMetadata();
                 signature.identity = currentModuleName + "::" + fullMethodName;
                 if (analysisResult.functionsByName.contains(fullMethodName)) {
                     // No overloading and no specialization: a second
@@ -1059,6 +1079,7 @@ void SemanticAnalyzer::resolveTopLevelTypes(const ModuleDecl* module) {
                 analysisResult.functionsByName[fullMethodName] = signature;
                 implMethodSignatures[method->name] = signature;
             }
+            compatSuppressedTypeName = previousCompatSuppressed;
             selfTypeAllowed = previousSelfTypeAllowed;
 
             if (impl->contractName.has_value() &&

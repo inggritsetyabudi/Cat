@@ -41,7 +41,7 @@ def check(root: Path) -> list[str]:
             "semantic diagnostics carry an explicit CAT01xx category")
     for code in sorted(set(issued) - documented):
         errors.append(f"{code} issued in {issued[code]} but not documented in {DOC}")
-    for number in range(101, 120):
+    for number in range(101, 122):
         code = f"CAT0{number}"
         if code not in documented:
             errors.append(f"{code} is not documented in {DOC}")

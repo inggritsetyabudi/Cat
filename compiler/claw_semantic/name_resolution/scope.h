@@ -35,6 +35,9 @@ struct Symbol {
     bool isExternal = false;
     bool isBuiltin = false;
     bool isStatic = false;
+    // `@since`/`@deprecated` dating metadata of a static
+    // declaration: reading the static gates on these facts.
+    compat::CompatMetadata compat;
     ResolvedType type;
     const BindingStmt* bindingDecl = nullptr;
     // Borrow-source expression of this binding's value in

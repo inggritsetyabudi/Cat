@@ -147,6 +147,52 @@ def main() -> int:
                 "expected warning for documentation attached to a non-share import", result)
         print("[doc-cli/pass] non-share import warning, docs do not jump imports")
 
+        compat_source = temp / "compat.cat"
+        compat_source.write_text(
+            "/// Fresh thing.\n"
+            "@since(version = \"0.4.0\", edition = \"2026\", description = \"brand new\")\n"
+            "share fn fresh() -> Int32 { return 1 }\n"
+            "/// Old thing.\n"
+            "@deprecated(since = \"0.4.0\", removed_in = \"0.5.0\", replacement = \"fresh\", description = \"migrate\")\n"
+            "share fn old() -> Int32 { return 2 }\n"
+            "@since(version = \"0.4.0\")\n"
+            "share fn undocumented_but_dated() -> Int32 { return 3 }\n",
+            encoding="utf-8",
+        )
+        result = run(compiler, "doc", str(compat_source))
+        require(result.returncode == 0, "dated share items should render successfully", result)
+        require(result.stdout == (
+            "# fresh\n\nFresh thing.\n\n"
+            "**Since** 0.4.0 (edition 2026). brand new\n\n"
+            "# old\n\nOld thing.\n\n"
+            "**Deprecated** since 0.4.0, removed in 0.5.0. "
+            "Use `fresh` instead. migrate\n\n"
+            "# undocumented_but_dated\n\n**Since** 0.4.0.\n"),
+            "claw doc must render since/deprecated lines, even without ///", result)
+        print("[doc-cli/pass] since/deprecated dating renders, undocumented dated item included")
+
+        gate = temp / "gate"
+        (gate / "src").mkdir(parents=True)
+        (gate / "claw.toml").write_text(
+            '[project]\nname = "gate"\nversion = "0.1.0"\n'
+            'edition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n',
+            encoding="utf-8")
+        (gate / "src" / "api.cat").write_text(
+            "/// Old reader.\n"
+            "@deprecated(since = \"0.4.0\", removed_in = \"0.5.0\", replacement = \"buffered\")\n"
+            "share fn plain() -> Int32 { return 0 }\n",
+            encoding="utf-8")
+        (gate / "lib.cat").write_text(
+            "share import src.api.{ plain }\n", encoding="utf-8")
+        result = run(compiler, "doc", str(gate))
+        require(result.returncode == 0, "library gate doc should render re-exports", result)
+        require(result.stdout == (
+            "# plain\n\nOld reader.\n\n"
+            "**Deprecated** since 0.4.0, removed in 0.5.0. "
+            "Use `buffered` instead.\n"),
+            "re-exported item must keep its origin dating line", result)
+        print("[doc-cli/pass] re-export keeps origin since/deprecated dating")
+
         malformed_source = temp / "malformed.cat"
         malformed_source.write_text("/// malformed declaration\nshare fn broken( { }\n", encoding="utf-8")
         result = run(compiler, "doc", str(malformed_source))

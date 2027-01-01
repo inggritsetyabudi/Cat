@@ -321,16 +321,26 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
         return label;
     };
 
-    // Bundled stdlib roots (`std`/`core`) resolve to real Cat
-    // module files shipped with the compiler; every other
-    // root resolves inside the project. `work.` names the
-    // workspace explicitly, so it never reaches the stdlib.
+    // The bundled stdlib is the official `std` package: an
+    // external `std.*` import goes through its lib.cat gate
+    // below, exactly like a dependency. Inside the stdlib
+    // package itself, `std.*` (and a future `core.*`) is a
+    // package-relative internal module path, like `src.api`
+    // inside any library. `work.` names the workspace
+    // explicitly, so it never reaches the stdlib.
+    const bool importerIsStdlib = isStdlibPackage(importerPackage);
     auto resolveAnyModuleFile =
         [&](const std::vector<std::string>& segments, bool workPrefixed,
             std::string& nameOverride) -> std::optional<std::filesystem::path> {
         nameOverride.clear();
         if (!workPrefixed && isStdlibRoot(segments)) {
-            auto resolved = tryResolveStdlibModuleFile(segments);
+            if (!importerIsStdlib) {
+                // External std/core never resolves to a file
+                // directly: the gate branch (std) or the
+                // staged-core diagnostic (core) handles it.
+                return std::nullopt;
+            }
+            auto resolved = tryResolveModuleFile(segments);
             if (resolved.has_value()) {
                 nameOverride = joinSegments(segments);
             }
@@ -350,7 +360,10 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
         [&](const std::vector<std::string>& segments, bool workPrefixed)
         -> std::optional<std::filesystem::path> {
         if (!workPrefixed && isStdlibRoot(segments)) {
-            return tryResolveStdlibNamespaceDir(segments);
+            if (!importerIsStdlib) {
+                return std::nullopt;
+            }
+            return tryResolveNamespaceDir(segments);
         }
         return tryResolveNamespaceDir(segments);
     };
@@ -368,12 +381,14 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
         }
         return "Unable to resolve standard library module '" +
             joinSegments(segments) +
-            "'. Hint: the bundled stdlib has no module file for "
-            "that path (searched " +
+            "'. Hint: the stdlib package gate (stdlib/lib.cat) "
+            "re-exports no such module (searched " +
             searched +
             "); check the spelling and case (module segments are "
             "lowercase), or import a module the stdlib ships, "
             "for example `import std.string.{ StringBuilder }`. "
+            "A module file under stdlib/std/ that lib.cat does "
+            "not re-export is internal to the stdlib package. "
             "A project folder named 'std/' does not shadow the "
             "bundled library.";
     };
@@ -454,9 +469,13 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
         // files need a project. Reject it here, before any
         // sibling file is resolved, with the init tutor --
         // whether or not the named module file exists. The
-        // staged external roots (core/std/sys) carry no local
-        // file and keep their opaque binding.
-        if (!project.structuredPackage) {
+        // `std` package root resolves through the bundled
+        // package gate, `core` is reserved with no shipped
+        // modules, and `sys` keeps its opaque staged binding.
+        // Units inside a package (the stdlib gate and its
+        // modules) are exempt: their imports belong to that
+        // package, not to the single file.
+        if (!project.structuredPackage && importerPackage == 0) {
             const std::string rootSegment =
                 splitModulePath(imp.modulePath).front();
             const bool externalRoot = !imp.isSuper &&
@@ -487,10 +506,19 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
                         project.packages[importerPackage].root;
                     auto relative = sibling.lexically_relative(pkgRoot);
                     relative.replace_extension();
-                    siblingOverride = importerPackageName;
+                    // Inside the stdlib package the module
+                    // identity is its package-relative path
+                    // (`std.string`), not package-prefixed
+                    // again (`std.std.string`).
+                    siblingOverride =
+                        importerIsStdlib ? std::string{}
+                                         : importerPackageName;
                     for (const auto& part : relative) {
-                        if (part.string() != ".")
-                            siblingOverride += "." + part.string();
+                        if (part.string() != ".") {
+                            if (!siblingOverride.empty())
+                                siblingOverride += ".";
+                            siblingOverride += part.string();
+                        }
                     }
                 }
                 const size_t moduleIndex = loadUnitRecursive(
@@ -540,6 +568,183 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
                 "lib.cat, or use a plain `import` here (importing "
                 "does not re-share).", pathSpanOf(imp));
         }
+        // One gate path for every library package, the
+        // bundled `std` package included: import dep,
+        // import dep.{...}, import dep.mod (re-exported
+        // module only), direct item import dep.name. The
+        // lib.cat gate decides what is visible; internal
+        // submodules are not reachable.
+        auto resolveGateImport = [&](
+            const std::string& depName, size_t libIndex,
+            const ExportSummary& summary, bool isStdlibGate) {
+            auto gateHint = [&]() {
+                return std::string(
+                    " Hint: only share declarations and "
+                    "`share import` re-exports in '") + depName +
+                    "/lib.cat' are public; internal modules of '" +
+                    depName + "' are not importable directly.";
+            };
+            if (baseSegments.size() == 1 && directItems.empty()) {
+                auto binding = makeModuleBinding(
+                    imp.alias.empty() ? depName : imp.alias,
+                    libIndex);
+                binding.span = imp.alias.empty()
+                    ? pathSpanOf(imp)
+                    : spanOr(imp.aliasSpan, imp.span);
+                bindings.push_back(std::move(binding));
+                return;
+            }
+            if (baseSegments.size() == 1) {
+                for (const auto& item : directItems) {
+                    const auto it =
+                        summary.sharedItems.find(item.name);
+                    if (it == summary.sharedItems.end()) {
+                        throwDiagnostic(importerPath, "module",
+                            missingItemMessage(libIndex, depName,
+                                               item.name) +
+                                gateHint(),
+                            spanOr(item.span, lastSegmentSpanOf(imp)));
+                    }
+                    auto binding = it->second;
+                    attachTransitiveTypes(binding,
+                                          summary.sharedItems);
+                    binding.name = importedItemName(item);
+                    binding.span = item.alias.empty()
+                        ? spanOr(item.span, lastSegmentSpanOf(imp))
+                        : spanOr(item.aliasSpan, imp.span);
+                    bindings.push_back(std::move(binding));
+                }
+                return;
+            }
+            // dep.mod[.item] / dep.mod.{items}: mod must be
+            // a module re-exported by the gate.
+            const auto modIt =
+                summary.sharedItems.find(baseSegments[1]);
+            if (modIt == summary.sharedItems.end() ||
+                modIt->second.kind != SymbolKind::Module ||
+                !modIt->second.moduleInfo) {
+                // Direct item: import dep.name
+                if (baseSegments.size() == 2 &&
+                    directItems.empty() &&
+                    modIt != summary.sharedItems.end()) {
+                    auto binding = modIt->second;
+                    attachTransitiveTypes(binding,
+                                          summary.sharedItems);
+                    binding.name = imp.alias.empty()
+                        ? baseSegments[1] : imp.alias;
+                    binding.span = imp.alias.empty()
+                        ? lastSegmentSpanOf(imp)
+                        : spanOr(imp.aliasSpan, imp.span);
+                    bindings.push_back(std::move(binding));
+                    return;
+                }
+                if (isStdlibGate &&
+                    (!directItems.empty() ||
+                     baseSegments.size() >= 3)) {
+                    // std.<mod>.{...} / std.<mod>.<item>
+                    // naming a module the gate does not
+                    // re-export: the missing-stdlib-module
+                    // diagnostic, naming the searched
+                    // package locations.
+                    throwDiagnostic(importerPath, "module",
+                        stdlibMissingMessage(
+                            {baseSegments[0], baseSegments[1]}),
+                        segmentSpanOf(imp, 1));
+                }
+                throwDiagnostic(importerPath, "module",
+                    "Module '" + depName + "' does not share '" +
+                    baseSegments[1] + "'." + gateHint() +
+                    " Add `share import ...` for it in lib.cat "
+                    "if it should be public.",
+                    segmentSpanOf(imp, 1));
+            }
+            const auto& exported =
+                modIt->second.moduleInfo->exportedItems;
+            if (baseSegments.size() == 2 && directItems.empty()) {
+                auto binding = modIt->second;
+                binding.name = imp.alias.empty()
+                    ? baseSegments[1] : imp.alias;
+                binding.span = imp.alias.empty()
+                    ? lastSegmentSpanOf(imp)
+                    : spanOr(imp.aliasSpan, imp.span);
+                bindings.push_back(std::move(binding));
+                return;
+            }
+            std::vector<ImportItem> items = directItems;
+            if (items.empty() && baseSegments.size() == 3) {
+                ImportItem item;
+                item.name = baseSegments[2];
+                item.alias = imp.alias;
+                items.push_back(item);
+            }
+            if (items.empty() || baseSegments.size() > 3) {
+                throwDiagnostic(importerPath, "module",
+                    "Import path '" + imp.modulePath +
+                    "' is too deep for a dependency module. "
+                    "Hint: use `import " + depName + "." +
+                    baseSegments[1] + ".{ item }`." + gateHint(),
+                    pathSpanOf(imp));
+            }
+            for (const auto& item : items) {
+                const auto it = exported.find(item.name);
+                if (it == exported.end()) {
+                    throwDiagnostic(importerPath, "module",
+                        "Module '" + depName + "." +
+                        baseSegments[1] + "' does not share item '" +
+                        item.name + "'." + gateHint(),
+                        spanOr(item.span, lastSegmentSpanOf(imp)));
+                }
+                auto binding = it->second;
+                attachTransitiveTypes(binding, exported);
+                binding.name = importedItemName(item);
+                binding.span = item.alias.empty()
+                    ? spanOr(item.span, lastSegmentSpanOf(imp))
+                    : spanOr(item.aliasSpan, imp.span);
+                bindings.push_back(std::move(binding));
+            }
+        };
+        // The bundled stdlib package: external `std.*`
+        // resolves through stdlib/lib.cat exactly like a
+        // dependency gate. The name is reserved (no
+        // dependency may be named `std`; config.cpp), so
+        // this branch can never shadow a declared
+        // dependency, and a local `std/` folder never
+        // shadows the package. Inside the stdlib package
+        // itself the same spelling is an internal module
+        // path and falls through to file resolution below.
+        if (!workPrefixed && !baseSegments.empty() &&
+            baseSegments.front() == "std" && !importerIsStdlib) {
+            const size_t stdPackage = ensureStdlibPackage(
+                importerPath, pathSpanOf(imp),
+                joinSegments(baseSegments));
+            const auto stdRoot = project.packages[stdPackage].root;
+            const size_t libIndex = loadUnitRecursive(
+                normalizePath(stdRoot / "lib.cat"), "std",
+                stdPackage, true);
+            const auto summary =
+                buildExportSummary(project.units[libIndex]);
+            resolveGateImport("std", libIndex, summary, true);
+            continue;
+        }
+        // `core` is a reserved root with no shipped modules
+        // yet: external core.* is rejected by name instead
+        // of resolving to a file behind the gate. When the
+        // core layer lands it is re-exported through the
+        // same lib.cat gate (a design decision then).
+        if (!workPrefixed && !baseSegments.empty() &&
+            baseSegments.front() == "core" && !importerIsStdlib) {
+            throwDiagnostic(importerPath, "module",
+                "Unable to resolve standard library module '" +
+                joinSegments(baseSegments) +
+                "'. Hint: the `core` layer ships no modules "
+                "yet and the stdlib package gate "
+                "(stdlib/lib.cat) re-exports none; import a "
+                "shipped `std.*` module, for example "
+                "`import std.string.{ StringBuilder }`. The "
+                "`core` name stays reserved so nothing can "
+                "shadow it.",
+                pathSpanOf(imp));
+        }
         // Dependency root: import dep.{...}, import dep,
         // import dep.mod (re-exported module only), direct
         // item import dep.name. The lib.cat gate decides what
@@ -578,118 +783,7 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
                     depPackage, true);
                 const auto summary =
                     buildExportSummary(project.units[libIndex]);
-                auto gateHint = [&]() {
-                    return std::string(
-                        " Hint: only share declarations and "
-                        "`share import` re-exports in '") + depName +
-                        "/lib.cat' are public; internal modules of '" +
-                        depName + "' are not importable directly.";
-                };
-                if (baseSegments.size() == 1 && directItems.empty()) {
-                    auto binding = makeModuleBinding(
-                        imp.alias.empty() ? depName : imp.alias,
-                        libIndex);
-                    binding.span = imp.alias.empty()
-                        ? pathSpanOf(imp)
-                        : spanOr(imp.aliasSpan, imp.span);
-                    bindings.push_back(std::move(binding));
-                    continue;
-                }
-                if (baseSegments.size() == 1) {
-                    for (const auto& item : directItems) {
-                        const auto it =
-                            summary.sharedItems.find(item.name);
-                        if (it == summary.sharedItems.end()) {
-                            throwDiagnostic(importerPath, "module",
-                                missingItemMessage(libIndex, depName,
-                                                   item.name) +
-                                    gateHint(),
-                                spanOr(item.span, lastSegmentSpanOf(imp)));
-                        }
-                        auto binding = it->second;
-                        attachTransitiveTypes(binding,
-                                              summary.sharedItems);
-                        binding.name = importedItemName(item);
-                        binding.span = item.alias.empty()
-                            ? spanOr(item.span, lastSegmentSpanOf(imp))
-                            : spanOr(item.aliasSpan, imp.span);
-                        bindings.push_back(std::move(binding));
-                    }
-                    continue;
-                }
-                // dep.mod[.item] / dep.mod.{items}: mod must be
-                // a module re-exported by the gate.
-                const auto modIt =
-                    summary.sharedItems.find(baseSegments[1]);
-                if (modIt == summary.sharedItems.end() ||
-                    modIt->second.kind != SymbolKind::Module ||
-                    !modIt->second.moduleInfo) {
-                    // Direct item: import dep.name
-                    if (baseSegments.size() == 2 &&
-                        directItems.empty() &&
-                        modIt != summary.sharedItems.end()) {
-                        auto binding = modIt->second;
-                        attachTransitiveTypes(binding,
-                                              summary.sharedItems);
-                        binding.name = imp.alias.empty()
-                            ? baseSegments[1] : imp.alias;
-                        binding.span = imp.alias.empty()
-                            ? lastSegmentSpanOf(imp)
-                            : spanOr(imp.aliasSpan, imp.span);
-                        bindings.push_back(std::move(binding));
-                        continue;
-                    }
-                    throwDiagnostic(importerPath, "module",
-                        "Module '" + depName + "' does not share '" +
-                        baseSegments[1] + "'." + gateHint() +
-                        " Add `share import ...` for it in lib.cat "
-                        "if it should be public.",
-                        segmentSpanOf(imp, 1));
-                }
-                const auto& exported =
-                    modIt->second.moduleInfo->exportedItems;
-                if (baseSegments.size() == 2 && directItems.empty()) {
-                    auto binding = modIt->second;
-                    binding.name = imp.alias.empty()
-                        ? baseSegments[1] : imp.alias;
-                    binding.span = imp.alias.empty()
-                        ? lastSegmentSpanOf(imp)
-                        : spanOr(imp.aliasSpan, imp.span);
-                    bindings.push_back(std::move(binding));
-                    continue;
-                }
-                std::vector<ImportItem> items = directItems;
-                if (items.empty() && baseSegments.size() == 3) {
-                    ImportItem item;
-                    item.name = baseSegments[2];
-                    item.alias = imp.alias;
-                    items.push_back(item);
-                }
-                if (items.empty() || baseSegments.size() > 3) {
-                    throwDiagnostic(importerPath, "module",
-                        "Import path '" + imp.modulePath +
-                        "' is too deep for a dependency module. "
-                        "Hint: use `import " + depName + "." +
-                        baseSegments[1] + ".{ item }`." + gateHint(),
-                        pathSpanOf(imp));
-                }
-                for (const auto& item : items) {
-                    const auto it = exported.find(item.name);
-                    if (it == exported.end()) {
-                        throwDiagnostic(importerPath, "module",
-                            "Module '" + depName + "." +
-                            baseSegments[1] + "' does not share item '" +
-                            item.name + "'." + gateHint(),
-                            spanOr(item.span, lastSegmentSpanOf(imp)));
-                    }
-                    auto binding = it->second;
-                    attachTransitiveTypes(binding, exported);
-                    binding.name = importedItemName(item);
-                    binding.span = item.alias.empty()
-                        ? spanOr(item.span, lastSegmentSpanOf(imp))
-                        : spanOr(item.aliasSpan, imp.span);
-                    bindings.push_back(std::move(binding));
-                }
+                resolveGateImport(depName, libIndex, summary, false);
                 continue;
             }
         }
@@ -707,9 +801,7 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
             if (resolved.has_value()) {
                 const size_t moduleIndex = loadUnitRecursive(
                     resolved.value(), nameOverride,
-                    (nameOverride.rfind("std.", 0) == 0 ||
-                     nameOverride.rfind("core.", 0) == 0)
-                        ? 0 : importerPackage);
+                    importerPackage);
                 const std::string bindingName = imp.alias.empty() ? baseSegments.back() : imp.alias;
                 auto binding = makeModuleBinding(bindingName, moduleIndex);
                 binding.span = imp.alias.empty()
@@ -718,14 +810,18 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
                 bindings.push_back(std::move(binding));
                 continue;
             }
-            if (!workPrefixed && isStdlibRoot(baseSegments) &&
+            if (!workPrefixed && importerIsStdlib &&
+                isStdlibRoot(baseSegments) &&
                 baseSegments.size() < 2) {
                 throwDiagnostic(importerPath, "module",
-                                stdlibMissingMessage(baseSegments),
-                                pathSpanOf(imp));
+                    "Import '" + baseSegments.front() +
+                    "' alone names this package's gate from "
+                    "inside the stdlib package. Hint: import "
+                    "the internal module directly, for example "
+                    "`import std.fs.{ File }`.",
+                    pathSpanOf(imp));
             }
-            if (!workPrefixed && isExternalRoot(baseSegments) &&
-                !isStdlibRoot(baseSegments)) {
+            if (!workPrefixed && isExternalRoot(baseSegments)) {
                 auto binding = makeExternalModuleBinding(baseSegments.front());
                 if (!imp.alias.empty()) {
                     binding.name = imp.alias;
@@ -743,7 +839,7 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
                 if (const auto parentFile = resolveAnyModuleFile(
                         parent, workPrefixed, parentOverride)) {
                     const size_t parentIndex =
-                        loadUnitRecursive(parentFile.value(), parentOverride, (parentOverride.rfind("std.",0)==0 || parentOverride.rfind("core.",0)==0) ? 0 : importerPackage);
+                        loadUnitRecursive(parentFile.value(), parentOverride, importerPackage);
                     const auto summary = buildExportSummary(project.units[parentIndex]);
                     const auto it = summary.sharedItems.find(baseSegments.back());
                     if (it != summary.sharedItems.end()) {
@@ -777,7 +873,7 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
             resolveAnyModuleFile(baseSegments, workPrefixed, baseOverride);
         if (baseModule.has_value()) {
             const size_t baseIndex =
-                loadUnitRecursive(baseModule.value(), baseOverride, (baseOverride.rfind("std.",0)==0 || baseOverride.rfind("core.",0)==0) ? 0 : importerPackage);
+                loadUnitRecursive(baseModule.value(), baseOverride, importerPackage);
             const auto summary = buildExportSummary(project.units[baseIndex]);
             for (const auto& item : directItems) {
                 const auto it = summary.sharedItems.find(item.name);
@@ -814,7 +910,8 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
                 std::vector<std::string> childSegments = namespaceSegments;
                 childSegments.push_back(item.name);
                 if (!std::filesystem::exists(childFile) || !std::filesystem::is_regular_file(childFile)) {
-                    if (!workPrefixed && isStdlibRoot(childSegments)) {
+                    if (!workPrefixed && importerIsStdlib &&
+                        isStdlibRoot(childSegments)) {
                         throwDiagnostic(importerPath, "module",
                                         stdlibMissingMessage(childSegments),
                                         spanOr(item.span, imp.span));
@@ -826,14 +923,15 @@ std::vector<ImportedBinding> ProjectLoader::resolveImports(const LoadedUnit& uni
                     }
                 }
                 const std::string childOverride =
-                    (!workPrefixed && isStdlibRoot(childSegments))
+                    (!workPrefixed && importerIsStdlib &&
+                     isStdlibRoot(childSegments))
                         ? joinSegments(childSegments)
                         : (importerPackage > 0
                                ? importerPackageName + "." +
                                      joinSegments(childSegments)
                                : std::string{});
                 const size_t moduleIndex = loadUnitRecursive(
-                    childFile, childOverride, (childOverride.rfind("std.",0)==0 || childOverride.rfind("core.",0)==0) ? 0 : importerPackage);
+                    childFile, childOverride, importerPackage);
                 auto binding = makeModuleBinding(item.name, moduleIndex);
                 binding.name = importedItemName(item);
                 binding.span = item.alias.empty()

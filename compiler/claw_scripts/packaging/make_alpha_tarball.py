@@ -121,11 +121,21 @@ def stage_and_archive(package_version, commit, claw_binary,
     for example in ("hello.cat", "collections.cat"):
         shutil.copy2(HERE / "examples" / example,
                      stage / "examples" / example)
-    # The bundled standard library is Cat source the compiler
-    # resolves at import time (`import std.string...`) from
-    # beside the executable; a tarball without it would ship
-    # a compiler whose stdlib imports cannot resolve.
+    # The bundled standard library is the official `std`
+    # library package (claw.toml + root lib.cat gate
+    # re-exporting the public modules) the compiler loads
+    # at import time (`import std.string...`) from beside
+    # the executable; a tarball without the package files
+    # would ship a compiler whose stdlib imports cannot
+    # resolve through the gate.
+    for name in ("claw.toml", "lib.cat"):
+        if not (REPO / "stdlib" / name).is_file():
+            fail(f"stdlib/{name} missing: the stdlib package "
+                 f"gate must ship in the tarball")
     shutil.copytree(REPO / "stdlib", stage / "stdlib")
+    for name in ("claw.toml", "lib.cat"):
+        if not (stage / "stdlib" / name).is_file():
+            fail(f"staged stdlib/{name} missing after copy")
     (stage / "README.md").write_text(readme)
     (stage / "BUILD-INFO.txt").write_text(build_info)
     # Re-read what was staged: the archive must carry the
@@ -163,6 +173,9 @@ def self_test():
                 [n for n in names
                  if n.endswith("/BUILD-INFO.txt")][0]
             ).read().decode()
+        for name in ("stdlib/claw.toml", "stdlib/lib.cat"):
+            if not any(n.endswith("/" + name) for n in names):
+                fail(f"self-test: tarball missing {name}")
         verify_rendered("tarball README.md", readme, commit)
         verify_rendered("tarball BUILD-INFO.txt",
                         build_info, commit)

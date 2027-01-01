@@ -40,6 +40,9 @@ struct Manifest {
     std::filesystem::path path;
     std::string name;
     std::string version;
+    // Language edition the package targets; empty when the
+    // manifest omits it (claw defaults to the current one).
+    std::string edition;
     std::string entry;
     // Sorted by name: fetch order and diagnostics are
     // deterministic.

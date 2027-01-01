@@ -23,9 +23,9 @@ from message text. Stage families whose code is the stage itself
 | `CAT0002` | Parse (including named rejections of staged or forbidden syntax) |
 | `CAT0003` | Module loading and imports |
 | `CAT0004` | Entry point (`main.cat` placement and signature at the driver) |
-| `CAT0005` | Config (`claw.toml` invalid: bad TOML string/escape, duplicate key, non-UTF-8, wrong `entry`; legacy manifest spellings such as `claw.yaml` are never parsed and are rejected by name as a workspace error (`CAT0004`)) |
+| `CAT0005` | Config (`claw.toml` invalid: bad TOML string/escape, duplicate key, non-UTF-8, wrong `entry`, unknown `edition`, non-SemVer project `version`; legacy manifest spellings such as `claw.yaml` are never parsed and are rejected by name as a workspace error (`CAT0004`)) |
 | `CAT0007` | `claw doc` |
-| `CAT0008` | Release-build summary (warnings treated as errors) |
+| `CAT0008` | Release-build summary (warnings other than deprecation `CAT0118` treated as errors) |
 | `CAT01xx` | Semantic rules, per category below |
 | `CAT0200` | Ownership: possibly-uninitialized use |
 | `CAT0201` | Ownership: moved value used, assigned, or borrowed after move |
@@ -42,7 +42,7 @@ behaviour.
 
 `CAT0101`–`CAT0110` are the taxonomy proposed by the 23 Dec 2026
 diagnostic audit and ratified on 24 Dec 2026.
-`CAT0111`–`CAT0119` complete the map for the semantic errors that
+`CAT0111`–`CAT0121` complete the map for the semantic errors that
 proposal left in the retired bucket, so no user error falls back to
 a generic semantic code.
 
@@ -65,7 +65,9 @@ a generic semantic code.
 | `CAT0115` | Raw and foreign boundary | Raw address values or types outside `raw { }` or a safe signature; `raw CStr` outside a `foreign c` parameter signature or its confined `as_c_str()` payload use as a foreign argument in `raw { }` (store/return/closure/generic/annotation/outside-raw rejected); `raw CStr` return, callback and variadic foreign signatures; using an opaque external value as an ordinary Cat value; foreign signature type not supported. |
 | `CAT0116` | Name used as the wrong kind | A type, contract, module, or function named where a value is required (or called where it is not callable); method/field read through its type name; qualified variant construction; a bare choice case named where no context determines a unique expected choice type (including a pick scrutinee whose patterns determine no unique choice, an ambiguous method receiver/`is` operand/comparison/`Show` position, a closure result without a binder, and a generic type argument nothing binds; one root diagnostic names the candidate choice(s) and tutors annotating the binding, while a sole candidate whose method/tag/operand disagrees keeps the ordinary `CAT0101`/`CAT0103` for that disagreement); reading `_`. |
 | `CAT0117` | Type inference failure | Type parameter or closure parameter that cannot be inferred; empty `vec[]` or generic shape literal without a type from context; conflicting inference for one parameter. |
-| `CAT0118` | Deprecated use | Calling a `@deprecated` function or method (warning). |
+| `CAT0118` | Deprecated use | Using a `@deprecated` API — call, method call, type reference, shape literal, choice construction, contract bound/implementation, or static read (warning in every profile, including `--release`; names the replacement and removal version when declared). |
+| `CAT0120` | API not yet available | Using an API whose `@since` version/edition is newer than the using package's `claw.toml` edition targets; the tutor names the edition to raise to. |
+| `CAT0121` | Removed API | Using a `@deprecated` API at or after its `removed_in` version for the using package's edition; names the removal version and replacement. |
 | `CAT0119` | Residual semantic | Defensive fallback for a semantic diagnostic that reaches the formatter without an explicit code. No reporting site issues it; `reportError`/`reportWarning` require a category, so reaching `CAT0119` is a compiler bug, not a user category. |
 
 Boundary rules that keep the categories disjoint:
@@ -93,5 +95,5 @@ Boundary rules that keep the categories disjoint:
 
 `compiler/claw_tests/docs/check_diagnostic_codes.py` (run by the doc
 tests) fails if a `CATxxxx` code appears in `compiler/` without a
-row above, if `CAT0101`–`CAT0119` is documented but never issued, or
+row above, if `CAT0101`–`CAT0121` (except the defensive `CAT0119`) is documented but never issued, or
 if the retired `CAT0006` reappears anywhere under `compiler/`.

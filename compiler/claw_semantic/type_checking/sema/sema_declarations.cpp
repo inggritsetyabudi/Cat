@@ -75,6 +75,9 @@ void SemanticAnalyzer::analyze(ModuleDecl* module) {
     currentModuleName = module && !module->name.empty() ? module->name : "<unknown>";
     analysisResult = AnalysisResult{};
     diagnostics.clear();
+    compatReportedUses.clear();
+    compatSuppressionDepth = 0;
+    compatSuppressedTypeName.clear();
     currentFunction = nullptr;
     currentSignature = nullptr;
     implicitTailExpr = nullptr;
@@ -178,6 +181,17 @@ void SemanticAnalyzer::analyze(ModuleDecl* module) {
     }
 
     validateNameCasing(module);
+
+    localCompatTypes.clear();
+    for (const auto& decl : module->declarations) {
+        if (const auto* shape =
+                dynamic_cast<const ShapeDecl*>(decl.get())) {
+            localCompatTypes[shape->name] = shape->compatMetadata();
+        } else if (const auto* choice =
+                       dynamic_cast<const ChoiceDecl*>(decl.get())) {
+            localCompatTypes[choice->name] = choice->compatMetadata();
+        }
+    }
 
     enterSemanticScope();
     registerPrelude();

@@ -132,6 +132,13 @@ if(BUILD_TESTING)
     add_test(NAME diagnostic-quality COMMAND "${Python3_EXECUTABLE}"
         "${PROJECT_SOURCE_DIR}/compiler/claw_tests/semantic/run_diagnostic_quality_tests.py"
         "$<TARGET_FILE:claw>")
+    # Compatibility editions + @since/@deprecated: check/doc in both
+    # variants; the script skips only its --release artifact check
+    # loudly on the no-LLVM frontend-only build.
+    add_test(NAME compat-edition COMMAND "${Python3_EXECUTABLE}"
+        "${PROJECT_SOURCE_DIR}/compiler/claw_tests/cli/run_compat_tests.py"
+        --compiler "$<TARGET_FILE:claw>")
+    set_tests_properties(compat-edition PROPERTIES TIMEOUT 240)
     # Deterministic property/fuzz gate (fixed seed): structured
     # valid/reject/trap programs plus seeded mutation and garbage
     # inputs. The product build also builds and runs the structured
