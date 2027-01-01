@@ -800,6 +800,43 @@ OwnershipChecker::proveHelperBody(FnDecl* fn,
     if (!fnSig) {
         return std::nullopt;
     }
+    // Exact pre-filter: a proof exists only
+    // with a proven target, and the target is
+    // set only by noteTarget, which admits
+    // only a `ref mut` parameter (the receiver
+    // included). A callee with no `ref mut`
+    // parameter therefore proves nothing in
+    // either walk below, whatever its body
+    // spells, so both walks are skipped
+    // instead of re-deriving that per call.
+    // The parameter types read here are the
+    // same ones noteTarget reads through
+    // paramType, so the filter admits exactly
+    // the callees the walks could prove.
+    {
+        const bool hasSelf = !fn->params.empty() &&
+            fn->params.front().isSelf;
+        bool hasRefMutTarget = false;
+        for (size_t i = 0;
+             i < fn->params.size() && !hasRefMutTarget;
+             ++i) {
+            std::optional<ResolvedType> type;
+            if (i == 0 && hasSelf) {
+                type = fnSig->receiverType;
+            } else {
+                const size_t plain =
+                    i - (hasSelf ? 1 : 0);
+                if (plain < fnSig->paramTypes.size()) {
+                    type = fnSig->paramTypes[plain];
+                }
+            }
+            hasRefMutTarget = type.has_value() &&
+                type->viewKind == "ref mut";
+        }
+        if (!hasRefMutTarget) {
+            return std::nullopt;
+        }
+    }
     // Two walks (integrasi64 residual): first
     // the zero-scan pass, where an unknown-count
     // scan may run zero times and no nonempty
