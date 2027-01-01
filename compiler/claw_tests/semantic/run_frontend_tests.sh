@@ -2337,6 +2337,14 @@ run_check_fail "pick binding pattern over a temporary asks for a local" \
 run_check_fail "unknown Str method gets the generic text tutor" \
   "$FIXTURE_DIR/revise_bad_str_unknown_method.cat" \
   "help: text is UTF-8 and a byte position is not a character position"
+run_check_pass "Str/String chars_count checks beside byte len" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_str_chars_count_native.cat"
+run_check_fail "stdlib char_count twin is gone, chars_count is the one way" \
+  "$FIXTURE_DIR/revise_bad_std_char_count_removed.cat" \
+  "does not share item 'char_count'"
+run_check_fail "stdlib chars_count function twin is gone, method is the one way" \
+  "$FIXTURE_DIR/revise_bad_std_chars_count_function_removed.cat" \
+  "does not share item 'chars_count'"
 run_check_fail "unratified String.has_capacity is rejected in sema" \
   "$FIXTURE_DIR/revise_bad_string_has_capacity.cat" \
   "\`String.has_capacity(...)\` is not available in Cat yet"

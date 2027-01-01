@@ -1,0 +1,9 @@
+// One way (author correction 2027-01-01): the character
+// count is the builtin `text.chars_count()` method; the
+// former stdlib `char_count(text)` function is removed, so
+// importing it gets the shared-surface diagnostic.
+import std.string.{ char_count }
+
+fn main() -> Int32 {
+    return 0
+}

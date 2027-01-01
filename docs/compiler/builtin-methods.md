@@ -6,7 +6,8 @@ Builtin method dispatch is static and compile-time only; there is no hidden dyna
 
 The following `Str` methods are exercised by Cat fixtures through semantic analysis, LLVM IR verification, and native execution:
 
-- `len() -> USize`
+- `len() -> USize` — the UTF-8 **byte** count, read from the header in O(1)
+- `chars_count() -> USize` — the number of Unicode scalar values (not grapheme clusters)
 - `is_empty() -> Bool`
 - `starts_with(prefix: ref Str) -> Bool`
 - `ends_with(suffix: ref Str) -> Bool`
@@ -19,9 +20,26 @@ The following `Str` methods are exercised by Cat fixtures through semantic analy
   the owner the same way and `String.clone()` is its owned copy
 
 The direct admission (product default `llvm-direct-lld`, the only backend) admits the
-same verified `Str` families plus `String.len/is_empty/capacity` and
+same verified `Str` families plus `String.len/chars_count/is_empty/capacity` and
 `Span.len/is_empty`; registered-but-unlowered methods below stay
 rejected there with an admission diagnostic.
+
+Text length is two explicit questions, never a silent choice (author
+correction 2027-01-01): `Str.len()`/`String.len()` return the UTF-8
+byte count in O(1) — bytes are the internal storage of the
+`Str`/`String` abstraction that keeps users from managing bytes one
+by one, the same contract as Rust's `String::len` — and
+`Str.chars_count()`/`String.chars_count()` return the number of
+Unicode scalar values, counted by a runtime helper as the
+non-continuation UTF-8 bytes (valid UTF-8 is guaranteed by
+construction; no allocation, no grapheme clustering, so a combining
+mark and a ZWJ each count as their own scalar). There is no stdlib
+`chars_count(text)`/`char_count(text)` function twin: the method is the one way to ask the
+character question, and `chars(text).len()` remains the allocating
+decode to `Vec[Char]`. `String.capacity()` is unchanged (the
+byte-allocation size). Fixture `revise_str_chars_count_native.cat`
+pins empty/multibyte/emoji/combining/ZWJ/interior-NUL text and
+`ref Str`/`ref String` parameters exact in debug and release.
 
 String indices and range endpoints count **bytes** in the UTF-8 representation, not Unicode scalar values or grapheme clusters. The normalized half-open view must begin and end at UTF-8 boundaries: the start is `a`; the effective exclusive end is `b` for `..` and `b + 1` for `..=`. Thus an inclusive range's raw `b` may be a continuation byte when it names the final byte of a complete scalar (for example, the range covering both bytes of `é`). `..` excludes its end; `..=` includes it. Inclusive endpoints are widened to `i64` before adding one, so `Int32` maximum does not wrap; the effective exclusive endpoint must still be within the byte length. Direct range indexing defects on negative, reversed, out-of-bounds, or non-boundary effective endpoints; `get` returns `None` for those ranges and never defects. Valid ranges return a borrowed view from the receiver. These checks do not perform Unicode normalization, case folding, or whole-string UTF-8 validation.
 
@@ -33,7 +51,7 @@ The search methods use exact byte matching over the UTF-8 representation. Empty 
 
 | Receiver/methods | Semantic registration | LLVM/native status |
 |---|---|---|
-| `Str.len`, `Str.is_empty` | Registered | Existing native fixture covers them |
+| `Str.len`, `Str.chars_count`, `Str.is_empty` (and the `String` forms) | Registered (`len` = UTF-8 byte count O(1), `chars_count` = Unicode scalar count; author correction 2027-01-01) | `revise_str_chars_count_native.cat` exact debug+release; existing native fixtures cover `len`/`is_empty` |
 | `Str.as_str`, `Str.to_string`, `String.as_str`, `String.clone` | Registered (conversion pair, ratified design decision 2026-12-23) | End-to-end on the default backend: `as_str` borrows without allocating (identity on a `Str`, bound to the same source — replacing/moving that owner while the view is live is rejected), `to_string` alloc+copies into an owned `String` free of its source; `String.to_string` is not a second spelling of `clone()` and is rejected with that tutor. Fixtures `revise_str_string_conversion.cat`, `revise_str_string_workspace/`, `revise_bad_str_as_str_*`, `revise_bad_string_to_string.cat` |
 | `String.from` | Registered as staged for non-`Str` sources (ratified design decision 2026-12-23) | `check` rejects every call by name (`CAT0113`): a `Str` argument (literal included) is tutored to `value.to_string()`, the one `Str`-to-`String` spelling; `Char`/`UInt8`/`Span[UInt8]`/`String` and wrong arity name the staged status because no non-`Str` source is ratified yet (UTF-8 validation/failure shape undecided; `String` copy is `clone()`). No MIR tag or backend path remains. Fixtures `revise_bad_string_from_*` |
 | `Str.starts_with`, `Str.ends_with`, `Str.contains` | Registered | End-to-end verified in the current dispatch slice; lowered to bounded native runtime helpers |

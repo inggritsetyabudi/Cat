@@ -1372,21 +1372,43 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         return;
     }
     const std::string method = tail_segment(tag);
-    if (method == "len" || method == "is_empty" || method == "capacity") {
-        // Str/Span are slices {ptr,len}; String is a buffer {ptr,len,cap}.
-        // The length/capacity fields are byte counts, exactly as the
-        // text emitter extracts them.
+    if (method == "len" || method == "chars_count" ||
+        method == "is_empty" || method == "capacity") {
+        // Str/Span are slices {ptr,len}; String is a buffer
+        // {ptr,len,cap}; the header length field is always
+        // the UTF-8 byte count, so text `len()` reads it in
+        // O(1) (author correction 2027-01-01, as in Rust).
+        // `chars_count()` is the explicit character question:
+        // the runtime helper counts Unicode scalar values as
+        // the non-continuation UTF-8 bytes (valid UTF-8 is
+        // guaranteed by construction; no grapheme clustering).
         const unsigned field = method == "capacity" ? 2 : 1;
         llvm::Value* field_value = extract(
             receiver_value, field, method == "capacity" ? "string.cap" : "builtin.len");
         if (!call.result.has_value()) {
             return;
         }
-        llvm::Value* result = method == "is_empty"
-            ? builder.CreateICmpEQ(
-                  field_value, builder.getInt64(0), sanitize_local_name(*call.result))
-            : builder.CreateAdd(
-                  builder.getInt64(0), field_value, sanitize_local_name(*call.result));
+        llvm::Value* result = nullptr;
+        if (method == "is_empty") {
+            result = builder.CreateICmpEQ(
+                field_value, builder.getInt64(0),
+                sanitize_local_name(*call.result));
+        } else if (method == "chars_count") {
+            auto* pointer_type =
+                llvm::PointerType::getUnqual(module_builder.context);
+            auto* i64_type = llvm::Type::getInt64Ty(module_builder.context);
+            llvm::Value* data = extract(receiver_value, 0, "text.data");
+            result = builder.CreateCall(
+                module_builder.runtime_function(
+                    "claw.runtime.str.scalar_len", i64_type,
+                    {pointer_type, i64_type}),
+                {data, field_value},
+                sanitize_local_name(*call.result));
+        } else {
+            result = builder.CreateAdd(
+                builder.getInt64(0), field_value,
+                sanitize_local_name(*call.result));
+        }
         values_by_identity[*call.result] = result;
         addresses_by_identity.erase(*call.result);
         return;

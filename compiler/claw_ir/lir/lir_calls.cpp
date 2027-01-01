@@ -18,6 +18,9 @@ bool isRuntimeCall(std::string_view callee) {
 bool isKnownBuiltinMethod(std::string_view name) {
     static const std::unordered_set<std::string> methods = {
         "len",
+        // Unicode scalar count on Str/String; `len` above is
+        // the UTF-8 byte count (author correction 2027-01-01).
+        "chars_count",
         "is_empty",
         "new",
         "get",

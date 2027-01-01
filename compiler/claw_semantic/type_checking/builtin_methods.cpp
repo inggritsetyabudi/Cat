@@ -119,8 +119,23 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
                     receiverName, family + "_neg", "", {}, returnType});
             }
         };
+        // Text length has exactly two explicit questions
+        // (author correction 2027-01-01): `len()` is the
+        // UTF-8 byte count, read from the header in O(1) --
+        // bytes stay the internal storage of the Str/String
+        // abstraction, as in Rust's `String::len` -- and
+        // `chars_count()` is the number of Unicode scalar
+        // values (not grapheme clusters), counted in lowering
+        // as the non-continuation UTF-8 bytes (valid UTF-8 is
+        // guaranteed by construction). There is no stdlib
+        // `char_count(text)` twin: the method is the one way.
         addSizedRefMethods("Str");
         addSizedRefMethods("String");
+        for (const std::string receiverName : {"Str", "String"}) {
+            entries.push_back(BuiltinMethodSpec{
+                receiverName, "chars_count", "ref", {},
+                makePlainType("USize")});
+        }
         addSizedRefMethods("Span");
         // Vec.len/is_empty/capacity lower natively for the plain
         // scalar or Id[T] element slice; Array.len/is_empty are

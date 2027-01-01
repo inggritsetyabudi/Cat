@@ -274,6 +274,29 @@ const char* builtinAnnotationList() {
            "`@deprecated(...)`, and `@derive(Show, Default)`";
 }
 
+// The one tutor example for `@since`/`@deprecated`, shared by
+// every parser diagnostic that shows the form. Derived from
+// the compat policy table so the example can never name an
+// edition the compiler itself rejects (it once tutored the
+// annual name "2026" while 0.x editions are language versions).
+std::string compatAnnotationForm(bool isSince) {
+    const std::string edition = compat::currentEdition();
+    const std::string version =
+        compat::editionLanguageVersion(edition)->str();
+    if (isSince) {
+        return "`@since(version = \"" + version +
+               "\", edition = \"" + edition +
+               "\", description = \"...\")`";
+    }
+    const std::string removed =
+        compat::nextBreakingRelease(
+            *compat::editionLanguageVersion(edition))
+            .str();
+    return "`@deprecated(since = \"" + version +
+           "\", removed_in = \"" + removed +
+           "\", replacement = \"...\", description = \"...\")`";
+}
+
 // Validate the named fields of one `@since`/`@deprecated`
 // annotation (compatibility decision 2027-01-01). Returns the
 // tutor diagnostic, or empty when the fields are well-formed.
@@ -288,12 +311,7 @@ std::string compatAnnotationError(const Annotation& annotation) {
                 : std::vector<std::string>{"since", "removed_in",
                                            "replacement",
                                            "description"};
-    const std::string form =
-        isSince ? "`@since(version = \"0.4.0\", edition = \"0.4\", "
-                  "description = \"...\")`"
-                : "`@deprecated(since = \"0.4.0\", "
-                  "removed_in = \"0.5.0\", replacement = \"...\", "
-                  "description = \"...\")`";
+    const std::string form = compatAnnotationForm(isSince);
     for (const auto& [field, value] : annotation.namedArgs) {
         bool known = false;
         for (const auto& candidate : knownFields) {
@@ -463,19 +481,13 @@ std::vector<Annotation> Parser::parseAnnotations() {
             consume(TokenKind::RParen, "Expected ')' after '@derive(...)' contracts");
         } else if (annotation.name == "since" ||
                    annotation.name == "deprecated") {
-            // `@since(version = "0.4.0", edition = "0.4", ...)` /
-            // `@deprecated(since = "0.4.0", removed_in = "0.5.0",
-            // replacement = "...", ...)`: named string fields
-            // only, each at most once. The bare `@deprecated`
-            // form stays valid (it warns without dates); a bare
-            // `@since` dates nothing and is rejected.
+            // `@since(...)` / `@deprecated(...)`: named string
+            // fields only, each at most once. The bare
+            // `@deprecated` form stays valid (it warns without
+            // dates); a bare `@since` dates nothing and is
+            // rejected.
             const std::string form =
-                annotation.name == "since"
-                    ? "`@since(version = \"0.4.0\", edition = "
-                      "\"2026\", description = \"...\")`"
-                    : "`@deprecated(since = \"0.4.0\", "
-                      "removed_in = \"0.5.0\", replacement = "
-                      "\"...\", description = \"...\")`";
+                compatAnnotationForm(annotation.name == "since");
             if (!match(TokenKind::LParen)) {
                 if (annotation.name == "since") {
                     failAt(nameToken,

@@ -3358,6 +3358,13 @@
       "source_excerpt": "`Pool[T, N]` is inline storage of `N` slots without heap"
     },
     {
+      "id": "G2-TEXT-CHARS-COUNT",
+      "source": "PRD:22",
+      "source_anchor": "docs/design/prd/PRD.md#22-final-decisions-of-19-december-2026-13-decisions-and-the-arena-revision",
+      "requirement_description": "Explicit text length: Str/String len() is the UTF-8 byte count in O(1), chars_count() is the Unicode scalar count (not grapheme clusters); the stdlib char_count(text)/chars_count(text) function twins are removed so the method is the one way.",
+      "source_excerpt": "`Char` is one Unicode scalar value"
+    },
+    {
       "id": "G2-STDLIB-STRING",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-final-decisions-of-19-december-2026-13-decisions-and-the-arena-revision",

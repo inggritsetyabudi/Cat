@@ -24,9 +24,10 @@ one method.
   `expected_length`.
 - `Str`/`String.len()` stays the UTF-8 byte count (O(1), consistent
   with `capacity()` and `File.size()`); the scalar question is
-  `chars_count(text)` in `std.string` (O(n), no allocation, Unicode
-  scalars, not graphemes). Byte and character counts are separate
-  names answering separate questions.
+  the builtin method `text.chars_count()` (O(n), no allocation,
+  Unicode scalars, not graphemes); there is no stdlib
+  `chars_count(text)` function twin. Byte and character counts are
+  separate names answering separate questions.
 - No `as_mut_bytes` on text: mutable byte access could leave invalid
   UTF-8 inside a `String`/`Str`. It stays on `Vec[UInt8]`/
   `Array[UInt8, N]` under `raw` confinement.

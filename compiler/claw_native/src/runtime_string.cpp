@@ -87,6 +87,54 @@ llvm::Function* defineSearch(RuntimeIr& rt, const char* name) {
 } // namespace
 
 void addStringDefinitions(RuntimeIr& rt) {
+    { // str.scalar_len(data, byte_len): the character count
+      // behind `Str.chars_count()`/`String.chars_count()`,
+      // the number of Unicode scalar values. A Str/String is
+      // valid UTF-8 by construction, so the scalar count is
+      // exactly the non-continuation bytes ((b & 0xC0) != 0x80);
+      // no validation and no grapheme clustering (a combining
+      // mark counts as its own scalar). An empty text
+      // (byte_len 0, data may be null) counts 0 without
+      // touching the pointer. `len()` never calls this: it
+      // reads the header byte count in O(1).
+        auto* fn = rt.defineRuntime("claw.runtime.str.scalar_len",
+                                    rt.i64Ty, {rt.ptrTy, rt.i64Ty});
+        fn->getArg(0)->addAttr(llvm::Attribute::NoUndef);
+        fn->getArg(1)->addAttr(llvm::Attribute::NoUndef);
+        rt.builder.SetInsertPoint(
+            llvm::BasicBlock::Create(rt.context, "entry", fn));
+        auto* indexSlot = rt.builder.CreateAlloca(rt.i64Ty, nullptr, "index");
+        auto* countSlot = rt.builder.CreateAlloca(rt.i64Ty, nullptr, "count");
+        rt.builder.CreateStore(i64(rt, 0), indexSlot);
+        rt.builder.CreateStore(i64(rt, 0), countSlot);
+        auto* scan = llvm::BasicBlock::Create(rt.context, "scan", fn);
+        auto* body = llvm::BasicBlock::Create(rt.context, "body", fn);
+        auto* done = llvm::BasicBlock::Create(rt.context, "done", fn);
+        rt.builder.CreateBr(scan);
+        rt.builder.SetInsertPoint(scan);
+        rt.builder.CreateCondBr(
+            rt.builder.CreateICmpSLT(
+                rt.builder.CreateLoad(rt.i64Ty, indexSlot), fn->getArg(1)),
+            body, done);
+        rt.builder.SetInsertPoint(body);
+        auto* index = rt.builder.CreateLoad(rt.i64Ty, indexSlot);
+        auto* byte = rt.builder.CreateLoad(
+            rt.i8Ty,
+            rt.builder.CreateInBoundsGEP(rt.i8Ty, fn->getArg(0), {index}));
+        auto* isLead = rt.builder.CreateICmpNE(
+            rt.builder.CreateAnd(byte, llvm::ConstantInt::get(rt.i8Ty, 0xC0)),
+            llvm::ConstantInt::get(rt.i8Ty, 0x80));
+        rt.builder.CreateStore(
+            rt.builder.CreateAdd(
+                rt.builder.CreateLoad(rt.i64Ty, countSlot),
+                rt.builder.CreateZExt(isLead, rt.i64Ty)),
+            countSlot);
+        rt.builder.CreateStore(
+            rt.builder.CreateAdd(index, i64(rt, 1)), indexSlot);
+        rt.builder.CreateBr(scan);
+        rt.builder.SetInsertPoint(done);
+        rt.builder.CreateRet(rt.builder.CreateLoad(rt.i64Ty, countSlot));
+    }
     { // str.eq(a, b): identity, then length, then memcmp. Invalid slices
       // (negative len, null data with len > 0) compare unequal instead of
       // reaching memcmp with a wrapped size as the C runtime could.

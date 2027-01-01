@@ -618,7 +618,7 @@ Summary OwnershipChecker::claimSummaryIn(const Expr* expr,
                 // by the statement/call walks.
                 if (method == "push" || method == "alloc" ||
                     method == "try_alloc" || method == "reset" ||
-                    method == "len" || method == "is_empty" ||
+                    method == "len" || method == "chars_count" || method == "is_empty" ||
                     method == "capacity" ||
                     method == "contains" ||
                     (method == "insert" && receiver == "Set") ||

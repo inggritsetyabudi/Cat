@@ -7,7 +7,7 @@
 // chunk index, clear keeps the capacity, and finish joins
 // pairwise into one owned String. chars decodes UTF-8
 // strictly into Unicode scalar Chars. Exact debug+release.
-import std.string.{ StringBuilder, append_show, chars, chars_count }
+import std.string.{ StringBuilder, append_show, chars }
 
 shape Point {
     x: Int32
@@ -86,8 +86,8 @@ fn main() -> Int32 {
     }
     println(chars("").len())
     println(chars("plain").len())
-    println(chars_count("aé世🙂z"))
-    println(chars_count(""))
+    println("aé世🙂z".chars_count())
+    println("".chars_count())
     val round_trip = chars(text.as_str())
     println(round_trip.len())
     var rebuilt = StringBuilder.new()

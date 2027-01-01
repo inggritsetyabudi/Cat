@@ -38,8 +38,11 @@ This is how the three slogans apply:
 - `len()` on `Str`/`String` counts **UTF-8 bytes**, in O(1). It is the
   storage length, consistent with `capacity()`, `File.size()`, and
   `Metadata.size()`, which are also bytes.
-- `chars_count(text)` counts **Unicode scalar values** (`Char`s), in
-  O(n) time and O(1) extra space. It is not a grapheme-cluster count:
+- `text.chars_count()` counts **Unicode scalar values** (`Char`s), in
+  O(n) time and O(1) extra space, with no allocation. It is the one
+  official way to ask for a character count; there is no stdlib
+  `chars_count(text)`/`char_count(text)` function twin. It is not a
+  grapheme-cluster count:
   a flag or a letter plus combining mark is more than one scalar.
   `chars(text)` returns those scalars as an owned `Vec[Char]` when the
   caller needs them, at O(n) space.
@@ -74,8 +77,12 @@ This is how the three slogans apply:
 ## Builtin type methods
 
 - `Str.len()` / `String.len()` — UTF-8 byte count, O(1). For a scalar
-  count use `chars_count` from `std.string`; the two questions have two
-  names and neither silently answers the other.
+  count use the method below; the two questions have two names and
+  neither silently answers the other.
+- `Str.chars_count()` / `String.chars_count()` — number of Unicode
+  scalar values, O(n) time, O(1) extra space, no allocation. Not
+  graphemes: a combining mark and a ZWJ each count as their own
+  scalar. This method is the one official character-count path.
 - `Str.is_empty()` / `String.is_empty()` — whether the byte length is
   zero, which for text is also zero scalars.
 - `String.capacity()` — bytes of allocation behind the string. It is a
@@ -111,7 +118,7 @@ This is how the three slogans apply:
 - `scan byte over text` — iterates the UTF-8 bytes of a `Str` as
   `UInt8`. This is the explicit byte-level iteration; the abstraction
   for characters is `chars(text)` plus `scan` over the result, or
-  `chars_count(text)` when only the count is needed. `scan` over a
+  `text.chars_count()` when only the count is needed. `scan` over a
   collection iterates its elements in their documented order.
 
 ## `std.string`
@@ -141,8 +148,6 @@ This is how the three slogans apply:
   value, exactly `value.show()`.
 - `chars(text)` — strict UTF-8 decoding to an owned `Vec[Char]` of
   Unicode scalars.
-- `chars_count(text)` — number of Unicode scalars, O(n) time, O(1)
-  extra space, no allocation. Not graphemes.
 - `text_from_utf8(data)` — strict decoding of bytes to text:
   `Some(String)` only for valid UTF-8; overlong forms, surrogates,
   values above U+10FFFF, and truncated sequences are `None`, never a

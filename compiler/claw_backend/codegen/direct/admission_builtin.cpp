@@ -1245,7 +1245,8 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         }
         return;
     }
-    const bool is_sized_method = method == "len" || method == "is_empty";
+    const bool is_sized_method = method == "len" ||
+        method == "chars_count" || method == "is_empty";
     const bool is_search_method = method == "starts_with" || method == "ends_with" ||
         method == "contains";
     const bool is_known_receiver_method = tag == "Anchor.get" || tag == "String.as_str" ||
@@ -1262,7 +1263,7 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
             "String.clone, Str.as_str, Str.to_string, Str.as_c_str, String.as_c_str, "
             "Str.as_bytes, String.as_bytes, Vec.as_bytes, Vec.as_mut_bytes, "
             "Span.as_bytes, Array.as_bytes, Array.as_mut_bytes, "
-            "String.len, String.is_empty, String.capacity, "
+            "String.len, String.chars_count, String.is_empty, String.capacity, "
             "Vec.literal, Vec.len, Vec.is_empty, Vec.capacity, Vec.span, Vec.try_span, "
             "Vec.push, Vec.try_push, Vec.pop, Array.len, Array.is_empty, "
             "Set.literal, Set.insert, Set.contains, Set.remove, Set.len, "
@@ -1275,7 +1276,7 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
             "Arena.try_get, Arena.try_get_mut, Arena.reset, Arena.len, "
             "Pool.new, Pool.alloc, Pool.try_alloc, Pool.get, Pool.get_mut, "
             "Pool.try_get, Pool.try_get_mut, Pool.reset, Pool.len, Pool.take, "
-            "Anchor.new, Anchor.get, Str.len, Str.is_empty, Str.starts_with, "
+            "Anchor.new, Anchor.get, Str.len, Str.chars_count, Str.is_empty, Str.starts_with, "
             "Str.ends_with, Str.contains, Span.len, Span.is_empty, "
             "Array.span and Array.try_span).");
     }
@@ -1360,15 +1361,21 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         return;
     }
     if (is_sized_method) {
-        if (receiver_base != "Str" && receiver_base != "String" &&
-            receiver_base != "Span" && receiver_base != "Vec" &&
-            receiver_base != "Set" && receiver_base != "Map" &&
-            receiver_base != "Queue" && receiver_base != "Array") {
+        // `chars_count` is text-only: the Unicode scalar
+        // count of a Str/String. `len` on text is the UTF-8
+        // byte count, on collections their element count.
+        const bool text_receiver =
+            receiver_base == "Str" || receiver_base == "String";
+        if ((method == "chars_count" && !text_receiver) ||
+            (!text_receiver && receiver_base != "Span" &&
+             receiver_base != "Vec" && receiver_base != "Set" &&
+             receiver_base != "Map" && receiver_base != "Queue" &&
+             receiver_base != "Array")) {
             reject_admission(context.where() + ": builtin '" + tag + "' receiver type '" +
                 receiver.type + "' is not Str, String, Span, Vec, Set, Map, Queue or Array.");
         }
         validate_value(context, receiver, receiver.type, "builtin receiver");
-        require_result_type(method == "len" ? "USize" : "Bool");
+        require_result_type(method == "is_empty" ? "Bool" : "USize");
         return;
     }
     if (method == "capacity") {

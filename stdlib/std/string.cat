@@ -358,21 +358,6 @@ share fn chars(text: Str) -> Vec[Char] {
     return out
 }
 
-// How many characters (Unicode scalar values) `text`
-// holds -- the scalar-count question, answered without
-// allocating a Vec[Char] the
-// way chars() does. Counts scalar starts; a Str is UTF-8
-// by construction, so this equals chars(text).len().
-share fn chars_count(text: Str) -> USize {
-    var count: USize = 0
-    scan byte over text {
-        if (byte & 192) != 128 {
-            count += 1
-        }
-    }
-    return count
-}
-
 fn push_scalar(out: ref mut Vec[Char], code: UInt32) {
     val scalar = Char.from(code)
     pick scalar {

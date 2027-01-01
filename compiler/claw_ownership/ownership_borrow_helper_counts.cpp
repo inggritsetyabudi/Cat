@@ -353,7 +353,7 @@ void helperEraseSideEffects(
                 call->callee.get());
         const bool headerRead =
             member &&
-            (member->member == "len" ||
+            (member->member == "len" || member->member == "chars_count" ||
              member->member == "is_empty" ||
              member->member == "capacity");
         const bool printCall =

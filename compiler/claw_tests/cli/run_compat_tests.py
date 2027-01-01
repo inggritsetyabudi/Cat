@@ -206,6 +206,22 @@ fn main() -> Int32 { return 0 }
             result = suite.single(root, f"neg_{name}.cat", source)
             suite.require(result.returncode != 0, f"negative {name} is rejected", result)
 
+        # The tutor example itself must name a known edition:
+        # while Cat is 0.x that is the language version, never
+        # an annual name like "2026".
+        since_form = ('@since(version = "0.4.0", edition = "0.4", '
+                      'description = "...")')
+        for name, source in {
+            "since-bare": '@since\nfn f() -> Int32 { return 1 }\nfn main() -> Int32 { return f() }\n',
+            "since-empty-tutor": negatives["since-empty"],
+        }.items():
+            result = suite.single(root, f"neg_{name}.cat", source)
+            suite.require(result.returncode != 0
+                          and since_form in result.stderr
+                          and 'edition = "2026"' not in result.stderr,
+                          f"negative {name} tutors the current edition form",
+                          result)
+
         result = suite.single(root, "bare.cat",
                               "@deprecated\nfn old() -> Int32 { return 1 }\n"
                               "fn main() -> Int32 { println(old()) return 0 }\n")
