@@ -51,7 +51,7 @@ struct CallResolutionState {
 ResolvedType makePlainType(const std::string& name);
 ResolvedType makeOwnedType(const std::string& name);
 ResolvedType makeStrViewType();
-bool isInt32RangeType(const ResolvedType& type);
+bool isUSizeRangeType(const ResolvedType& type);
 bool isSupportedFixedArrayType(const ResolvedType& type);
 bool isBorrowedStrMaybeType(const ResolvedType& type);
 bool isBorrowedSpanMaybeType(const ResolvedType& type);

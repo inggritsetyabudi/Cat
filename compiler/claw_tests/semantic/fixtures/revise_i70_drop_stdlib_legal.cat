@@ -3,7 +3,7 @@
 // from the same export summary as a workspace
 // helper; `append_show` only reads the value
 // through its bound.
-import std.string.{ StringBuilder, append_show }
+import std.string.{ StringBuilder }
 
 shape Guard {
     id: Int32
@@ -18,7 +18,7 @@ implements Guard with Show {
 implements Guard with Drop {
     fn drop(self: ref mut) {
         var builder = StringBuilder.new()
-        append_show(ref mut builder, ref mut self)
+        builder.append_string(self.show())
         println(builder.finish())
         println(self.id)
     }

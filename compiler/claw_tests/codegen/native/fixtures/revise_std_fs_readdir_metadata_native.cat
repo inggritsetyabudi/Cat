@@ -18,7 +18,7 @@ import std.process.{ env_get }
 fn report_unit(label: ref str, result: result[unit, IoError]) {
     pick result {
         Ok(_) { println(f"{label}=ok") }
-        Fail(e) { println(f"{label}={e.show()} category={e.category().show()}") }
+        Fail(e) { println(f"{label}={e.show()} kind={e.kind().show()}") }
     }
 }
 
@@ -42,7 +42,7 @@ fn kind_of(entries: ref vec[DirEntry], name: ref str) -> string {
 fn report_listing(label: ref str, path: ref str) {
     val listing = read_dir(path)
     pick listing {
-        Fail(e) { println(f"{label}={e.show()} category={e.category().show()}") }
+        Fail(e) { println(f"{label}={e.show()} kind={e.kind().show()}") }
         Ok(entries) {
             println(f"{label}-count={entries.len()}")
             val kind1 = kind_of(ref entries, "alpha.txt")
@@ -68,7 +68,7 @@ fn report_listing(label: ref str, path: ref str) {
 }
 
 fn write_file(path: ref str, text: ref str) {
-    val created = File.create(path)
+    val created = File.create_truncate(path)
     pick created {
         Fail(e) { println(f"create-{path}={e.show()}") }
         Ok(file) {
@@ -122,7 +122,7 @@ fn main() {
                         }
                         val dangling = metadata("cat-i74-ext/dangling")
                         pick dangling {
-                            Fail(e) { println(f"links-dangling-meta={e.show()} category={e.category().show()}") }
+                            Fail(e) { println(f"links-dangling-meta={e.show()} kind={e.kind().show()}") }
                             Ok(_) { println("links-dangling-meta=ok") }
                         }
                         return
@@ -130,7 +130,7 @@ fn main() {
                     if value.as_str() == "nonutf8" {
                         val listing = read_dir("cat-i74-nonutf8")
                         pick listing {
-                            Fail(e) { println(f"nonutf8={e.show()} category={e.category().show()}") }
+                            Fail(e) { println(f"nonutf8={e.show()} kind={e.kind().show()}") }
                             Ok(entries) { println(f"nonutf8-count={entries.len()}") }
                         }
                         return
@@ -189,28 +189,28 @@ fn main() {
     }
     val missing_meta = metadata("cat-i74-probe/nope")
     pick missing_meta {
-        Fail(e) { println(f"meta-missing={e.show()} category={e.category().show()}") }
+        Fail(e) { println(f"meta-missing={e.show()} kind={e.kind().show()}") }
         Ok(_) { println("meta-missing=ok") }
     }
     val bad_meta = metadata("a\0b")
     pick bad_meta {
-        Fail(e) { println(f"meta-bad={e.show()} category={e.category().show()}") }
+        Fail(e) { println(f"meta-bad={e.show()} kind={e.kind().show()}") }
         Ok(_) { println("meta-bad=ok") }
     }
 
     val missing_list = read_dir("cat-i74-probe/nope")
     pick missing_list {
-        Fail(e) { println(f"list-missing={e.show()} category={e.category().show()}") }
+        Fail(e) { println(f"list-missing={e.show()} kind={e.kind().show()}") }
         Ok(entries) { println(f"list-missing-count={entries.len()}") }
     }
     val file_list = read_dir("cat-i74-probe/alpha.txt")
     pick file_list {
-        Fail(e) { println(f"list-file={e.show()} category={e.category().show()}") }
+        Fail(e) { println(f"list-file={e.show()} kind={e.kind().show()}") }
         Ok(entries) { println(f"list-file-count={entries.len()}") }
     }
     val bad_list = read_dir("a\0b")
     pick bad_list {
-        Fail(e) { println(f"list-bad={e.show()} category={e.category().show()}") }
+        Fail(e) { println(f"list-bad={e.show()} kind={e.kind().show()}") }
         Ok(entries) { println(f"list-bad-count={entries.len()}") }
     }
     val empty_list = read_dir("cat-i74-probe/sub")
@@ -227,7 +227,7 @@ fn main() {
     var i: int32 = 0
     loop i < 300 {
         val name = f"cat-i74-many/entry-{i}-padding-padding"
-        val created = File.create(name.as_str())
+        val created = File.create_truncate(name.as_str())
         pick created {
             Fail(e) { println(f"many-create-{i}={e.show()}") }
             Ok(file) { ignore_unit(file.close()) }

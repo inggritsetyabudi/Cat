@@ -2097,7 +2097,7 @@ rm -f "$str_range_views_output" "${str_range_views_output%.exe}.ll"
 "$CLAW_EXE" build "$NATIVE_FIXTURE_DIR/revise_str_range_views.cat" "$str_range_views_output" >/dev/null
 expect_no_sibling_ll "$str_range_views_output"
 str_range_views_stdout="$(normalize_stdout "$str_range_views_output")"
-expected_str_range_views_stdout=$'A\nA\né\né\né\né\n\n\nAéB\nA\néB\n\nnone\nnone\nnone\nnone\nnone\nnone\nA'
+expected_str_range_views_stdout=$'A\nA\né\né\né\né\n\n\nAéB\nA\néB\n\nAéB\nnone\nnone\nnone\nnone\nnone\nnone\nA'
 if [[ "$str_range_views_stdout" != "$expected_str_range_views_stdout" ]]; then
   echo "Str range-view native output was unexpected:" >&2
   printf '%s\n' "$str_range_views_stdout" >&2
@@ -2112,9 +2112,9 @@ if [[ -z "$range_guard_line" || -z "$range_gep_line" || "$range_guard_line" -ge 
   echo "Str range LLVM did not branch on validated bounds before its first source-byte GEP" >&2
   exit 1
 fi
-if ! grep -Eq 'sext i32 %str\.range\.end\.[^ ]+ to i64' "$str_range_views_ll" ||
-   ! grep -Eq 'add i64 %str\.range\.end\.i64\.[0-9]+, 1' "$str_range_views_ll"; then
-  echo "Str range LLVM did not widen the inclusive endpoint before incrementing it" >&2
+if grep -Eq 'sext i32 %str\.range\.' "$str_range_views_ll" ||
+   ! grep -Eq 'str\.range\.inclusive\.overflow' "$str_range_views_ll"; then
+  echo "Str range LLVM did not keep USize endpoints in i64 with the inclusive-overflow guard" >&2
   exit 1
 fi
 
@@ -2133,7 +2133,6 @@ run_expect_str_range_defect() {
 }
 
 ulimit -c 0
-run_expect_str_range_defect "revise_str_range_negative_defect.cat"
 run_expect_str_range_defect "revise_str_range_reversed_defect.cat"
 run_expect_str_range_defect "revise_str_range_oob_defect.cat"
 run_expect_str_range_defect "revise_str_range_utf8_defect.cat"

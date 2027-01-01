@@ -13,7 +13,7 @@
 // named `std`, so nothing can shadow this package.
 
 /// Text building and UTF-8 decoding: `StringBuilder`,
-/// `append_show`, and `chars`.
+/// and `chars`.
 share import std.string
 
 /// File I/O: the move-only `File` handle (close-on-drop),

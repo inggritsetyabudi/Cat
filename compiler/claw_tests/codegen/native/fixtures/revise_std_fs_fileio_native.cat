@@ -44,7 +44,7 @@ fn main() {
         i += 1
     }
     val whole = payload.span()
-    val created = File.create(path)
+    val created = File.create_truncate(path)
     pick created {
         Fail(e) { println(e.show()) }
         Ok(f) {
@@ -54,7 +54,7 @@ fn main() {
             report_unit("close", f.close())
         }
     }
-    val appended = File.append(path)
+    val appended = File.open_append(path)
     pick appended {
         Fail(e) { println(e.show()) }
         Ok(f) {
@@ -71,7 +71,7 @@ fn main() {
                 Ok(n) { println(f"size={n}") }
                 Fail(e) { println(e.show()) }
             }
-            val data = f.read_binary()
+            val data = f.read_binary_to_end()
             pick data {
                 Fail(e) { println(e.show()) }
                 Ok(bytes) {
@@ -90,7 +90,7 @@ fn main() {
     pick chunked {
         Fail(e) { println(e.show()) }
         Ok(f) {
-            val data = f.read_binary()
+            val data = f.read_binary_to_end()
             pick data {
                 Fail(e) { println(e.show()) }
                 Ok(buffer) {
@@ -98,7 +98,7 @@ fn main() {
                     println(f"chunk-first={buffer[1]} chunk-nul={buffer[513]}")
                 }
             }
-            val again = f.read_binary()
+            val again = f.read_binary_to_end()
             pick again {
                 Fail(e) { println(e.show()) }
                 Ok(buffer) { println(f"chunk-eof={buffer.len()}") }
@@ -111,7 +111,7 @@ fn main() {
     pick as_text {
         Fail(e) { println(e.show()) }
         Ok(f) {
-            val text = f.read_text()
+            val text = f.read_text_to_end()
             pick text {
                 Ok(t) { println(f"text-len={t.len()}") }
                 Fail(e) { println(e.show()) }
@@ -121,7 +121,7 @@ fn main() {
     }
     // Multibyte text round-trips exact.
     val text_path = "i66-std-fs.txt"
-    val text_created = File.create(text_path)
+    val text_created = File.create_truncate(text_path)
     pick text_created {
         Fail(e) { println(e.show()) }
         Ok(f) {
@@ -133,7 +133,7 @@ fn main() {
     pick text_opened {
         Fail(e) { println(e.show()) }
         Ok(f) {
-            val text = f.read_text()
+            val text = f.read_text_to_end()
             pick text {
                 Ok(t) {
                     print(t)
@@ -150,7 +150,7 @@ fn main() {
         Fail(e) { println(e.show()) }
         Ok(f) { report_unit("close", f.close()) }
     }
-    val bad_dir = File.create("/nonexistent-dir-xyz/probe.bin")
+    val bad_dir = File.create_truncate("/nonexistent-dir-xyz/probe.bin")
     pick bad_dir {
         Fail(e) { println(e.show()) }
         Ok(f) { report_unit("close", f.close()) }
@@ -162,7 +162,7 @@ fn main() {
     pick positioned {
         Fail(e) { println(e.show()) }
         Ok(f) {
-            val first = f.read_binary()
+            val first = f.read_binary_to_end()
             pick first {
                 Fail(e) { println(e.show()) }
                 Ok(data) { println(f"pos-first={data.len()}") }
@@ -172,7 +172,7 @@ fn main() {
                 Ok(n) { println(f"pos-size={n}") }
                 Fail(e) { println(e.show()) }
             }
-            val second = f.read_binary()
+            val second = f.read_binary_to_end()
             pick second {
                 Fail(e) { println(e.show()) }
                 Ok(data) { println(f"pos-second={data.len()}") }

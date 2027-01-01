@@ -97,7 +97,7 @@ implements ProbeFile {
             if (n as USize) == rest.len() {
                 rest = "".to_string()
             } else {
-                rest = rest.as_str()[(n as Int32)..(rest.len() as Int32)].to_string()
+                rest = rest.as_str()[(n as USize)..rest.len()].to_string()
             }
         }
         return Ok(total)
@@ -128,7 +128,7 @@ implements ProbeFile {
             if n == 0 {
                 done = true
             } else {
-                val chunk = buffer.as_str()[0..(n as Int32)]
+                val chunk = buffer.as_str()[0..(n as USize)]
                 scan byte over chunk {
                     val b = byte as Int32
                     if pending > 0 {

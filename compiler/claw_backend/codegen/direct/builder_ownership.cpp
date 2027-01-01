@@ -836,34 +836,40 @@ void FunctionBuilder::build_str_range_view(const LirStrRangeViewInst& view) {
     llvm::Value* base_pointer =
         builder.CreateExtractValue(receiver, {0}, temp_name("str.ptr"));
     llvm::Value* length = builder.CreateExtractValue(receiver, {1}, temp_name("str.len"));
-    llvm::Value* range = materialize_value(view.range, "Range[Int32]");
-    llvm::Value* start = builder.CreateExtractValue(range, {0}, temp_name("str.range.start"));
-    llvm::Value* end = builder.CreateExtractValue(range, {1}, temp_name("str.range.end"));
+    // Endpoints are USize (0.4 ratification): already i64, and
+    // negative endpoints are unrepresentable, so no sign check
+    // remains. The one new hazard is inclusive end == USize
+    // maximum, where end + 1 would wrap to 0; that range is
+    // invalid, and the defect reports the saturated end.
+    llvm::Value* range = materialize_value(view.range, "Range[USize]");
+    llvm::Value* start_i64 = builder.CreateExtractValue(range, {0}, temp_name("str.range.start"));
+    llvm::Value* end_i64 = builder.CreateExtractValue(range, {1}, temp_name("str.range.end"));
     llvm::Value* inclusive =
         builder.CreateExtractValue(range, {2}, temp_name("str.range.inclusive"));
 
-    llvm::Value* start_nonnegative = builder.CreateICmpSGE(
-        start, builder.getInt32(0), temp_name("str.range.start.nonnegative"));
-    llvm::Value* end_nonnegative = builder.CreateICmpSGE(
-        end, builder.getInt32(0), temp_name("str.range.end.nonnegative"));
     llvm::Value* ordered =
-        builder.CreateICmpSLE(start, end, temp_name("str.range.ordered"));
-    llvm::Value* start_i64 = builder.CreateSExt(start, builder.getInt64Ty(), temp_name("str.range.start.i64"));
-    llvm::Value* end_i64 = builder.CreateSExt(end, builder.getInt64Ty(), temp_name("str.range.end.i64"));
+        builder.CreateICmpULE(start_i64, end_i64, temp_name("str.range.ordered"));
+    llvm::Value* end_is_max = builder.CreateICmpEQ(
+        end_i64, builder.getInt64(-1), temp_name("str.range.end.is_max"));
+    llvm::Value* inclusive_overflow = builder.CreateAnd(
+        inclusive, end_is_max, temp_name("str.range.inclusive.overflow"));
     llvm::Value* end_plus_one =
         builder.CreateAdd(end_i64, builder.getInt64(1), temp_name("str.range.end.plus_one"));
     llvm::Value* effective_end = builder.CreateSelect(
-        inclusive, end_plus_one, end_i64, temp_name("str.range.end.exclusive"));
+        inclusive,
+        builder.CreateSelect(inclusive_overflow, end_i64, end_plus_one,
+                             temp_name("str.range.end.saturated")),
+        end_i64, temp_name("str.range.end.exclusive"));
     llvm::Value* start_within =
         builder.CreateICmpULE(start_i64, length, temp_name("str.range.start.within"));
     llvm::Value* end_within =
         builder.CreateICmpULE(effective_end, length, temp_name("str.range.end.within"));
-    llvm::Value* nonnegative = builder.CreateAnd(
-        start_nonnegative, end_nonnegative, temp_name("str.range.nonnegative"));
     llvm::Value* endpoints_safe = builder.CreateAnd(
         start_within, end_within, temp_name("str.range.endpoints.safe"));
+    llvm::Value* not_overflow = builder.CreateNot(
+        inclusive_overflow, temp_name("str.range.not_overflow"));
     llvm::Value* range_checks =
-        builder.CreateAnd(nonnegative, ordered, temp_name("str.range.checks"));
+        builder.CreateAnd(not_overflow, ordered, temp_name("str.range.checks"));
     llvm::Value* valid =
         builder.CreateAnd(range_checks, endpoints_safe, temp_name("str.range.valid"));
 

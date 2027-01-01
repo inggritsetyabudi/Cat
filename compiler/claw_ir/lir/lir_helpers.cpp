@@ -61,8 +61,8 @@ bool isStrTypeText(std::string_view type) {
     return stripped == "Str";
 }
 
-bool isInt32RangeTypeText(std::string_view type) {
-    return type == "Range[Int32]";
+bool isUSizeRangeTypeText(std::string_view type) {
+    return type == "Range[USize]";
 }
 
 std::string receiverSegment(std::string_view text) {

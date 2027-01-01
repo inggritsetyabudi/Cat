@@ -23,7 +23,7 @@ fn main() -> Int32 {
     println(direct_from_param(ref text))
     println(text[1..3])
     println(text[1..=2])
-    val middle: Range[Int32] = 1..3
+    val middle: Range[USize] = 1..3
     println(text[middle])
     show(text.get(middle))
     println(text[0..0])
@@ -33,12 +33,13 @@ fn main() -> Int32 {
     show(text.get(0..1))
     show(text.get(1..4))
     show(text.get(4..4))
-    show(text.get(-1..1))
+    println(text[0..text.len()])
     show(text.get(3..2))
     show(text.get(0..5))
     show(text.get(0..2))
     show(text.get(2..3))
     show(text.get(0..=2147483647))
+    show(text.get(0..=18446744073709551615_USize))
     show(from_param(ref text))
     return 0
 }

@@ -34,9 +34,9 @@ ResolvedType makeStrViewType() {
     return type;
 }
 
-bool isInt32RangeType(const ResolvedType& type) {
+bool isUSizeRangeType(const ResolvedType& type) {
     return type.name == "Range" && type.isPlain() && type.params.size() == 1 &&
-        type.params.front().name == "Int32" && type.params.front().isPlain() &&
+        type.params.front().name == "USize" && type.params.front().isPlain() &&
         type.params.front().params.empty();
 }
 bool isSupportedFixedArrayType(const ResolvedType& type) {

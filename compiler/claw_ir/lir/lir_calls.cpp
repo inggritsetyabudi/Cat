@@ -30,7 +30,6 @@ bool isKnownBuiltinMethod(std::string_view name) {
         "span",
         "try_span",
         "capacity",
-        "has_capacity",
         "reserve",
         "shrink_to_fit",
         "clear",

@@ -251,7 +251,7 @@ the following zero-size count-only.
     `as` per implementation; postfix `!` stays stated as not existing.
 13. **[conflict] Span sub-view (PRD §14) vs Str only.**
     PRD §14 example `val chunk = data[1..=3] // Span[Int32]`. Code:
-    range indexing only `Range[Int32]` over Str (+ `get`); collection Span
+    range indexing only `Range[USize]` over Str (+ `get`); collection Span
     range indexing is rejected; an unknown method on Span is a generic error tutoring `span`/`try_span` from the owner (`revise_bad_span_unknown_method.cat`).
     `docs/compiler/builtin-methods.md` records this PRD difference
     as "requiring design reconciliation".
@@ -348,7 +348,7 @@ generic-bound node.
 | F-TYPE-08 | `ref mut[s] T` | ✕ | — | — | — | — | CAT0002 | rejected by name in the parser per PRD §9 v1: "`ref mut[s]` is not supported" |
 | F-TYPE-09 | generic `Name[Args]` user shape/choice | ● | ◐ | ◐ | ◐ | — | CAT01xx | nested generics need an expected concrete type; `revise_nested_scoped_generic.cat`, `revise_bad_nested_scoped_generic_*.cat`; generic fn: F-DECL-03 |
 | F-TYPE-10 | `Array[T, N]`, N a literal (PRD §2) | ● | ◐ | ● | ● | — | CAT0002/CAT01xx | unrestricted elements including drop tracked in the frontend (§22 item 5), native lowering for natively resolved elements (including owned drop), unresolved elements rejected by name at admission; `revise_span_range_frontend.cat`, `revise_bad_fixed_array_*.cat`. |
-| F-TYPE-11 | integer/Char `Range[T]`; float/mixed rejected (PRD §7) | ● | ● | ● | ● | — | CAT01xx | `revise_bad_range_*.cat`; string ranges only Range[Int32]: F-EXPR-14 |
+| F-TYPE-11 | integer/Char `Range[T]`; float/mixed rejected (PRD §7) | ● | ● | ● | ● | — | CAT01xx | `revise_bad_range_*.cat`; string ranges only Range[USize]: F-EXPR-14 |
 | F-TYPE-12 | `Span[T]` / `Vec[T]` unrestricted elements | ● | ◐ | ● | ● | — | CAT01xx | owned/aggregate elements tracked in the frontend and native lowering for natively resolved elements (including owned); borrowed/Float128 rejected in check `revise_bad_vec_element_staged.cat`, `revise_bad_span_element_staged.cat` |
 | F-TYPE-13 | `Set[T]` `Map[K,V]` `Queue[T]` | ● | ● | ● | ● | ● | CAT01xx | Set/Map/Queue type/storage/field native with insertion-order buffers (Set/Map layout 40-byte hashed, Queue 32-byte head-offset i50), literal/method/scan native exact in debug+release `revise_set_map_queue_native.cat`; Queue literals/`Queue.new()` rejected by name tutoring `Queue[T].default()` + `push` |
 | F-TYPE-14 | must-use `Result[T,E]` `Maybe[T]` (PRD §5) | ● | ● | ● | ● | — | CAT01xx | `revise_maybe.cat`, `revise_error_handling.cat`, `revise_bad_unused_result.cat`, `revise_bad_unused_maybe.cat`, `revise_ignore_must_use.cat` |
@@ -435,7 +435,7 @@ name uses (literals carry no names).
 | F-EXPR-11 | comparisons `== != < <= > >=` non-associative, `and`/`or` short-circuit | ● | ● | ● | ● | ● | CAT0002/CAT01xx | `revise_bad_operator_comparison_chain.cat`, `revise_bad_maturity_bool_ordering.cat`, `revise_bad_maturity_span_equality.cat`; custom equal/compare must be Bool/Int32 |
 | F-EXPR-12 | `x in range`, ranges `a..b` / `a..=b` non-associative (PRD §7) | ● | ● | ● | ● | ● | CAT0002/CAT01xx | `revise_bad_range_comparison.cat`, `revise_bad_int32_range_chain.cat`; parser precedence: or<and<cmp/in<add<mul<as, range weakest — matching PRD §6 relatively for the existing groups |
 | F-EXPR-13 | cast `x as Type` (ratified design decision 2026-12-18, PRD §20.2) | ● | ● | ◐ | ● | ● | CAT01xx | the parser stores the whole target TypeNode in UnaryExpr since 2026-12-22 (probe P10 closed): the target must be a plain numeric name — `x as ref T`/`ref mut T`/`ref[s] T` and `x as Int64[Int32]` rejected by name CAT01xx naming the full spelling + tutor hint, no longer silently dropped into a plain cast (`revise_bad_cast_*_target.cat`); non-numeric targets (`Vec[Int32]`, `String`, tuple, fn, raw) rejected naming the full spelling. Char is not a target, `Char.from` F-BUILTIN-03 |
-| F-EXPR-14 | index `xs[i]`, `text[a..b]`, `text[a..=b]` | ● | ◐ | ● | ● | ● | CAT01xx | bounds-check; Str ranges Range[Int32] UTF-8 bytes; Span ranges: [conflict] item 13; `revise_bad_str_*_range_index.cat` §22 item 4 decision: span(a, b)/try_span(a, b) for collection Spans; Str ranges stay. |
+| F-EXPR-14 | index `xs[i]`, `text[a..b]`, `text[a..=b]` | ● | ◐ | ● | ● | ● | CAT01xx | bounds-check; Str ranges Range[USize] UTF-8 bytes; Span ranges: [conflict] item 13; `revise_bad_str_*_range_index.cat` §22 item 4 decision: span(a, b)/try_span(a, b) for collection Spans; Str ranges stay. |
 | F-EXPR-15 | calls `f(args)` positional, methods `x.m(args)`, constructors `Name.new(...)`, variants `Ok(v)` | ● | ● | ● | ● | ● | CAT01xx | CallExpr+MemberExpr; trailing argument commas do not parse (probe); `Arena[T].new()` encoded as a special parser IndexExpr |
 | F-EXPR-16 | members `x.field`, tuple projections `t.0`, `x.0.1` | ● | ◐ | ● | ● | ● | CAT01xx | owned field partial moves rejected; `revise_bad_tuple_projection.cat`, `revise_bad_member_assign_immutable_hint.cat` |
 | F-EXPR-17 | `if cond { } else if { } else { }` as a value, else required (PRD §3) | ● | ● | ● | ● | ● | CAT01xx | `revise_bad_if_value_*.cat`, `revise_bad_inline_*.cat`; operand/argument/tail positions composition-tested |

@@ -589,11 +589,11 @@ void validate_str_range_view(FunctionContext& context, const LirStrRangeViewInst
             "' but 'ref Str' is required.");
     }
     validate_value(context, view.receiver, "Str", "Str range receiver");
-    if (normalize_direct_type(view.range.type) != "Range[Int32]") {
+    if (normalize_direct_type(view.range.type) != "Range[USize]") {
         reject_admission(context.where() + ": Str range view range type '" + view.range.type +
-            "' is not supported by the native backend yet (only Range[Int32]).");
+            "' is not supported by the native backend yet (only Range[USize]).");
     }
-    validate_value(context, view.range, "Range[Int32]", "Str range");
+    validate_value(context, view.range, "Range[USize]", "Str range");
 }
 
 } // namespace admission_detail

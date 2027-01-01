@@ -351,7 +351,7 @@ LirFunction lowerFunction(const MirFunction& fn, const std::unordered_set<std::s
                 [&](const MirIndexInst& value) {
                     const LirValue object = lowerValue(value.object);
                     const LirValue index = lowerValue(value.index);
-                    if (!value.address && isStrTypeText(object.type) && isInt32RangeTypeText(index.type)) {
+                    if (!value.address && isStrTypeText(object.type) && isUSizeRangeTypeText(index.type)) {
                         currentBlock.insts.push_back(LirStrRangeViewInst{
                             value.result, object, index, value.type, false, value.span});
                     } else {

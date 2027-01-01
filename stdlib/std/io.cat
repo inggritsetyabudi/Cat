@@ -1,15 +1,15 @@
 // std.io -- standard input/output, written in Cat itself on
 // the confined foreign byte-buffer boundary. Import it with
-// `import std.io.{ stdin_read_binary, stdin_read_text,
+// `import std.io.{ stdin_read_binary_to_end, stdin_read_text_to_end,
 // stdout_write_binary, stdout_write_text, stderr_write_binary,
 // stderr_write_text, BufferedReader, BufferedWriter,
 // stdin_reader, stdout_writer, stderr_writer }` and
 // `import std.fs.{ IoError }` for the shared error choice;
 // the compiler resolves the `std` root to this file in the
 // bundled stdlib tree, in single-file mode and in a project
-// alike. The public names in this module are provisional
-// until the author ratifies the 0.4 stdlib surface; the
-// semantics below are the contract this slice is tested
+// alike. The public names in this module are ratified
+// for 0.4 (2027-01-01, `@since` 0.4.0/edition 0.4); the
+// semantics below are the contract this module is tested
 // against.
 //
 // The free functions are the raw descriptors 0/1/2 through
@@ -28,7 +28,7 @@
 // failures carry the OS error code captured with the
 // confined builtin `errno()` immediately after the failing
 // call inside the same `raw { }` block (the `std.fs`
-// `IoError` contract: `code()` / `category()`), an
+// `IoError` contract: `code()` / `kind()`), an
 // interrupted read/write (EINTR) is retried, and a
 // zero-progress or impossible-count write/read reports
 // code 0. Nothing here launders a pointer: buffers cross
@@ -106,7 +106,7 @@ fn write_all_text(fd: int32, text: ref str) -> result[usize, IoError] {
     if (n as usize) == text.len() { return Ok(text.len()) }
     var offset: usize = n as usize
     loop offset < text.len() {
-        val rest = text[(offset as int32)..(text.len() as int32)]
+        val rest = text[offset..text.len()]
         var m: int64 = 0 - 1
         var resume_code: int32 = 0
         var resume_done = false
@@ -127,22 +127,30 @@ fn write_all_text(fd: int32, text: ref str) -> result[usize, IoError] {
 
 // Write every byte of `data` to stdout, interior NUL
 // included. Returns the byte count, `data.len()` on success.
+/// Write all bytes to stdout; returns bytes written.
+@since(version = "0.4.0", edition = "0.4")
 share fn stdout_write_binary(data: ref span[uint8]) -> result[usize, IoError] {
     return write_all_bytes(1, data)
 }
 
 // Write the UTF-8 bytes of `text` to stdout.
+/// Write the text's UTF-8 bytes to stdout; returns the byte count.
+@since(version = "0.4.0", edition = "0.4")
 share fn stdout_write_text(text: ref str) -> result[usize, IoError] {
     return write_all_text(1, text)
 }
 
 // Write every byte of `data` to stderr, interior NUL
 // included. Returns the byte count, `data.len()` on success.
+/// Write all bytes to stderr; returns bytes written.
+@since(version = "0.4.0", edition = "0.4")
 share fn stderr_write_binary(data: ref span[uint8]) -> result[usize, IoError] {
     return write_all_bytes(2, data)
 }
 
 // Write the UTF-8 bytes of `text` to stderr.
+/// Write the text's UTF-8 bytes to stderr; returns the byte count.
+@since(version = "0.4.0", edition = "0.4")
 share fn stderr_write_text(text: ref str) -> result[usize, IoError] {
     return write_all_text(2, text)
 }
@@ -150,7 +158,9 @@ share fn stderr_write_text(text: ref str) -> result[usize, IoError] {
 // Read stdin to end of input into owned bytes, in
 // 8192-byte chunks. Binary data is exact: NUL and 0xFF
 // bytes are ordinary elements of the result.
-share fn stdin_read_binary() -> result[vec[uint8], IoError] {
+/// Read stdin to end of input as bytes, with no text decoding.
+@since(version = "0.4.0", edition = "0.4")
+share fn stdin_read_binary_to_end() -> result[vec[uint8], IoError] {
     var out: vec[uint8] = vec[uint8].default()
     var chunk: vec[uint8] = vec[uint8].default()
     var i: usize = 0
@@ -190,8 +200,10 @@ share fn stdin_read_binary() -> result[vec[uint8], IoError] {
 // truncated sequences are `invalid_utf8`, never a `String`
 // with a broken invariant. For lossy text, read bytes and
 // decode with `std.string` `text_from_utf8_lossy`.
-share fn stdin_read_text() -> result[string, IoError] {
-    val bytes = stdin_read_binary()
+/// Read stdin to end of input and decode strict UTF-8.
+@since(version = "0.4.0", edition = "0.4")
+share fn stdin_read_text_to_end() -> result[string, IoError] {
+    val bytes = stdin_read_binary_to_end()
     pick bytes {
         Fail(e) { return Fail(e) }
         Ok(data) {
@@ -238,6 +250,8 @@ share fn stdin_read_text() -> result[string, IoError] {
 
 static buffered_capacity: usize = 8192
 
+/// Buffered reader over a standard stream (8192-byte buffer).
+@since(version = "0.4.0", edition = "0.4")
 share shape BufferedReader {
     fd: int32
     buffer: vec[uint8]
@@ -246,6 +260,8 @@ share shape BufferedReader {
     eof: bool
 }
 
+/// Buffered writer over a standard stream; dropping it flushes, explicit `flush()` reports failure.
+@since(version = "0.4.0", edition = "0.4")
 share shape BufferedWriter {
     fd: int32
     buffer: vec[uint8]
@@ -253,6 +269,8 @@ share shape BufferedWriter {
 
 // A stdin reader with an empty 8192-byte buffer. No syscall
 // happens until the first read.
+/// The buffered form of stdin.
+@since(version = "0.4.0", edition = "0.4")
 share fn stdin_reader() -> BufferedReader {
     var buffer: vec[uint8] = vec[uint8].default()
     var i: usize = 0
@@ -272,12 +290,16 @@ share fn stdin_reader() -> BufferedReader {
 // A stdout writer with an empty buffer. Bytes written to it
 // reach descriptor 1 only on flush, auto-flush, or drop, so
 // they order after any `print`/`println` issued meanwhile.
+/// The buffered form of stdout.
+@since(version = "0.4.0", edition = "0.4")
 share fn stdout_writer() -> BufferedWriter {
     return BufferedWriter { fd: 1, buffer: vec[uint8].default() }
 }
 
 // A stderr writer with an empty buffer, the descriptor 2
 // twin of `stdout_writer()`.
+/// The buffered form of stderr.
+@since(version = "0.4.0", edition = "0.4")
 share fn stderr_writer() -> BufferedWriter {
     return BufferedWriter { fd: 2, buffer: vec[uint8].default() }
 }
@@ -332,7 +354,9 @@ implements BufferedReader {
     // mid-line returns the `IoError` and discards the partial
     // line already consumed into it; bytes still in the buffer
     // stay buffered for the next call.
-    share fn read_line(self: ref mut) -> result[maybe[string], IoError] {
+    /// Next line as owned text without its terminator, `None` at end of input; invalid UTF-8 is an error.
+    @since(version = "0.4.0", edition = "0.4")
+    share fn read_text_line(self: ref mut) -> result[maybe[string], IoError] {
         var line: vec[uint8] = vec[uint8].default()
         var terminated = false
         var at_eof = false
@@ -390,13 +414,15 @@ implements BufferedReader {
     // EOF was reached, never a short syscall, and the next
     // call then returns empty. `count` 0 returns empty without
     // a syscall. Leftover buffered bytes stay buffered for the
-    // next call, so `read_binary` and `read_line` interleave in
+    // next call, so `read_binary` and `read_text_line` interleave in
     // stream order. A read failure returns the `IoError` and
     // discards the bytes already accumulated for this call.
-    share fn read_binary(self: ref mut, count: usize) -> result[vec[uint8], IoError] {
+    /// Read exactly `byte_count` bytes through the buffer; fewer only at end of input. Bytes, not text.
+    @since(version = "0.4.0", edition = "0.4")
+    share fn read_binary(self: ref mut, byte_count: usize) -> result[vec[uint8], IoError] {
         var out: vec[uint8] = vec[uint8].default()
         var at_eof = false
-        loop out.len() < count and not at_eof {
+        loop out.len() < byte_count and not at_eof {
             if self.start == self.filled {
                 val ready = self.fill()
                 pick ready {
@@ -408,7 +434,7 @@ implements BufferedReader {
             }
             if not at_eof {
                 var take: usize = self.filled - self.start
-                val wanted: usize = count - out.len()
+                val wanted: usize = byte_count - out.len()
                 if take > wanted { take = wanted }
                 var j: usize = 0
                 loop j < take {
@@ -472,6 +498,8 @@ implements BufferedWriter {
     // returns and `data` was not accepted (for a bypass write
     // a prefix may already be out, exactly as the unbuffered
     // `stdout_write_binary` reports it).
+    /// Buffer bytes, flushing as needed; returns bytes accepted (all of them on success).
+    @since(version = "0.4.0", edition = "0.4")
     share fn write_binary(self: ref mut, data: ref span[uint8]) -> result[usize, IoError] {
         if data.is_empty() { return Ok(0) }
         if data.len() >= buffered_capacity {
@@ -496,6 +524,8 @@ implements BufferedWriter {
     // Buffer the UTF-8 bytes of `text`, interior NUL included,
     // with the same flush/bypass rules and byte-count return
     // as `write_binary`.
+    /// Buffer the text's UTF-8 bytes; returns the byte count.
+    @since(version = "0.4.0", edition = "0.4")
     share fn write_text(self: ref mut, text: ref str) -> result[usize, IoError] {
         if text.is_empty() { return Ok(0) }
         if text.len() >= buffered_capacity {
@@ -522,6 +552,8 @@ implements BufferedWriter {
     // after the flush. Flushing an empty buffer succeeds
     // without a syscall. On failure the buffered bytes are
     // dropped, not kept for a resend (see `flush_buffer`).
+    /// Write out everything buffered, reporting failure.
+    @since(version = "0.4.0", edition = "0.4")
     share fn flush(self: ref mut) -> result[unit, IoError] {
         return flush_buffer(self.fd, ref mut self.buffer)
     }

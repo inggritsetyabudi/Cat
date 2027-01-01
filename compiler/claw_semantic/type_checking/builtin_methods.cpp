@@ -78,10 +78,14 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
             entries.push_back(BuiltinMethodSpec{receiverName, "starts_with", "ref", {asViewType(makeOwnedType(receiverName), "ref")}, makePlainType("Bool")});
             entries.push_back(BuiltinMethodSpec{receiverName, "ends_with", "ref", {asViewType(makeOwnedType(receiverName), "ref")}, makePlainType("Bool")});
         };
-        auto addCapacityRefMethod = [&](const std::string& receiverName, bool staged = false) {
-            entries.push_back(BuiltinMethodSpec{receiverName, "capacity", "ref", {}, makePlainType("USize"), std::nullopt, false, staged});
-            // has_capacity: capacity policy is not ratified; rejected in sema.
-            entries.push_back(BuiltinMethodSpec{receiverName, "has_capacity", "ref", {makePlainType("USize")}, makePlainType("Bool"), std::nullopt, false, true});
+        // capacity() is a representation fact on String/Vec only.
+        // has_capacity and Map/Set/Queue capacity were removed
+        // from the planned surface at 0.4 ratification (ambiguous
+        // name; hash-table capacity is internal), so they are not
+        // registered even as staged: nearMissMethodHint tutors the
+        // spelling that exists instead.
+        auto addCapacityRefMethod = [&](const std::string& receiverName) {
+            entries.push_back(BuiltinMethodSpec{receiverName, "capacity", "ref", {}, makePlainType("USize"), std::nullopt, false, false});
         };
         // clear/reserve/shrink_to_fit have no lowering and no ratified
         // contract on any collection; staged on every receiver (Vec
@@ -202,9 +206,8 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
 
         entries.push_back(BuiltinMethodSpec{"Str", "contains", "ref", {asViewType(makeOwnedType("Str"), "ref")}, makePlainType("Bool")});
 
-        ResolvedType int32Type = makePlainType("Int32");
         ResolvedType byteRange = makePlainType("Range");
-        byteRange.params.push_back(int32Type);
+        byteRange.params.push_back(makePlainType("USize"));
         ResolvedType safeStrRange = makePlainType("Maybe");
         safeStrRange.params.push_back(asViewType(makeOwnedType("Str"), "ref"));
         entries.push_back(BuiltinMethodSpec{
@@ -217,9 +220,6 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
         }
 
         addCapacityRefMethod("Vec");
-        addCapacityRefMethod("Map", true);
-        addCapacityRefMethod("Set", true);
-        addCapacityRefMethod("Queue", true);
 
         addClearRefMutMethod("Vec");
         addClearRefMutMethod("Map");
@@ -277,9 +277,6 @@ std::string unratifiedBuiltinMethodMessage(
         hint = "Hint: a Queue has push(value), pop(), len(), "
                "is_empty() and scan; capacity policy is not part of "
                "the surface.";
-    } else if (methodName == "has_capacity") {
-        hint = "Hint: use `len()` for the current size; the capacity policy behind `has_capacity` "
-               "has not been decided yet.";
     } else {
         hint = "Hint: use the supported methods on `" + receiverName + "` instead.";
     }
@@ -481,6 +478,27 @@ std::string nearMissMethodHint(
                "` is a `Str` method; borrow the text first with "
                "`text.as_str()." +
                methodName + "(...)`.";
+    }
+    // Removed at 0.4 ratification, not staged: has_capacity
+    // (ambiguous) and Map/Set/Queue capacity (internal policy).
+    // Tutor the spelling that exists; the names are not promises.
+    if (methodName == "has_capacity") {
+        if (receiverName == "String" || receiverName == "Vec") {
+            return " Hint: there is no `has_capacity`; compare "
+                   "`value.capacity() >= n` for allocated room, or "
+                   "`value.len()` for the current size.";
+        }
+        return " Hint: there is no `has_capacity`; capacity policy "
+               "is not part of the surface. Use `value.len()` for "
+               "the current size.";
+    }
+    if (methodName == "capacity" &&
+        (receiverName == "Map" || receiverName == "Set" ||
+         receiverName == "Queue")) {
+        return " Hint: `" + receiverName +
+               "` has no `capacity()`: hash-table capacity is "
+               "internal and not part of the surface. Use "
+               "`value.len()` for the current size.";
     }
     // A typo of a real method is tutored as a typo before any
     // generic surface lecture: `text.lenght()` means `len()`,

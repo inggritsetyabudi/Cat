@@ -8,9 +8,9 @@
 // the compiler
 // resolves the `std` root to this file in the bundled stdlib
 // tree, in single-file mode and in a project alike. The public
-// names in this module are provisional until the author
-// ratifies the 0.4 stdlib surface; the semantics below are the
-// contract this slice is tested against.
+// names in this module are ratified for 0.4 (2027-01-01,
+// `@since` 0.4.0/edition 0.4); the semantics below are the
+// contract this module is tested against.
 //
 // A `File` is an opaque move-only handle: the descriptor is a
 // private field, copying the handle is a use-of-moved error,
@@ -26,11 +26,10 @@
 // the OS error code captured with the confined builtin
 // `errno()` immediately after the failing call, inside the
 // same `raw { }` block, before any other foreign call can
-// overwrite it; `code()` returns it and `category()`
+// overwrite it; `code()` returns it and `kind()`
 // discriminates not-found from permission-denied from
 // interrupted and the rest. An interrupted syscall (EINTR,
-// code 4) is retried by `open`/`read`/`write`/`lseek`/
-// `unlink` instead of surfacing as a failure; `close` is the
+// code 4) is retried by `open`/`read`/`write`/`unlink` instead of surfacing as a failure; `close` is the
 // one exception -- on Linux the descriptor is already gone
 // when `close` reports EINTR, so retrying could close a
 // reused descriptor, and the failure is reported with its
@@ -38,7 +37,7 @@
 // syscall failures and carry no code (`code()` is `None`); a
 // zero-progress or impossible-count write/read reports code
 // 0, meaning the OS reported no error. Nothing in this
-// module launders a pointer through `USize`: byte buffers
+// module launders a pointer through `usize`: byte buffers
 // cross only as the confined pointer+length pair, so a count
 // can never disagree with the buffer it describes, and the
 // errno pointer itself never reaches the surface.
@@ -109,19 +108,19 @@ foreign c {
     fn open(path: raw cstr, flags: int32, mode: int32) -> int32
     fn read(fd: int32, buf: raw mutbytes) -> int64
     fn write(fd: int32, buf: raw bytes) -> int64
-    fn lseek(fd: int32, offset: int64, whence: int32) -> int64
     fn close(fd: int32) -> int32
     fn unlink(path: raw cstr) -> int32
     fn mkdir(path: raw cstr, mode: int32) -> int32
     fn rmdir(path: raw cstr) -> int32
     fn renameat(from_dir: int32, from: raw cstr, to_dir: int32, to: raw cstr) -> int32
     fn stat(path: raw cstr, buf: raw mutbytes) -> int32
+    fn fstat(fd: int32, buf: raw mutbytes) -> int32
     fn getdents64(fd: int32, buf: raw mutbytes) -> int64
 }
 
 import std.string.{ text_from_utf8 }
 
-// The honest category of an `IoError`, from its OS code:
+// The honest kind of an `IoError`, from its OS code:
 // ENOENT (2) is `not_found`, EPERM (1) and EACCES (13) are
 // `permission_denied`, EINTR (4) is `interrupted`, EEXIST
 // (17) is `already_exists`, EINVAL (22) -- and the two
@@ -130,6 +129,8 @@ import std.string.{ text_from_utf8 }
 // exact code still available from `code()`. Linux numbers,
 // like the flag values below: only GNU/Linux x86_64 is
 // proven, so the mapping is stated, not hidden.
+/// Coarse kind of an `IoError`; see `IoError.kind()`.
+@since(version = "0.4.0", edition = "0.4")
 @derive(show)
 share choice IoErrorKind {
     not_found
@@ -140,6 +141,8 @@ share choice IoErrorKind {
     other
 }
 
+/// Named failure channel for file and standard-stream I/O. Failures are values, never silent defaults.
+@since(version = "0.4.0", edition = "0.4")
 @derive(show)
 share choice IoError {
     bad_path
@@ -153,6 +156,7 @@ share choice IoError {
     remove_dir_failed(int32)
     rename_failed(int32)
     read_dir_failed(int32)
+    seek_failed(int32)
     invalid_utf8
 }
 
@@ -162,6 +166,8 @@ implements IoError {
     // syscall produced. Code 0 means a write/read made zero
     // progress or reported an impossible count and the OS
     // reported no error.
+    /// Exact OS error code when one exists; `None` for `bad_path`/`invalid_utf8`.
+    @since(version = "0.4.0", edition = "0.4")
     share fn code(self: ref) -> maybe[int32] {
         pick self {
             bad_path { return None }
@@ -175,11 +181,14 @@ implements IoError {
             remove_dir_failed(c) { return Some(c) }
             rename_failed(c) { return Some(c) }
             read_dir_failed(c) { return Some(c) }
+            seek_failed(c) { return Some(c) }
             invalid_utf8 { return None }
         }
     }
 
-    share fn category(self: ref) -> IoErrorKind {
+    /// Coarse kind of this error, derived from its OS code.
+    @since(version = "0.4.0", edition = "0.4")
+    share fn kind(self: ref) -> IoErrorKind {
         pick self.code() {
             None { return invalid_input }
             Some(c) {
@@ -194,6 +203,8 @@ implements IoError {
     }
 }
 
+/// Owned file handle; dropping it closes the descriptor exactly once. Explicit `close()` reports failure and never double-closes.
+@since(version = "0.4.0", edition = "0.4")
 share shape File {
     fd: int32
 }
@@ -220,16 +231,22 @@ implements File {
     }
 
     // Create or truncate `path` for writing.
-    share fn create(path: ref str) -> result[File, IoError] {
+    /// Create or truncate `path` for writing.
+    @since(version = "0.4.0", edition = "0.4")
+    share fn create_truncate(path: ref str) -> result[File, IoError] {
         return File.open_with(path, 577)
     }
 
     // Open `path` for appending, creating it if missing.
-    share fn append(path: ref str) -> result[File, IoError] {
+    /// Open `path` for appending, creating it if absent.
+    @since(version = "0.4.0", edition = "0.4")
+    share fn open_append(path: ref str) -> result[File, IoError] {
         return File.open_with(path, 1089)
     }
 
     // Open an existing `path` for reading.
+    /// Open `path` for reading.
+    @since(version = "0.4.0", edition = "0.4")
     share fn open_read(path: ref str) -> result[File, IoError] {
         return File.open_with(path, 0)
     }
@@ -243,6 +260,8 @@ implements File {
     // once into an owned buffer and resumed from there with
     // owner sub-spans; the common whole-write path copies
     // nothing.
+    /// Write all bytes at the current position; returns bytes written. Data is not interpreted as text.
+    @since(version = "0.4.0", edition = "0.4")
     share fn write_binary(self: ref, data: ref span[uint8]) -> result[usize, IoError] {
         if data.is_empty() { return Ok(0) }
         var n: int64 = 0 - 1
@@ -289,6 +308,8 @@ implements File {
     // Write the UTF-8 bytes of `text`, interior NUL included:
     // the explicit length replaces the C string terminator
     // rule, so no byte of the text is special.
+    /// Write the text's UTF-8 bytes; returns the byte count written, not a scalar count.
+    @since(version = "0.4.0", edition = "0.4")
     share fn write_text(self: ref, text: ref str) -> result[usize, IoError] {
         var n: int64 = 0 - 1
         if text.is_empty() { return Ok(0) }
@@ -311,7 +332,7 @@ implements File {
         // as UTF-8 in the whole.
         var offset: usize = n as usize
         loop offset < text.len() {
-            val rest = text[(offset as int32)..(text.len() as int32)]
+            val rest = text[offset..text.len()]
             var m: int64 = 0 - 1
             var resume_code: int32 = 0
             var resume_done = false
@@ -354,7 +375,9 @@ implements File {
     // Read to end of file into owned bytes, in 8192-byte
     // chunks. Binary data is exact: NUL and 0xFF bytes are
     // ordinary elements of the result.
-    share fn read_binary(self: ref) -> result[vec[uint8], IoError] {
+    /// Read from the current position to end of file as bytes, exactly as stored, with no text decoding.
+    @since(version = "0.4.0", edition = "0.4")
+    share fn read_binary_to_end(self: ref) -> result[vec[uint8], IoError] {
         var out: vec[uint8] = vec[uint8].default()
         var chunk: vec[uint8] = vec[uint8].default()
         var i: usize = 0
@@ -393,8 +416,10 @@ implements File {
     // `StringBuilder` keeps this linear; appending one scalar
     // at a time to a growing `String` would recopy the whole
     // text per scalar.
-    share fn read_text(self: ref) -> result[string, IoError] {
-        val bytes = self.read_binary()
+    /// Read to end of file and decode strict UTF-8; invalid UTF-8 is an `IoError`, never replacement text.
+    @since(version = "0.4.0", edition = "0.4")
+    share fn read_text_to_end(self: ref) -> result[string, IoError] {
+        val bytes = self.read_binary_to_end()
         pick bytes {
             Fail(e) { return Fail(e) }
             Ok(data) {
@@ -408,57 +433,18 @@ implements File {
         }
     }
 
-    // One `lseek` with the EINTR retry every seek in this
-    // module shares. Whence values are the Linux numbers:
-    // 0 start, 1 current, 2 end.
-    fn seek(self: ref, offset: int64, whence: int32) -> result[int64, IoError] {
-        var at: int64 = 0 - 1
-        var code: int32 = 0
-        var done = false
-        loop not done {
-            raw {
-                at = lseek(self.fd, offset, whence)
-                code = errno()
-            }
-            if at >= 0 or code != 4 { done = true }
-        }
-        if at < 0 { return Fail(read_failed(code)) }
-        return Ok(at)
-    }
-
-    // Current file size in bytes. This is the `lseek`
-    // end offset, so it is exact for a regular file and
-    // only there: a
-    // non-seekable descriptor (pipe, socket) fails with the
-    // exact OS code (ESPIPE, 29) before anything moves, and
-    // a seekable non-regular file (directory, device, proc
-    // entry) reports its end offset, which is not a byte
-    // size -- telling those apart by descriptor needs an
-    // `fstat` form, recorded here instead of guessed (the
-    // path queries below use `stat` on a path, which a bare
-    // descriptor does not have). The
-    // read/write position is preserved exactly, never reset
-    // to the start: the current offset is saved first and
-    // restored after the end seek, a failed end seek still
-    // attempts the restore, and a failed restore is the
-    // reported failure (the position is then unknown, so
-    // `size` must not claim success).
+    // Size in bytes from one `fstat` on the descriptor, the
+    // same semantics as `Metadata.size()`: exact for a
+    // regular file; for a directory or device it is whatever
+    // the OS reports in `st_size`, not a byte count of
+    // contents. The read/write position is never touched.
+    /// Size in bytes from one `fstat`; the read/write position is preserved.
+    @since(version = "0.4.0", edition = "0.4")
     share fn size(self: ref) -> result[int64, IoError] {
-        val saved = self.seek(0, 1)
-        pick saved {
+        val buffer = fstat_buffer(self.fd)
+        pick buffer {
             Fail(e) { return Fail(e) }
-            Ok(position) {
-                val end = self.seek(0, 2)
-                val restored = self.seek(position, 0)
-                pick restored {
-                    Fail(e) { return Fail(e) }
-                    Ok(_) { }
-                }
-                pick end {
-                    Fail(e) { return Fail(e) }
-                    Ok(n) { return Ok(n) }
-                }
-            }
+            Ok(data) { return Ok(read_i64_le(ref data, 48)) }
         }
     }
 
@@ -468,8 +454,10 @@ implements File {
     // Linux the descriptor is already released when `close`
     // reports an interruption, so a retry could close a
     // reused descriptor. The interrupted close surfaces as
-    // `close_failed(4)`, category `interrupted`, distinct
+    // `close_failed(4)`, kind `interrupted`, distinct
     // from every other close failure.
+    /// Consume the handle and close it, reporting failure.
+    @since(version = "0.4.0", edition = "0.4")
     share fn close(self) -> result[unit, IoError] {
         var c: int32 = 0 - 1
         var code: int32 = 0
@@ -510,6 +498,8 @@ implements File with Drop {
 }
 
 // Remove the file at `path`.
+/// Unlink one file.
+@since(version = "0.4.0", edition = "0.4")
 share fn remove_file(path: ref str) -> result[unit, IoError] {
     var c: int32 = 0 - 1
     var code: int32 = 0
@@ -557,6 +547,30 @@ fn stat_buffer(path: ref str) -> result[vec[uint8], IoError] {
                 if c == 0 or code != 4 { done = true }
             }
         }
+    }
+    if c != 0 { return Fail(stat_failed(code)) }
+    return Ok(buffer)
+}
+
+// One `fstat` call on an open descriptor into the same
+// 144-byte buffer `stat_buffer` fills, so `File.size()`
+// and `metadata(path)` read the identical layout. A
+// failure is `stat_failed` with its OS code, the same
+// variant the path form reports.
+fn fstat_buffer(fd: int32) -> result[vec[uint8], IoError] {
+    var buffer: vec[uint8] = vec[uint8].default()
+    loop buffer.len() < 144 {
+        buffer.push(0)
+    }
+    var c: int32 = 0 - 1
+    var code: int32 = 0
+    var done = false
+    loop not done {
+        raw {
+            c = fstat(fd, buffer.as_mut_bytes())
+            code = errno()
+        }
+        if c == 0 or code != 4 { done = true }
     }
     if c != 0 { return Fail(stat_failed(code)) }
     return Ok(buffer)
@@ -615,6 +629,8 @@ fn stat_missing(error: ref IoError) -> bool {
 // other failure -- a permission-denied parent directory,
 // a bad path with an interior NUL -- is reported, never
 // flattened into `false`.
+/// Whether `path` exists (one `stat`, follows symlinks); missing is `Ok(false)`, other OS failures are `IoError`.
+@since(version = "0.4.0", edition = "0.4")
 share fn exists(path: ref str) -> result[bool, IoError] {
     val mode = stat_mode(path)
     pick mode {
@@ -630,6 +646,8 @@ share fn exists(path: ref str) -> result[bool, IoError] {
 // links): the `st_mode` file-type bits (mask 61440 =
 // 0o170000) equal 32768 (0o100000). Missing is `Ok(false)`;
 // other failures are reported like `exists`.
+/// Whether `path` is a regular file (one `stat`, follows symlinks); missing is `Ok(false)`.
+@since(version = "0.4.0", edition = "0.4")
 share fn is_file(path: ref str) -> result[bool, IoError] {
     val mode = stat_mode(path)
     pick mode {
@@ -645,6 +663,8 @@ share fn is_file(path: ref str) -> result[bool, IoError] {
 // links): the `st_mode` file-type bits equal 16384
 // (0o040000). Missing is `Ok(false)`; other failures are
 // reported like `exists`.
+/// Whether `path` is a directory (one `stat`, follows symlinks); missing is `Ok(false)`.
+@since(version = "0.4.0", edition = "0.4")
 share fn is_dir(path: ref str) -> result[bool, IoError] {
     val mode = stat_mode(path)
     pick mode {
@@ -660,7 +680,9 @@ share fn is_dir(path: ref str) -> result[bool, IoError] {
 // umask (511), the usual `mkdir` default. The parent must
 // already exist -- this is not a recursive create -- and
 // an existing path fails with `create_dir_failed(17)`,
-// category `already_exists`.
+// kind `already_exists`.
+/// Create one directory; does not create parents.
+@since(version = "0.4.0", edition = "0.4")
 share fn create_dir(path: ref str) -> result[unit, IoError] {
     var c: int32 = 0 - 1
     var code: int32 = 0
@@ -686,6 +708,8 @@ share fn create_dir(path: ref str) -> result[unit, IoError] {
 // left untouched; removing a file through here fails
 // ENOTDIR (20) -- `remove_file` is the file spelling, and
 // neither silently does the other's job.
+/// Remove one empty directory; does not recurse.
+@since(version = "0.4.0", edition = "0.4")
 share fn remove_dir(path: ref str) -> result[unit, IoError] {
     var c: int32 = 0 - 1
     var code: int32 = 0
@@ -718,6 +742,8 @@ share fn remove_dir(path: ref str) -> result[unit, IoError] {
 // owns that name. Both paths cross as confined `raw CStr`
 // borrows held for the one call; an interior NUL in either
 // is `bad_path` before any syscall.
+/// Rename one path with the OS semantics of `rename(2)` on the proven target.
+@since(version = "0.4.0", edition = "0.4")
 share fn rename(from: ref str, to: ref str) -> result[unit, IoError] {
     var c: int32 = 0 - 1
     var code: int32 = 0
@@ -744,17 +770,19 @@ share fn rename(from: ref str, to: ref str) -> result[unit, IoError] {
 }
 
 // The kind of one directory entry, from the type byte of
-// its directory record: `file` (8), `directory` (4),
+// its directory record: `file` (8), `dir` (4),
 // `symlink` (10), `other` for every other reported type
 // (fifo, socket, device), and `unknown` when the
 // filesystem reports no type (0). The kind is the entry
 // itself, never its target: a symlink to a file is
 // `symlink`, and telling what it points at is a separate
 // `metadata` call on the joined path.
+/// Kind of a directory entry itself; a symlink is reported as a symlink and never followed.
+@since(version = "0.4.0", edition = "0.4")
 @derive(show)
 share choice DirEntryKind {
     file
-    directory
+    dir
     symlink
     other
     unknown
@@ -762,7 +790,7 @@ share choice DirEntryKind {
 
 fn entry_kind(type_byte: uint8) -> DirEntryKind {
     if type_byte == 8 { return file }
-    if type_byte == 4 { return directory }
+    if type_byte == 4 { return dir }
     if type_byte == 10 { return symlink }
     if type_byte == 0 { return unknown }
     return other
@@ -772,16 +800,22 @@ fn entry_kind(type_byte: uint8) -> DirEntryKind {
 // path segment, never `.` or `..`, strict UTF-8) and its
 // kind. The fields are private; `name()` borrows the
 // stored text and `kind()` copies the kind out.
+/// One directory entry: a strict UTF-8 name and its kind. Fields are private; read through `name()`/`kind()`.
+@since(version = "0.4.0", edition = "0.4")
 share shape DirEntry {
     entry_name: string
     entry_kind: DirEntryKind
 }
 
 implements DirEntry {
+    /// Borrow the entry name as text (a single path segment, never `.` or `..`).
+    @since(version = "0.4.0", edition = "0.4")
     share fn name(self: ref) -> ref str {
         return self.entry_name.as_str()
     }
 
+    /// The entry's kind, copied out.
+    @since(version = "0.4.0", edition = "0.4")
     share fn kind(self: ref) -> DirEntryKind {
         return self.entry_kind
     }
@@ -799,6 +833,8 @@ implements DirEntry {
 // with `invalid_utf8`. The descriptor is closed on every
 // path. This is one level only -- recursing is the
 // caller's walk over the returned entries.
+/// List a directory: `.`/`..` skipped, OS order (unspecified), strict UTF-8 names or `invalid_utf8`.
+@since(version = "0.4.0", edition = "0.4")
 share fn read_dir(path: ref str) -> result[vec[DirEntry], IoError] {
     var fd: int32 = 0 - 1
     var code: int32 = 0
@@ -915,6 +951,8 @@ share fn read_dir(path: ref str) -> result[vec[DirEntry], IoError] {
 // kind, and when it was last modified. The fields are
 // private and read through the accessors; there is no
 // way to construct a `Metadata` except by asking the OS.
+/// One `stat` snapshot; constructible only by asking the OS via `metadata(path)`.
+@since(version = "0.4.0", edition = "0.4")
 share shape Metadata {
     meta_size: int64
     meta_mode: int32
@@ -926,28 +964,38 @@ implements Metadata {
     // Size in bytes: exact for a regular file; for a
     // directory or device it is whatever the OS reports,
     // not a byte count of contents.
+    /// Size in bytes as reported by the OS.
+    @since(version = "0.4.0", edition = "0.4")
     share fn size(self: ref) -> int64 {
         return self.meta_size
     }
 
     // The `st_mode` file-type bits equal 32768 (0o100000).
+    /// Whether the snapshot is a regular file.
+    @since(version = "0.4.0", edition = "0.4")
     share fn is_file(self: ref) -> bool {
         return (self.meta_mode & 61440) == 32768
     }
 
     // The `st_mode` file-type bits equal 16384 (0o040000).
+    /// Whether the snapshot is a directory.
+    @since(version = "0.4.0", edition = "0.4")
     share fn is_dir(self: ref) -> bool {
         return (self.meta_mode & 61440) == 16384
     }
 
     // Modification time, whole seconds since the epoch
     // (negative before it).
+    /// Modification time, whole seconds since the epoch (negative before it).
+    @since(version = "0.4.0", edition = "0.4")
     share fn modified_seconds(self: ref) -> int64 {
         return self.meta_modified_seconds
     }
 
     // The nanosecond part of the modification time, in
     // [0, 1000000000) as the kernel normalizes it.
+    /// Nanosecond remainder of the modification time, in [0, 1000000000).
+    @since(version = "0.4.0", edition = "0.4")
     share fn modified_nanoseconds(self: ref) -> int64 {
         return self.meta_modified_nanoseconds
     }
@@ -961,6 +1009,8 @@ implements Metadata {
 // `not_found` -- unlike `exists`, there is no `Ok` answer
 // to give -- and every other OS failure carries its code
 // the same way. An interior NUL is `bad_path`.
+/// Take a `Metadata` snapshot of `path` (follows symlinks); a missing path is `stat_failed(2)`.
+@since(version = "0.4.0", edition = "0.4")
 share fn metadata(path: ref str) -> result[Metadata, IoError] {
     val buffer = stat_buffer(path)
     pick buffer {

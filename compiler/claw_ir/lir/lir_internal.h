@@ -30,7 +30,7 @@ std::string tailSegment(std::string_view text);
 
 bool isStrTypeText(std::string_view type);
 
-bool isInt32RangeTypeText(std::string_view type);
+bool isUSizeRangeTypeText(std::string_view type);
 
 std::string receiverSegment(std::string_view text);
 

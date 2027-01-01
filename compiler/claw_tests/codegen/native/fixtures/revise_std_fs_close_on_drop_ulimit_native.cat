@@ -15,7 +15,7 @@ fn main() {
     var failed: int32 = 0
     var index: int32 = 0
     loop index < 5000 {
-        val created = File.create(path)
+        val created = File.create_truncate(path)
         pick created {
             Ok(f) {
                 opened += 1
