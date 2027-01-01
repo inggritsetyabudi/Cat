@@ -7,7 +7,7 @@
 // chunk index, clear keeps the capacity, and finish joins
 // pairwise into one owned String. chars decodes UTF-8
 // strictly into Unicode scalar Chars. Exact debug+release.
-import std.string.{ StringBuilder, append_show, chars }
+import std.string.{ StringBuilder, chars }
 
 shape Point {
     x: Int32
@@ -26,11 +26,11 @@ fn main() -> Int32 {
     builder.append_str("héllo ")
     builder.append_char('世')
     val answer: Int32 = 42
-    append_show(ref mut builder, ref answer)
+    builder.append_string(answer.show())
     builder.append_string(" owned".to_string())
     builder.append_str("")
     val point = Point { x: 3, y: 4 }
-    append_show(ref mut builder, ref point)
+    builder.append_string(point.show())
     println(builder.len())
     println(builder.is_empty())
     val text = builder.finish()

@@ -441,9 +441,9 @@ run_check_fail "Range membership rejects mixed scalar types" "$FIXTURE_DIR/revis
 run_check_fail "Int16 and Int8 range bounds cannot be mixed" "$FIXTURE_DIR/revise_bad_int16_range_mixed_bounds.cat" "Range bounds currently support only Int8, Int16, Int32, Int64, Int128, UInt8, UInt16, UInt32, UInt64, UInt128, USize, or Char with matching types"
 run_check_fail "Int8 membership rejects Range[Int16]" "$FIXTURE_DIR/revise_bad_int8_in_int16_range.cat" 'Operator `in` requires a matching Int8/Range[Int8], Int16/Range[Int16], Int32/Range[Int32], Int64/Range[Int64], Int128/Range[Int128], UInt8/Range[UInt8], UInt16/Range[UInt16], UInt32/Range[UInt32], UInt64/Range[UInt64], UInt128/Range[UInt128], USize/Range[USize], or Char/Range[Char] pair'
 run_check_fail "Int16 membership rejects Range[Int8]" "$FIXTURE_DIR/revise_bad_int16_in_int8_range.cat" 'Operator `in` requires a matching Int8/Range[Int8], Int16/Range[Int16], Int32/Range[Int32], Int64/Range[Int64], Int128/Range[Int128], UInt8/Range[UInt8], UInt16/Range[UInt16], UInt32/Range[UInt32], UInt64/Range[UInt64], UInt128/Range[UInt128], USize/Range[USize], or Char/Range[Char] pair'
-run_check_fail "Str slicing remains restricted to Range[Int32]" "$FIXTURE_DIR/revise_bad_str_char_range_index.cat" "Index expression must have type USize, got Range[Char]"
-run_check_fail "Str slicing remains restricted to Range[Int32] for Int16" "$FIXTURE_DIR/revise_bad_str_int16_range_index.cat" "Index expression must have type USize, got Range[Int16]"
-run_check_fail "Str slicing rejects Range[UInt8]" "$FIXTURE_DIR/revise_bad_str_uint8_range_index.cat" "Index expression must have type USize, got Range[UInt8]"
+run_check_fail "Str slicing takes Range[USize]" "$FIXTURE_DIR/revise_bad_str_char_range_index.cat" 'A byte-range view on `Str` takes `Range[USize]`'
+run_check_fail "Str slicing takes Range[USize] for Int16" "$FIXTURE_DIR/revise_bad_str_int16_range_index.cat" 'A byte-range view on `Str` takes `Range[USize]`'
+run_check_fail "Str slicing rejects Range[UInt8]" "$FIXTURE_DIR/revise_bad_str_uint8_range_index.cat" 'A byte-range view on `Str` takes `Range[USize]`'
 run_check_fail "Int8 and UInt8 range bounds cannot be mixed" "$FIXTURE_DIR/revise_bad_int8_range_uint8_bounds.cat" "Range bounds currently support only Int8, Int16, Int32, Int64, Int128, UInt8, UInt16, UInt32, UInt64, UInt128, USize, or Char with matching types"
 run_check_fail "Int8 and Int32 range bounds cannot be mixed" "$FIXTURE_DIR/revise_bad_int8_range_int32_bounds.cat" "Range bounds currently support only Int8, Int16, Int32, Int64, Int128, UInt8, UInt16, UInt32, UInt64, UInt128, USize, or Char with matching types"
 run_check_fail "UInt8 membership requires Range[Int8] to reject a mixed pair" "$FIXTURE_DIR/revise_bad_uint8_in_int8_range.cat" 'Operator `in` requires a matching Int8/Range[Int8], Int16/Range[Int16], Int32/Range[Int32], Int64/Range[Int64], Int128/Range[Int128], UInt8/Range[UInt8], UInt16/Range[UInt16], UInt32/Range[UInt32], UInt64/Range[UInt64], UInt128/Range[UInt128], USize/Range[USize], or Char/Range[Char] pair'
@@ -460,11 +460,12 @@ run_check_fail "Range[Int128]/Range[UInt128] bounds reject mixed types" "$FIXTUR
 run_check_fail "Int128 membership rejects Range[UInt128]" "$FIXTURE_DIR/revise_bad_int128_in_uint128_range.cat" 'Operator `in` requires a matching Int8/Range[Int8], Int16/Range[Int16], Int32/Range[Int32], Int64/Range[Int64], Int128/Range[Int128], UInt8/Range[UInt8], UInt16/Range[UInt16], UInt32/Range[UInt32], UInt64/Range[UInt64], UInt128/Range[UInt128], USize/Range[USize], or Char/Range[Char] pair'
 run_check_fail "UInt128 membership rejects Range[Int128]" "$FIXTURE_DIR/revise_bad_uint128_in_int128_range.cat" 'Operator `in` requires a matching Int8/Range[Int8], Int16/Range[Int16], Int32/Range[Int32], Int64/Range[Int64], Int128/Range[Int128], UInt8/Range[UInt8], UInt16/Range[UInt16], UInt32/Range[UInt32], UInt64/Range[UInt64], UInt128/Range[UInt128], USize/Range[USize], or Char/Range[Char] pair'
 run_check_fail "UInt64 membership rejects Range[USize] despite matching LLVM width" "$FIXTURE_DIR/revise_bad_uint64_in_usize_range.cat" 'Operator `in` requires a matching Int8/Range[Int8], Int16/Range[Int16], Int32/Range[Int32], Int64/Range[Int64], Int128/Range[Int128], UInt8/Range[UInt8], UInt16/Range[UInt16], UInt32/Range[UInt32], UInt64/Range[UInt64], UInt128/Range[UInt128], USize/Range[USize], or Char/Range[Char] pair'
-run_check_fail "Str slicing remains restricted to Range[Int32] for Int64" "$FIXTURE_DIR/revise_bad_str_int64_range_index.cat" "Index expression must have type USize, got Range[Int64]"
-run_check_fail "Str slicing remains restricted to Range[Int32] for Int128" "$FIXTURE_DIR/revise_bad_str_int128_range_index.cat" "Index expression must have type USize, got Range[Int128]"
+run_check_fail "Str range negative endpoint is unrepresentable in USize" "$SCRIPT_DIR/../codegen/native/fixtures/revise_str_range_negative_defect.cat" "does not fit target type USize"
+run_check_fail "Str slicing takes Range[USize] for Int64" "$FIXTURE_DIR/revise_bad_str_int64_range_index.cat" 'A byte-range view on `Str` takes `Range[USize]`'
+run_check_fail "Str slicing takes Range[USize] for Int128" "$FIXTURE_DIR/revise_bad_str_int128_range_index.cat" 'A byte-range view on `Str` takes `Range[USize]`'
 run_check_fail "membership requires a Range right operand" "$FIXTURE_DIR/revise_bad_range_membership_rhs.cat" 'Operator `in` requires a matching Int8/Range[Int8], Int16/Range[Int16], Int32/Range[Int32], Int64/Range[Int64], Int128/Range[Int128], UInt8/Range[UInt8], UInt16/Range[UInt16], UInt32/Range[UInt32], UInt64/Range[UInt64], UInt128/Range[UInt128], USize/Range[USize], or Char/Range[Char] pair'
 run_check_fail "membership rejects a non-scalar left operand" "$FIXTURE_DIR/revise_bad_range_membership_left.cat" 'Operator `in` requires a matching Int8/Range[Int8], Int16/Range[Int16], Int32/Range[Int32], Int64/Range[Int64], Int128/Range[Int128], UInt8/Range[UInt8], UInt16/Range[UInt16], UInt32/Range[UInt32], UInt64/Range[UInt64], UInt128/Range[UInt128], USize/Range[USize], or Char/Range[Char] pair'
-run_check_fail "Str slicing rejects Range[Int8]" "$FIXTURE_DIR/revise_bad_str_int8_range_index.cat" "Index expression must have type USize, got Range[Int8]"
+run_check_fail "Str slicing rejects Range[Int8]" "$FIXTURE_DIR/revise_bad_str_int8_range_index.cat" 'A byte-range view on `Str` takes `Range[USize]`'
 run_check_fail "range operators are non-associative" "$FIXTURE_DIR/revise_bad_int32_range_chain.cat" 'Range operators `..` and `..=` are non-associative'
 run_check_fail "range comparisons are not implicit membership" "$FIXTURE_DIR/revise_bad_range_comparison.cat" 'Range values support `in` membership only'
 run_check_fail "trailing decimal dot remains a single-dot projection" "$FIXTURE_DIR/revise_bad_trailing_decimal_dot.cat" "error[CAT0103]: Type 'IntLiteral' does not expose fields."
@@ -2345,12 +2346,12 @@ run_check_fail "stdlib char_count twin is gone, chars_count is the one way" \
 run_check_fail "stdlib chars_count function twin is gone, method is the one way" \
   "$FIXTURE_DIR/revise_bad_std_chars_count_function_removed.cat" \
   "does not share item 'chars_count'"
-run_check_fail "unratified String.has_capacity is rejected in sema" \
+run_check_fail "removed String.has_capacity tutors capacity()/len()" \
   "$FIXTURE_DIR/revise_bad_string_has_capacity.cat" \
-  "\`String.has_capacity(...)\` is not available in Cat yet"
-run_check_fail "unratified Vec.has_capacity is rejected in sema" \
+  "there is no \`has_capacity\`"
+run_check_fail "removed Vec.has_capacity tutors capacity()/len()" \
   "$FIXTURE_DIR/revise_bad_vec_has_capacity.cat" \
-  "\`Vec.has_capacity(...)\` is not available in Cat yet"
+  "there is no \`has_capacity\`"
 run_check_fail "unknown Span method gets the generic span tutor" \
   "$FIXTURE_DIR/revise_bad_span_unknown_method.cat" \
   "take a sub-span from the owning collection"
@@ -2529,9 +2530,9 @@ run_check_fail "unknown Vec associated name gets the generic literal tutor" \
 run_check_fail "Queue.clear stays outside the minimal surface" \
   "$FIXTURE_DIR/revise_bad_queue_clear_staged.cat" \
   "\`Queue.clear(...)\` is not available in Cat yet"
-run_check_fail "Set.capacity stays outside the minimal surface" \
+run_check_fail "Set.capacity removed from planned surface, tutors len()" \
   "$FIXTURE_DIR/revise_smq_bad_set_capacity.cat" \
-  "\`Set.capacity(...)\` is not available in Cat yet"
+  "hash-table capacity is internal"
 run_check_fail "tuple key tutor wraps in a user shape, never derives on Tuple" \
   "$FIXTURE_DIR/revise_smq_bad_tuple_key.cat" \
   "wrap the value in your own shape with \`@derive(Hash, Equal)\`"
@@ -3441,9 +3442,9 @@ run_check_fail "string.from lowercase is the same staged rejection" \
 run_check_fail "String.from(Char) is staged, not silently accepted" \
   "$FIXTURE_DIR/revise_bad_string_from_char.cat" \
   'no such source is ratified yet, so it does not accept `Char`'
-run_check_fail "String.from(Span[UInt8]) is staged pending UTF-8 rules" \
+run_check_fail "String.from(Span[UInt8]) is closed, tutors text_from_utf8" \
   "$FIXTURE_DIR/revise_bad_string_from_byte_span.cat" \
-  'does not accept `Span[UInt8]`'
+  'byte-to-text decoding is `text_from_utf8`'
 run_check_fail "String.from(String) points at clone()" \
   "$FIXTURE_DIR/revise_bad_string_from_string.cat" \
   'copy an owned `String` with `value.clone()`'

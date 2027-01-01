@@ -4,14 +4,14 @@
 The generated program is an ordinary Cat executable using
 std.fs. A test-only LD_PRELOAD interposer
 (fault_injection/eintr_syscalls.c) fails the first matching
-open/read/write/lseek/unlink/close call with -1/EINTR:
+open/read/write/fstat/unlink/close call with -1/EINTR:
 
-- open/read/write/lseek/unlink are retried by std.fs, so the
+- open/read/write/fstat/unlink are retried by std.fs, so the
   output is exactly the uninjected success output;
 - close is never retried (on Linux the descriptor is already
   released when close reports EINTR, so a retry could close a
   reused descriptor), so the output reports
-  close_failed(4), category interrupted, and the remove still
+  close_failed(4), kind interrupted, and the remove still
   succeeds;
 - std.io (i67 union) retries an interrupted stdin read and
   marker stdout write the same way, and its closed-descriptor
@@ -47,15 +47,15 @@ SUCCESS = (
 )
 CLOSE_INTERRUPTED = (
     "create=ok\nwrite=5\nsize=5\n"
-    "close=close_failed(4) category=interrupted\n"
+    "close=close_failed(4) kind=interrupted\n"
     "open=ok\nread=hello\nclose2=ok\nremove=ok\n"
 )
-RETRIED = ("open", "write", "lseek", "read", "unlink")
+RETRIED = ("open", "write", "fstat", "read", "unlink")
 IO_SUCCESS = (
     "i67-eintr-io\nstdin-len=6\n"
-    "stdin-closed=read_failed(9) category=other\n"
+    "stdin-closed=read_failed(9) kind=other\n"
 )
-IO_STDERR = "stdout-closed=write_failed(9) category=other\n"
+IO_STDERR = "stdout-closed=write_failed(9) kind=other\n"
 BUFFERED_SUCCESS = (
     "i67-eintr-io\nline len=5 sum=532 text=hello\n"
 )
@@ -240,7 +240,7 @@ def main() -> int:
 
     print(
         f"[eintr-fault/pass] {executions} exact executions "
-        "(debug+release): open/write/lseek/read/unlink and "
+        "(debug+release): open/write/fstat/read/unlink and "
         "std.io stdin/stdout (unbuffered and buffered) EINTR "
         "retried, close EINTR "
         "reported as close_failed(4), std.io closed "

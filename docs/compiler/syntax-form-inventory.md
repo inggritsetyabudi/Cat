@@ -153,7 +153,7 @@ declarations, with non-fatal warnings carried on the module).
 | comparisons `== != < <= > >=` | accepted+validated | numeric/Char all; Bool/Str equality only; chained comparisons rejected |
 | `and` / `or` / `not` | accepted+validated | short-circuit with ownership boundaries |
 | unary `-` (`UnaryExpr`) | accepted+validated | numeric scalars incl. Float64; unsigned/Char negation rejected |
-| ranges `a..b`, `a..=b`, membership `x in range` | accepted+validated | endpoint types must match; Str ranges are `Range[Int32]` byte offsets |
+| ranges `a..b`, `a..=b`, membership `x in range` | accepted+validated | endpoint types must match; Str ranges are `Range[USize]` byte offsets |
 | cast `value as Type` | accepted+validated | numeric casts; `Char` is not an `as` target (`Char.from` instead) |
 | bitwise `& \| ^ ~ << >>`, compound `&= \|= ^= <<= >>=` | accepted+validated | integer operands of one type; precedence above comparison; overshift/negative count is a runtime defect on the default backend (`revise_bitwise_operators.cat`, `run_shift_defect_tests.py`) |
 | `value is variant` (`KwIs`) | accepted+validated | tests a choice variant (incl. Result/Maybe), yields Bool, binds nothing, does not consume; non-choice/unknown variant/binding form honestly rejected (`revise_is_operator.cat`, `revise_bad_is_*.cat`) |
@@ -183,7 +183,7 @@ declarations, with non-fatal warnings carried on the module).
 | `String.as_str/clone/len/is_empty/capacity` | accepted+validated | owned storage, recursive cleanup within tested bounds |
 | `String.from(...)` | rejected by name (staged) | non-`Str` sources only (ratified design decision 2026-12-23); `Str` tutored to `value.to_string()`, no non-`Str` source ratified yet (`Char`/`UInt8`/`Span[UInt8]`/`String` named staged), fixtures `revise_bad_string_from_*` |
 | `Vec.len/is_empty/capacity/span/push/try_push/pop` | accepted+validated | any natively resolved element incl. owned/zero-size; growth ratified 2026-12-19, OOM fault-injection proven |
-| `Vec.truncate/clear/reserve/shrink_to_fit/has_capacity` | honestly rejected | staged; hint points at push/try_push/pop. `Vec`/`Set`/`Map` have no constructor names (literals only, PRD section 2): an unknown associated name is the generic builtin-type diagnostic tutoring the literal; `Queue` is constructed as `Queue[T].default()` + `push` (decided 2026-12-24), its literal stays staged by name tutoring that form, and `Queue.new()` is not Cat |
+| `Vec.truncate/clear/reserve/shrink_to_fit` | honestly rejected | staged; hint points at push/try_push/pop. `Vec`/`Set`/`Map` have no constructor names (literals only, PRD section 2): an unknown associated name is the generic builtin-type diagnostic tutoring the literal; `Queue` is constructed as `Queue[T].default()` + `push` (decided 2026-12-24), its literal stays staged by name tutoring that form, and `Queue.new()` is not Cat |
 | `Span.len/is_empty`, `Array.span()` | accepted+validated | whole-collection `span()` beside bounded `span(a, b)`/`try_span(a, b)` for any natively resolved element (the two spellings stay a recorded surface conflict for the author); no implicit Array-to-Span coercion |
 | `Anchor.new/get` | accepted+validated | bounded payloads |
 | `Arena[T].new/alloc/try_alloc/get/get_mut/try_get/try_get_mut/reset/len` | accepted+validated | final Arena surface; `ArenaError` pick is exhaustive |

@@ -24,14 +24,14 @@ fn report_maybe(label: ref str, value: maybe[string]) {
 fn report_bool(label: ref str, result: result[bool, IoError]) {
     pick result {
         Ok(value) { println(f"{label}={value}") }
-        Fail(e) { println(f"{label}={e.show()} category={e.category().show()}") }
+        Fail(e) { println(f"{label}={e.show()} kind={e.kind().show()}") }
     }
 }
 
 fn report_unit(label: ref str, result: result[unit, IoError]) {
     pick result {
         Ok(_) { println(f"{label}=ok") }
-        Fail(e) { println(f"{label}={e.show()} category={e.category().show()}") }
+        Fail(e) { println(f"{label}={e.show()} kind={e.kind().show()}") }
     }
 }
 
@@ -112,7 +112,7 @@ fn main() {
     report_bool("is-dir", is_dir(dir))
     report_bool("is-file-dir", is_file(dir))
     report_unit("create-dir-again", create_dir(dir))
-    val created = File.create(file.as_str())
+    val created = File.create_truncate(file.as_str())
     pick created {
         Fail(e) { println(e.show()) }
         Ok(f) {

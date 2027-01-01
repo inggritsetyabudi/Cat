@@ -1,4 +1,4 @@
-// std.io buffered streams (i70): BufferedReader read_line /
+// std.io buffered streams (i70): BufferedReader read_text_line /
 // read_binary and BufferedWriter write_text / write_binary /
 // flush / flush-on-drop over descriptors 0/1/2. The runner
 // drives this fixture with CAT_I70_MODE selecting the
@@ -21,12 +21,12 @@ foreign c {
     fn close(fd: int32) -> int32
 }
 
-// Print one read_line result; returns false only at clean
+// Print one read_text_line result; returns false only at clean
 // EOF, so the lines loop continues past an invalid line.
 fn report_line(result: result[maybe[string], IoError]) -> bool {
     pick result {
         Fail(e) {
-            println(f"line fail={e.show()} category={e.category().show()}")
+            println(f"line fail={e.show()} kind={e.kind().show()}")
             return true
         }
         Ok(found) {
@@ -118,23 +118,23 @@ fn run_lines() {
     var more = true
     var count: usize = 0
     loop more and count < 16 {
-        more = report_line(reader.read_line())
+        more = report_line(reader.read_text_line())
         count += 1
     }
     // EOF is remembered: asking again is still clean None,
     // never a new syscall or a phantom empty line.
-    val again = report_line(reader.read_line())
+    val again = report_line(reader.read_text_line())
     val _ = again
 }
 
 fn run_mixed() {
     var reader = stdin_reader()
-    val first = report_line(reader.read_line())
+    val first = report_line(reader.read_text_line())
     val _ = first
     report_bytes("mixed-bytes", reader.read_binary(3))
-    val second = report_line(reader.read_line())
+    val second = report_line(reader.read_text_line())
     val _ = second
-    val third = report_line(reader.read_line())
+    val third = report_line(reader.read_text_line())
     val _ = third
 }
 
@@ -229,11 +229,11 @@ fn run_writer_assign() {
 fn run_boundary() {
     var reader = stdin_reader()
     report_bytes("b8192", reader.read_binary(8192))
-    val first = report_line(reader.read_line())
+    val first = report_line(reader.read_text_line())
     val _ = first
-    val second = report_line(reader.read_line())
+    val second = report_line(reader.read_text_line())
     val _ = second
-    val third = report_line(reader.read_line())
+    val third = report_line(reader.read_text_line())
     val _ = third
 }
 
@@ -250,7 +250,7 @@ fn run_closed() {
     raw { closed = close(0) }
     if closed != 0 { println("close-stdin=failed") }
     var reader = stdin_reader()
-    val more = report_line(reader.read_line())
+    val more = report_line(reader.read_text_line())
     val _ = more
     var writer = stdout_writer()
     check_write(writer.write_text("gone\n"))
@@ -259,7 +259,7 @@ fn run_closed() {
     pick flushed {
         Ok(_) { note_stderr("flush-closed=ok\n") }
         Fail(e) {
-            val note = f"flush-closed={e.show()} category={e.category().show()}\n"
+            val note = f"flush-closed={e.show()} kind={e.kind().show()}\n"
             note_stderr(note.as_str())
         }
     }
@@ -279,7 +279,7 @@ fn run_eintr() {
     check_write(writer.write_text("i67-eintr-io\n"))
     check_flush(writer.flush())
     var reader = stdin_reader()
-    val more = report_line(reader.read_line())
+    val more = report_line(reader.read_text_line())
     val _ = more
 }
 

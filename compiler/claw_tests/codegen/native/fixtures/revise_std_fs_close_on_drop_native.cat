@@ -18,14 +18,14 @@ fn report_unit(label: ref str, result: result[unit, IoError]) {
 }
 
 fn make_file(path: str) -> result[File, IoError] {
-    val created = try File.create(path)
+    val created = try File.create_truncate(path)
     val written = try created.write_text("returned")
     println(f"returned-write={written}")
     return Ok(created)
 }
 
 fn early(path: str) -> result[unit, IoError] {
-    val created = try File.create(path)
+    val created = try File.create_truncate(path)
     val written = try created.write_text("early")
     println(f"early-write={written}")
     return Ok(())
@@ -36,7 +36,7 @@ fn main() {
 
     // Scope exit without close: the file is flushed by the
     // kernel on close and readable afterwards.
-    val created = File.create(path)
+    val created = File.create_truncate(path)
     pick created {
         Fail(e) { println(e.show()) }
         Ok(f) {
@@ -52,7 +52,7 @@ fn main() {
     pick reopened {
         Fail(e) { println(e.show()) }
         Ok(f) {
-            val text = f.read_text()
+            val text = f.read_text_to_end()
             pick text {
                 Ok(t) { println(t.as_str()) }
                 Fail(e) { println(e.show()) }
@@ -63,7 +63,7 @@ fn main() {
 
     // Explicit close consumes; the drop afterwards is a no-op,
     // so no second close and no error.
-    val explicit = File.create(path)
+    val explicit = File.create_truncate(path)
     pick explicit {
         Fail(e) { println(e.show()) }
         Ok(f) {
@@ -78,12 +78,12 @@ fn main() {
 
     // Assign-over closes the old file before the new binding
     // value drops at scope exit.
-    val first = File.create(path)
+    val first = File.create_truncate(path)
     pick first {
         Fail(e) { println(e.show()) }
         Ok(f) {
             var current = f
-            val second = File.create(path)
+            val second = File.create_truncate(path)
             pick second {
                 Fail(e) { println(e.show()) }
                 Ok(g) {
@@ -104,7 +104,7 @@ fn main() {
         var files: vec[File] = vec[File].default()
         var index: int32 = 0
         loop index < 3 {
-            val made = File.create(path)
+            val made = File.create_truncate(path)
             pick made {
                 Fail(e) { println(e.show()) }
                 Ok(f) { files.push(f) }
@@ -138,7 +138,7 @@ fn main() {
     pick final {
         Fail(e) { println(e.show()) }
         Ok(f) {
-            val text = f.read_text()
+            val text = f.read_text_to_end()
             pick text {
                 Ok(t) { println(t.as_str()) }
                 Fail(e) { println(e.show()) }

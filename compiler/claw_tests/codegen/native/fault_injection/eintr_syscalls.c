@@ -4,15 +4,15 @@
  * linked into the compiler or shipped in a generated program.
  * It fails the first N matching calls of one selected syscall
  * wrapper with -1/EINTR so the std.fs retry contract (retry
- * open/read/write/lseek/unlink, never retry close) is executed
+ * open/read/write/fstat/unlink, never retry close) is executed
  * instead of only code-reviewed:
  *
- *   CLAW_TEST_EINTR=open|read|write|lseek|unlink|close[:<count>]
+ *   CLAW_TEST_EINTR=open|read|write|fstat|unlink|close[:<count>]
  *   CLAW_TEST_EINTR=stdin|stdout[:<count>]   (std.io, i67 union)
  *
  * Matching is narrow so process startup and printing are never
  * the victim: open/unlink only fail for a path containing
- * "i67-eintr", read/write/lseek/close only fail on a
+ * "i67-eintr", read/write/fstat/close only fail on a
  * descriptor above stderr, stdin only fails reads on
  * descriptor 0, and stdout only fails writes on descriptor
  * 1/2 whose buffer contains the "i67-eintr-io" marker (the
@@ -32,13 +32,14 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
 
 typedef int (*open_fn)(const char *, int, ...);
 typedef ssize_t (*read_fn)(int, void *, size_t);
 typedef ssize_t (*write_fn)(int, const void *, size_t);
-typedef off_t (*lseek_fn)(int, off_t, int);
+typedef int (*fstat_fn)(int, struct stat *);
 typedef int (*unlink_fn)(const char *);
 typedef int (*close_fn)(int);
 
@@ -131,15 +132,15 @@ ssize_t write(int fd, const void *buf, size_t count) {
     return real_write(fd, buf, count);
 }
 
-off_t lseek(int fd, off_t offset, int whence) {
-    if (fd > STDERR_FILENO && should_fail("lseek")) {
+int fstat(int fd, struct stat *buf) {
+    if (fd > STDERR_FILENO && should_fail("fstat")) {
         return -1;
     }
-    static lseek_fn real_lseek;
-    if (real_lseek == NULL) {
-        real_lseek = (lseek_fn)dlsym(RTLD_NEXT, "lseek");
+    static fstat_fn real_fstat;
+    if (real_fstat == NULL) {
+        real_fstat = (fstat_fn)dlsym(RTLD_NEXT, "fstat");
     }
-    return real_lseek(fd, offset, whence);
+    return real_fstat(fd, buf);
 }
 
 int unlink(const char *path) {

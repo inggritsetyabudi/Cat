@@ -1,9 +1,18 @@
 # Abstraction surface (permukaan abstraksi)
 
-Status: author direction, 2027-01-01. This is a separate spec file so the
-contract is not buried in longer documents. Public stdlib names remain
-provisional until the 0.4 surface is ratified; the behavior stated here is
-the behavior the current implementation is tested against.
+Status: author direction, 2027-01-01; **surface ratified for 0.4** by
+the author on 2027-01-01 (decision record:
+`docs/design/stdlib-surface-ratification-0.4.md`). This is a separate
+spec file so the contract is not buried in longer documents. The
+behavior stated here is the behavior the implementation is tested
+against. Every ratified stdlib item carries
+`@since(version = "0.4.0", edition = "0.4")`; the stdlib version is the
+language version for 0.x. A project targeting edition `"0.3"`
+that uses a ratified item gets `error[CAT0120]` tutoring it to raise
+its edition; the stamp is the dating contract, not decoration. Canonical builtin spelling in docs and
+examples is the lowercase `claw fmt` spelling (`usize`, `vec[uint8]`,
+`result[...]`); `Str`/`String`/`Char` remain the taught names of the
+text types.
 
 ## Principle
 
@@ -60,8 +69,8 @@ This is how the three slogans apply:
 
 | Category | Method | Role |
 | --- | --- | --- |
-| Binary I/O | `File.read_binary` | read bytes to end of file |
-| Binary I/O | `stdin_read_binary` | read input bytes to end of input |
+| Binary I/O | `File.read_binary_to_end` | read bytes to end of file |
+| Binary I/O | `stdin_read_binary_to_end` | read input bytes to end of input |
 | Binary I/O | `write_binary` | write bytes, return byte count |
 | Text I/O | `write_text` | write text, return UTF-8 byte count |
 | Buffering | `BufferedReader.read_binary` | read up to a byte count through the buffer |
@@ -110,8 +119,10 @@ This is how the three slogans apply:
   for `foreign c` calls: a borrowed NUL-terminated view, or an error
   when the text contains an interior NUL. It never copies and never
   silently truncates at an interior NUL.
-- `text[a..b]` / `Str.get(range)` — a byte-range view: endpoints are
-  byte offsets and must fall on scalar boundaries. This is the
+- `text[a..b]` / `Str.get(range)` — a byte-range view over
+  `Range[USize]`: endpoints are byte offsets in the same unit as
+  `len()` (so `text[0..text.len()]` needs no cast) and must fall on
+  scalar boundaries. Negative endpoints are unrepresentable. This is the
   explicit byte-addressed form; whole-text comparison is
   `starts_with`/`ends_with`/`contains`, and there are no
   byte-position methods on text.
@@ -126,14 +137,15 @@ This is how the three slogans apply:
 - `StringBuilder` — accumulates text in owned chunks; all appended
   text stays UTF-8 by construction.
 - `StringBuilder.new()` — an empty builder.
-- `StringBuilder.with_capacity(expected_length)` — an empty builder
-  with chunk room reserved for about that many more appended bytes;
+- `StringBuilder.with_capacity(expected_bytes)` — an empty builder
+  with chunk room reserved for about that many more appended bytes
+  (`expected_bytes` is additional bytes, not a total);
   a hint, bounded per call, never a hang or out-of-memory abort.
 - `StringBuilder.len()` — total appended UTF-8 bytes, like `Str.len()`,
   not a scalar count.
 - `StringBuilder.is_empty()` — whether nothing (or only empty text)
   has been appended.
-- `StringBuilder.reserve(expected_length)` — reserve chunk room for
+- `StringBuilder.reserve(expected_bytes)` — reserve chunk room for
   about that many more bytes; never changes the accumulated text.
 - `StringBuilder.append_str(text)` — append a borrowed `Str`, copying
   it once into a chunk; empty text is a no-op.
@@ -144,10 +156,15 @@ This is how the three slogans apply:
   reserved chunk capacity for reuse.
 - `StringBuilder.finish()` — consume the builder and join the chunks
   into one owned `String`; an empty builder finishes to `""`.
-- `append_show(builder, value)` — append the `Show` rendering of a
-  value, exactly `value.show()`.
-- `chars(text)` — strict UTF-8 decoding to an owned `Vec[Char]` of
-  Unicode scalars.
+- There is no `append_show`: append a rendering with
+  `builder.append_string(value.show())`, the one taught spelling
+  (removed at ratification; f-string interpolation is the other
+  rendering surface).
+- `chars(text)` — the Unicode scalars of already-valid text as an
+  owned `Vec[Char]` (not grapheme clusters). A `Str` is valid UTF-8
+  by construction, so invalid bytes cannot arise from safe code; if
+  one ever did, each invalid byte becomes one U+FFFD rather than
+  being dropped silently.
 - `text_from_utf8(data)` — strict decoding of bytes to text:
   `Some(String)` only for valid UTF-8; overlong forms, surrogates,
   values above U+10FFFF, and truncated sequences are `None`, never a
@@ -158,34 +175,52 @@ This is how the three slogans apply:
 ## `std.fs`
 
 - `IoError` / `IoErrorKind` — the named failure channel for file and
-  standard-stream I/O. `IoError.code()` is the exact OS error code
-  when one exists; `IoError.category()` is its coarse kind. Failures
-  are values, never silent defaults.
+  standard-stream I/O; its home is `std.fs`, and `std.io` returns it
+  too (one error type, ratified). `IoError.code()` is the exact OS
+  error code when one exists (`None` for `bad_path`/`invalid_utf8`,
+  which no syscall produced; code 0 means zero progress or an
+  impossible count with no OS error). `IoError.kind()` is its coarse
+  kind: ENOENT is `not_found`, EPERM/EACCES `permission_denied`,
+  EINTR `interrupted`, EEXIST `already_exists`, EINVAL and the
+  non-syscall failures `invalid_input`, everything else `other` with
+  the exact code still in `code()`. `bad_path` means an interior NUL
+  in the path, nothing else. `seek_failed(code)` is reserved in the
+  choice now so a future seek surface does not break exhaustive
+  `pick`; no current operation produces it. Failures are values,
+  never silent defaults.
 - `File` — an owned file handle. Dropping it closes the descriptor
   exactly once (a drop-close failure is ignored); explicit `close()`
   is the reporting path and never double-closes.
-- `File.create(path)` — create or truncate for writing.
-- `File.append(path)` — open for appending, creating if absent.
+- `File.create_truncate(path)` — create or truncate for writing.
+- `File.open_append(path)` — open for appending, creating if absent.
 - `File.open_read(path)` — open for reading.
 - `File.write_binary(data)` — write all bytes at the current position;
   returns bytes written. The data is not interpreted as text.
 - `File.write_text(text)` — write the text's UTF-8 bytes; returns the
   byte count written, not a scalar count.
-- `File.read_binary()` — read from the current position to end of
+- `File.read_binary_to_end()` — read from the current position to end of
   file as `vec[uint8]`, exactly as stored, with no text decoding.
-- `File.read_text()` — read to end of file and decode strict UTF-8;
+- `File.read_text_to_end()` — read to end of file and decode strict UTF-8;
   invalid UTF-8 is an `IoError`, never replacement text.
-- `File.size()` — size in bytes from one `stat`; the read/write
-  position is preserved.
+- `File.size()` — size in bytes from one `fstat` on the descriptor,
+  the same semantics as `Metadata.size()` (exact for a regular file;
+  for a directory or device, whatever the OS reports); the read/write
+  position is never touched.
 - `File.close()` — consume the handle and close it, reporting failure.
 - `remove_file(path)` — unlink one file.
 - `exists(path)` / `is_file(path)` / `is_dir(path)` — one `stat` each;
-  a missing path is `Ok(false)`, other OS failures are `IoError` with
-  their code. These follow symlinks, as `stat` does.
-- `create_dir(path)` / `remove_dir(path)` — create one directory /
-  remove one empty directory; neither recurses.
-- `rename(from, to)` — rename one path, with the OS semantics of
-  `rename(2)` on the proven target.
+  a missing path is `Ok(false)` (ENOENT and ENOTDIR alike), other OS
+  failures are `IoError` with their code. These follow symlinks, as
+  `stat` does. They are the taught convenience path; `metadata` is
+  the one-snapshot form. Checking `exists` and then opening is a
+  TOCTOU pattern: open and handle the failure instead.
+- `create_dir(path)` / `remove_dir(path)` — create one directory
+  (mode 0777 before umask; parents are not created) / remove one
+  empty directory; neither recurses. `File.create_truncate` creates
+  with mode 0644 before umask.
+- `rename(from, to)` — rename one path with the OS semantics of
+  `rename(2)` on the proven target, including replacing an existing
+  destination file; a destination directory must be empty.
 - `DirEntry` / `DirEntryKind` — one directory entry. `DirEntry.name()`
   borrows the entry name as text; `DirEntry.kind()` is the record's
   kind, so a symlink is reported as a symlink and never followed.
@@ -206,18 +241,22 @@ This is how the three slogans apply:
   bytes to descriptor 1 / 2; return bytes written.
 - `stdout_write_text(text)` / `stderr_write_text(text)` — write the
   text's UTF-8 bytes; return the byte count.
-- `stdin_read_binary()` — read descriptor 0 to end of input as bytes,
+- `stdin_read_binary_to_end()` — read descriptor 0 to end of input as bytes,
   with no text decoding.
-- `stdin_read_text()` — read to end of input and decode strict UTF-8.
+- `stdin_read_text_to_end()` — read to end of input and decode strict UTF-8.
 - `BufferedReader` / `BufferedWriter` — an 8192-byte buffer over a
   standard stream. Dropping a writer flushes it; a drop-flush failure
   is ignored, explicit `flush()` reports.
 - `stdin_reader()` / `stdout_writer()` / `stderr_writer()` — the
   buffered forms of descriptors 0 / 1 / 2.
-- `BufferedReader.read_line()` — the next line as owned text without
-  its terminator, `None` at end of input; invalid UTF-8 is an error.
-- `BufferedReader.read_binary(count)` — up to `count` bytes through
-  the buffer; fewer only at end of input. Bytes, not text.
+- `BufferedReader.read_text_line()` — the next line as owned strict
+  UTF-8 text without its terminator (`\n`, and a preceding `\r` is
+  stripped), `None` at clean end of input; a final line without a
+  terminator is returned as-is. Invalid UTF-8 is `invalid_utf8` and
+  the offending line is consumed.
+- `BufferedReader.read_binary(byte_count)` — exactly `byte_count`
+  bytes through the buffer, fewer only at end of input. Bytes, not
+  text. Its counted meaning is why the to-end forms carry `_to_end`.
 - `BufferedWriter.write_binary(data)` — buffer bytes, flushing as
   needed; returns bytes accepted, which on success is all of them.
 - `BufferedWriter.write_text(text)` — buffer the text's UTF-8 bytes;
@@ -254,8 +293,9 @@ lossy spelling and the caller picks. There is no silent third behavior.
 - `args()` — every program argument including argv[0], strict UTF-8;
   one invalid argument fails the whole call.
 - `args_lossy()` — the same, each invalid byte replaced by one
-  U+FFFD; no failure channel, so prefer `args()` when absence of
-  capture must be distinguished.
+  U+FFFD. Lossy softens only UTF-8 decoding, never absence of data:
+  no capture, or an argument that cannot be fetched, is
+  `Fail(unavailable)`, exactly as in `args()`.
 - `env_get(name)` — `Ok(None)` when unset, `Ok(Some(value))` when set
   (empty is `Some("")`), `invalid_utf8` for non-UTF-8 bytes,
   `bad_name` for an empty name or one containing `=` or NUL.
@@ -263,7 +303,55 @@ lossy spelling and the caller picks. There is no silent third behavior.
   the UTF-8 failure.
 - `current_dir()` — the working directory as strict UTF-8 text; an OS
   failure is `current_dir_failed(code)` with the exact errno.
-- `exit(code)` — terminate the process with that code via libc `exit`:
-  it never returns and no Cat `Drop` cleanup runs. That is stated
-  here because it is the one operation whose cleanup behavior differs,
-  and it differs by name and by this contract, not silently.
+- `exit(code)` — terminate the process with that code via libc `exit`
+  (the OS keeps the low 8 bits): it never returns and no Cat `Drop`
+  cleanup runs. Its return type is `unit`, not `Never` — recorded
+  debt, stated here because it is the one operation whose cleanup
+  behavior differs, and it differs by name and by this contract, not
+  silently.
+
+## Ratified contracts and recorded bounds (0.4)
+
+- **One `File` type, both directions.** Wrong-direction use fails at
+  runtime (`read_failed`/`write_failed` with the OS code), not at
+  compile time. Ratified knowingly; splitting the type later would be
+  a large break. `File` methods take `ref` (the OS position is shared
+  state behind the handle), while buffered/builder methods take
+  `ref mut` (their buffer is Cat-owned state).
+- **Decoding has one home.** `text_from_utf8`/`text_from_utf8_lossy`
+  are the byte-to-text path; `String.from(Span[UInt8])` is closed
+  forever, so there is no second spelling.
+- **`Str`-only text search.** `String` reaches
+  `starts_with`/`ends_with`/`contains`/`get` through `as_str()`.
+  Delegating methods on `String` are a future additive `@since`
+  candidate, not part of 0.4.
+- **Collection capacity names.** `clear`/`reserve`/`shrink_to_fit`
+  (and `truncate`) names and semantics are ratified for
+  `Vec`/`Map`/`Set`/`Queue` — `clear` keeps capacity and drops each
+  element once, `reserve(additional)` is additive with a
+  `try_reserve` failure channel mirroring `try_push`,
+  `shrink_to_fit` may reallocate and promises no exact capacity —
+  but they remain staged (rejected by name) until implemented.
+  `has_capacity` and `capacity()` on `Map`/`Set`/`Queue` are removed
+  from the planned surface permanently: the first is ambiguous, the
+  second is internal hash-table policy. `capacity()` stays a
+  representation fact on `String`/`Vec` only.
+- **Paths are text.** Path arguments are `ref str`; non-UTF-8
+  filenames are unreachable from safe Cat. That is a conscious
+  Safe/Simple bound; a byte-path API can be additive later.
+  `current_dir` is strict-only for the same reason: a lossy path
+  could not be reopened. `std.path` semantics are Unix-shaped (`/`
+  separator, backslash ordinary) on the proven target; Windows path
+  semantics are a future edition decision, never a silent patch.
+- **Stream tiers.** `print`/`println` are the taught output path;
+  `stdout_write_text`/`stderr_write_text` are the unbuffered one-shot
+  forms returning byte counts and failures; `BufferedWriter` is the
+  buffered handle. Buffered types wrap only the standard streams,
+  and multiple handles on one descriptor alias invisibly: ordering
+  between them is the caller's flush discipline, stated, not hidden.
+- **Exhaustive choices.** There is no non-exhaustive marker: adding a
+  variant to a public choice is a breaking change (0.x: minor), which
+  is why `seek_failed` is reserved in `IoError` now.
+- **Builder symmetry gaps** (`StringBuilder` has no
+  `chars_count()`/`as_str()`/`capacity()`/`Default`/`Show`; `Vec` has
+  no `clone`) are recorded, additive later, and do not block 0.4.

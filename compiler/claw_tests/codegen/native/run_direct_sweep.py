@@ -29,6 +29,9 @@ import sys
 # the top-level fixtures; update only with the admission change
 # that moves a fixture.
 EXPECTED_BUILD_FAIL = {
+    # Negative Str range endpoint is unrepresentable in
+    # Range[USize] (0.4 ratification): compile error, not defect.
+    "revise_str_range_negative_defect.cat",
     "revise_builtin_rejected_has_capacity.cat",
     "revise_builtin_rejected_span_unknown_method.cat",
     "revise_float128_rejected.cat",

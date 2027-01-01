@@ -1,4 +1,4 @@
 fn main() {
     val text: Str = "AéB"
-    println(text[0..=2147483647])
+    println(text[0..=18446744073709551615_USize])
 }

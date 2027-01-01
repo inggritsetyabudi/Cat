@@ -118,11 +118,11 @@ void addMemoryDefinitions(RuntimeIr& rt) {
         "for a checked span.\n");
     // defect.str_range_out_of_bounds(start, end, length): text
     // byte-range view text[a..b]; end is the exclusive end, so an
-    // inclusive a..=b reports b + 1. Also fires for a reversed or
-    // negative range and for ends off a UTF-8 boundary.
+    // inclusive a..=b reports b + 1 (saturated at USize maximum).
+    // Also fires for a reversed range and for ends off a UTF-8 boundary.
     defineBoundsDefect(
         "claw.runtime.defect.str_range_out_of_bounds", 3,
-        "fatal: string range out of bounds: range %lld..%lld is not within "
+        "fatal: string range out of bounds: range %llu..%llu is not within "
         "length %llu or not on a UTF-8 boundary; keep both ends on UTF-8 "
         "boundaries within the length, or use get(range) for a checked "
         "Maybe[Str] view.\n");

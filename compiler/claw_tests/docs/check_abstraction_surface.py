@@ -2,10 +2,12 @@
 """Guard for spec/abstraction-surface.md.
 
 Every public (`share`) stdlib item must be documented in the separate
-abstraction-surface spec, the byte categories must all be present, and
-the retired "human surface" name must not reappear in the active
-surface documents. A new public method therefore cannot land
-undocumented.
+abstraction-surface spec and carry the ratified
+`@since(version = "0.4.0", edition = "0.4")` stamp, the byte
+categories must all be present, names removed at the 0.4 ratification
+must not return to the surface, and the retired "human surface" name
+must not reappear in the active surface documents. A new public
+method therefore cannot land undocumented or undated.
 """
 from __future__ import annotations
 
@@ -45,12 +47,31 @@ def main() -> int:
         return 1
     spec = spec_path.read_text(encoding="utf-8")
 
+    stamp = '@since(version = "0.4.0", edition = "0.4")'
+    removed = {
+        "append_show", "category", "read_line",
+        "stdin_read_binary", "stdin_read_text",
+    }
     documented = 0
     for source in sorted((root / "stdlib" / "std").glob("*.cat")):
-        for name in SHARE.findall(source.read_text(encoding="utf-8")):
+        lines = source.read_text(encoding="utf-8").splitlines()
+        for index, line in enumerate(lines):
+            match = SHARE.match(line)
+            if not match:
+                continue
+            name = match.group(1)
             documented += 1
             if f"`{name}" not in spec and f".{name}(" not in spec and f"`{name}(" not in spec:
                 errors.append(f"{source.name}: public item {name} is not documented in {SPEC}")
+            if name in removed:
+                errors.append(f"{source.name}: removed pre-ratification name {name} is back on the surface")
+            # The stamp sits in the annotation block directly above
+            # the declaration (a @derive line may intervene).
+            above = [item.strip() for item in lines[max(0, index - 3):index]]
+            if stamp not in above:
+                errors.append(f"{source.name}: public item {name} lacks the ratified {stamp} stamp")
+    if "`seek_failed(code)`" not in spec:
+        errors.append(f"{SPEC}: reserved IoError seek_failed variant is not documented")
 
     if "`Str.chars_count()` / `String.chars_count()`" not in spec:
         errors.append(f"{SPEC}: builtin chars_count method is not documented")

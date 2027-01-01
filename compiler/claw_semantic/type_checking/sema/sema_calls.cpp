@@ -148,10 +148,10 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
         // Decision (ratified design decision, 2026-12-23): `String.from` is extended
         // beyond `Str` sources, and `Str` to owned `String` is
         // spelled one way only, `value.to_string()`. No non-`Str`
-        // source (Char, a byte, Span[UInt8], a String clone, ...)
-        // is ratified in the PRD/SPEC yet -- each needs its own
-        // semantics (UTF-8 validation, failure shape) decided
-        // first -- so today `String.from` is staged by name: a
+        // source (Char, a byte, a String clone, ...) is ratified
+        // in the PRD/SPEC yet -- each needs its own semantics
+        // decided first -- so today `String.from` is staged by
+        // name: a
         // `Str` argument is tutored to `to_string()`, any other
         // argument is rejected as not-yet-ratified, and nothing
         // is silently accepted.
@@ -167,6 +167,15 @@ bool SemanticAnalyzer::analyzeCallExpr(CallExpr* call, const ResolvedType* expec
                 reportError(
                     call,
                     "`String.from` does not take a `Str` source. Hint: write `value.to_string()`; `Str.to_string()` is the one way from `Str` to owned `String`, and `String.from` is staged for a future non-`Str` source (none is ratified yet).", "CAT0113");
+            } else if (canonicalTypeName(argumentType.name) == "Span" &&
+                       argumentType.params.size() == 1 &&
+                       canonicalTypeName(argumentType.params.front().name) == "UInt8") {
+                // Ratified 2027-01-01 (D2): byte decoding has one
+                // home, std.string text_from_utf8; the byte source
+                // of String.from is closed, not staged.
+                reportError(
+                    call,
+                    "`String.from` does not take bytes: byte-to-text decoding is `text_from_utf8` in `std.string`, the one way from `Span[UInt8]` to owned `String` (strict, `Maybe[String]`), with `text_from_utf8_lossy` for replacement decoding. Hint: `import std.string.text_from_utf8` and pass a `ref Span[UInt8]`.", "CAT0113");
             } else if (canonicalTypeName(argumentType.name) == "String" &&
                        !argumentType.isView()) {
                 reportError(

@@ -9,7 +9,7 @@
 // reports write_failed(9) on stderr, both category other.
 // Without the interposer this is an ordinary stdin read and
 // stdout write followed by the same closed-descriptor tail.
-import std.io.{ stdin_read_binary, stdout_write_text, stderr_write_text }
+import std.io.{ stdin_read_binary_to_end, stdout_write_text, stderr_write_text }
 import std.fs.{ IoError }
 
 foreign c {
@@ -17,7 +17,7 @@ foreign c {
 }
 
 fn report_error(label: ref str, error: ref IoError) {
-    println(f"{label}={error.show()} category={error.category().show()}")
+    println(f"{label}={error.show()} kind={error.kind().show()}")
 }
 
 fn main() {
@@ -26,7 +26,7 @@ fn main() {
         Ok(_) { }
         Fail(e) { report_error("marker", ref e) }
     }
-    val data = stdin_read_binary()
+    val data = stdin_read_binary_to_end()
     pick data {
         Ok(bytes) { println(f"stdin-len={bytes.len()}") }
         Fail(e) { report_error("stdin", ref e) }
@@ -34,7 +34,7 @@ fn main() {
     var closed: int32 = 0
     raw { closed = close(0) }
     if closed != 0 { println("close-stdin=failed") }
-    val again = stdin_read_binary()
+    val again = stdin_read_binary_to_end()
     pick again {
         Ok(bytes) { println(f"stdin-closed=len={bytes.len()}") }
         Fail(e) { report_error("stdin-closed", ref e) }
@@ -59,7 +59,7 @@ fn main() {
             }
         }
         Fail(e) {
-            val note = f"stdout-closed={e.show()} category={e.category().show()}\n"
+            val note = f"stdout-closed={e.show()} kind={e.kind().show()}\n"
             val sent = stderr_write_text(note.as_str())
             pick sent {
                 Ok(_) { }

@@ -1395,7 +1395,7 @@
       },
       {
         "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
-        "text": "run_check_fail \"String.from(Span[UInt8]) is staged pending UTF-8 rules\""
+        "text": "run_check_fail \"String.from(Span[UInt8]) is closed, tutors text_from_utf8\""
       }
     ]
   },

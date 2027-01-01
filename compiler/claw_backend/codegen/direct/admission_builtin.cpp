@@ -222,8 +222,8 @@ namespace admission_detail {
 // reset/len, owned payloads dropped in reverse order) with the
 // identical Pool[T, N] inline-storage surface, and the
 // integer checked_*/wrapping_*/saturating_* families.
-// Registered-but-unlowered methods (has_capacity,
-// Vec truncate/clear/reserve/shrink_to_fit, ...) stay rejected.
+// Registered-but-unlowered methods (Vec
+// truncate/clear/reserve/shrink_to_fit, ...) stay rejected.
 // Unknown methods on text never reach admission: sema reports
 // them with the generic text tutor.
 void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {

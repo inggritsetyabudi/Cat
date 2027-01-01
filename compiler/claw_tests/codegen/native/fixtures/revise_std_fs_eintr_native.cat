@@ -1,6 +1,6 @@
 // std.fs EINTR contract (i67), executed under the LD_PRELOAD
 // interposer in fault_injection/eintr_syscalls.c by
-// run_eintr_fault_tests.py: the first open/read/write/lseek/
+// run_eintr_fault_tests.py: the first open/read/write/fstat/
 // unlink call fails with EINTR and std.fs retries it, so the
 // output is the plain success output; the first close fails
 // with EINTR and std.fs reports close_failed(4), category
@@ -13,13 +13,13 @@ fn report_error(label: ref str, error: ref IoError) {
     print(label)
     print("=")
     print(error.show())
-    print(" category=")
-    println(error.category().show())
+    print(" kind=")
+    println(error.kind().show())
 }
 
 fn main() {
     val path = "i67-eintr.bin"
-    val created = File.create(path)
+    val created = File.create_truncate(path)
     pick created {
         Fail(e) { report_error("create", ref e) }
         Ok(f) {
@@ -46,7 +46,7 @@ fn main() {
         Fail(e) { report_error("open", ref e) }
         Ok(f) {
             println("open=ok")
-            val text = f.read_text()
+            val text = f.read_text_to_end()
             pick text {
                 Ok(t) { println(f"read={t}") }
                 Fail(e) { report_error("read", ref e) }

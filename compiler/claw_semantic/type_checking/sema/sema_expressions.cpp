@@ -1220,15 +1220,29 @@ bool SemanticAnalyzer::analyzeIndexExpr(
         return true;
     }
     const ResolvedType expectedIndexType = makePlainType("USize");
+    // A byte-range view on Str takes Range[USize] (0.4
+    // ratification: endpoints share len()'s unit, so a literal
+    // range and text[0..text.len()] type without casts). Only
+    // the range-literal form gets that expectation; text[0]
+    // keeps the integer-index tutor below.
+    ResolvedType expectedRangeType = makePlainType("Range");
+    expectedRangeType.params.push_back(makePlainType("USize"));
+    const auto* rangeLiteral =
+        dynamic_cast<const BinaryExpr*>(index->index.get());
+    const bool strRangeLiteral = objectType.name == "Str" &&
+        rangeLiteral &&
+        (rangeLiteral->op == ".." || rangeLiteral->op == "..=");
     ResolvedType indexType;
     if (!analyzeBareCaseOperand(
             index->index.get(), indexType,
             "an index must be `USize`, which selects none of "
             "the candidates")) {
-        indexType = analyzeExpr(index->index.get(),
-                                &expectedIndexType);
+        indexType = analyzeExpr(
+            index->index.get(),
+            strRangeLiteral ? &expectedRangeType
+                            : &expectedIndexType);
     }
-    const bool strRangeIndex = objectType.name == "Str" && isInt32RangeType(indexType);
+    const bool strRangeIndex = objectType.name == "Str" && isUSizeRangeType(indexType);
     if (objectType.name == "Array") {
         const auto* unaryIndex = dynamic_cast<const UnaryExpr*>(index->index.get());
         if (unaryIndex && unaryIndex->op == "-" && dynamic_cast<const IntExpr*>(unaryIndex->operand.get())) {
@@ -1254,6 +1268,16 @@ bool SemanticAnalyzer::analyzeIndexExpr(
                 "Indexing a collection with a range does not make a Span. "
                 "Hint: use `values.span(start, end)` (panics out of range) or "
                 "`values.try_span(start, end)` (returns `Maybe[Span[T]]`).", "CAT0101");
+        } else if (objectType.name == "Str" &&
+                   indexType.name == "Range") {
+            reportError(
+                index->index.get(),
+                "A byte-range view on `Str` takes `Range[USize]` "
+                "(endpoints in the same unit as `len()`), got " +
+                    indexType.describeDiagnostic() +
+                    ". Hint: cast the endpoints with `as USize` or "
+                    "store the range as `Range[USize]`.",
+                "CAT0101");
         } else {
             reportError(index->index.get(), "Index expression must have type USize, got " + indexType.describeDiagnostic(), "CAT0101");
         }
@@ -1264,12 +1288,17 @@ bool SemanticAnalyzer::analyzeIndexExpr(
             if (strRangeIndex) {
                 type = asViewType(makeOwnedType("Str"), "ref");
                 type.viewScope = objectType.viewScope;
+            } else if (indexType.name == "Range") {
+                // Wrong-endpoint range: the Range[USize] tutor
+                // above is the one error; do not stack the
+                // integer-index tutor on the same form.
+                type = makeUnknownType();
             } else {
                 // Text is UTF-8 and cannot be indexed by an
                 // integer (PRD section 22 point 12): a byte
                 // position is not a character position. The
                 // explicit byte surfaces stay: scan over Str
-                // yields UInt8 bytes, and a Range[Int32] index
+                // yields UInt8 bytes, and a Range[USize] index
                 // on Str is a byte-range view.
                 reportError(
                     index,

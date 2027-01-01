@@ -4,8 +4,8 @@
 // is_absolute }`; the compiler resolves the `std` root to
 // this file in the bundled stdlib tree, in single-file mode
 // and in a project alike. The public names in this module
-// are provisional until the author ratifies the 0.4 stdlib
-// surface; the semantics below are the contract this slice
+// are ratified for 0.4 (2027-01-01, `@since` 0.4.0/edition
+// 0.4); the semantics below are the contract this module
 // is tested against.
 //
 // Every operation here is lexical: it reads the path text
@@ -27,12 +27,11 @@
 // `String`: one byte-range view plus one copy. Callers only
 // pass boundaries on ASCII separator or dot bytes (or the
 // string ends), so the copied bytes are a whole number of
-// UTF-8 scalars. The view index surface is `int32` (the same
-// bound `std.fs` write resume casts through), so a path
-// longer than 2 GiB is outside this module's proven range
-// until the view surface widens.
+// UTF-8 scalars. The view index surface is `Range[usize]`
+// (0.4 ratification), the same unit as `len()`, so no
+// length bound below the allocation itself applies.
 fn slice_owned(path: ref str, start: usize, end: usize) -> string {
-    val view = path[(start as int32)..(end as int32)]
+    val view = path[start..end]
     return view.to_string()
 }
 
@@ -76,20 +75,22 @@ fn segment_is_dot(path: ref str, start: usize, end: usize) -> bool {
     if end - start != 1 {
         return false
     }
-    return path[(start as int32)..(end as int32)] == "."
+    return path[start..end] == "."
 }
 
 fn segment_is_dot_dot(path: ref str, start: usize, end: usize) -> bool {
     if end - start != 2 {
         return false
     }
-    return path[(start as int32)..(end as int32)] == ".."
+    return path[start..end] == ".."
 }
 
 // Whether `path` is absolute: it starts with the `/`
 // separator. The empty path and every relative spelling
 // (`a`, `./a`, `../a`) are not absolute. This is a lexical
 // test only; it says nothing about whether the path exists.
+/// Whether the path starts with `/`. Lexical only; says nothing about existence.
+@since(version = "0.4.0", edition = "0.4")
 share fn is_absolute(path: ref str) -> bool {
     return path.starts_with("/")
 }
@@ -102,6 +103,8 @@ share fn is_absolute(path: ref str) -> bool {
 // Nothing is normalized: `join("a/./b", "../c")` is
 // `"a/./b/../c"`, and repeated separators inside either side
 // survive.
+/// Join lexically; an absolute `part` replaces `base`, `.`/`..` segments survive as written. Never touches the filesystem.
+@since(version = "0.4.0", edition = "0.4")
 share fn join(base: ref str, part: ref str) -> string {
     if is_absolute(part) {
         return f"{part}"
@@ -128,6 +131,8 @@ share fn join(base: ref str, part: ref str) -> string {
 // last separator (`a/b` -> `a`, `a//b` -> `a`, `a/b/` ->
 // `a`, `a/..` -> `a`). No normalization: the parent of
 // `a/./b` is `a/.`.
+/// Lexical parent, or `None` when there is none to name (empty or root-only path).
+@since(version = "0.4.0", edition = "0.4")
 share fn parent(path: ref str) -> maybe[string] {
     val end = trimmed_end_before(path, path.len())
     if end == 0 {
@@ -152,6 +157,8 @@ share fn parent(path: ref str) -> maybe[string] {
 // any path ending in `..` (`..`, `a/..`) have no file name.
 // A leading-dot name such as `.gitignore` is an ordinary
 // file name.
+/// Final naming segment, or `None` for empty, root-only, `.` alone, and any path ending in `..`.
+@since(version = "0.4.0", edition = "0.4")
 share fn file_name(path: ref str) -> maybe[string] {
     val end = trimmed_end_before(path, path.len())
     if end == 0 {
@@ -183,6 +190,8 @@ share fn file_name(path: ref str) -> maybe[string] {
 // (`a.`), only the last dot counts (`a.tar.gz` -> `gz`),
 // and a dot in a parent segment never counts (`a.b/c` has
 // no extension). The dot itself is not included.
+/// After the file name's last dot, without the dot; `None` when there is no such dot or it only leads the name.
+@since(version = "0.4.0", edition = "0.4")
 share fn extension(path: ref str) -> maybe[string] {
     val name = file_name(path)
     pick name {

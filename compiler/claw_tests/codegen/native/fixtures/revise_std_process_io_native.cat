@@ -6,7 +6,7 @@
 // the environment it prints the idle lines the plain admitted
 // sweep pins, without touching stdin.
 import std.process.{ args, args_lossy, env_get, env_get_lossy, ProcessError }
-import std.io.{ stdin_read_binary, stdin_read_text, stdout_write_binary, stdout_write_text, stderr_write_text }
+import std.io.{ stdin_read_binary_to_end, stdin_read_text_to_end, stdout_write_binary, stdout_write_text, stderr_write_text }
 import std.string.{ text_from_utf8, text_from_utf8_lossy }
 import std.fs.{ IoError }
 
@@ -60,7 +60,10 @@ fn main() {
     }
     if not active {
         val idle = args_lossy()
-        println(f"idle argc={idle.len()}")
+        pick idle {
+            Fail(e) { println(f"idle={e.show()}") }
+            Ok(list) { println(f"idle argc={list.len()}") }
+        }
         report_env("env-mode", env_get("CAT_I67_MODE"))
         return
     }
@@ -70,7 +73,10 @@ fn main() {
         Ok(list) { report_args("arg", ref list) }
     }
     val lossy = args_lossy()
-    report_args("lossy", ref lossy)
+    pick lossy {
+        Fail(e) { println(f"lossy={e.show()}") }
+        Ok(list) { report_args("lossy", ref list) }
+    }
     report_env("env-name", env_get("CAT_I67_NAME"))
     report_env("env-name-lossy", env_get_lossy("CAT_I67_NAME"))
     report_env("env-empty", env_get("CAT_I67_EMPTY"))
@@ -87,14 +93,14 @@ fn main() {
     report_count("stdout-bytes", stdout_write_binary(raw_view))
     report_count("stderr-text", stderr_write_text("err-line\n"))
     if mode_text.as_str() == "text" {
-        val text = stdin_read_text()
+        val text = stdin_read_text_to_end()
         pick text {
             Fail(e) { println(f"stdin-text={e.show()}") }
             Ok(value) { println(f"stdin-text={value}") }
         }
         return
     }
-    val data = stdin_read_binary()
+    val data = stdin_read_binary_to_end()
     pick data {
         Fail(e) { println(f"stdin={e.show()}") }
         Ok(bytes) {

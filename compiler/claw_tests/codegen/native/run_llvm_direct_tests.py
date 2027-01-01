@@ -342,7 +342,7 @@ ADMITTED = {
                              "97\n98\n99\n10\n20\n7\n"),
     "str-bounds-shadowing": (FIXTURES / "revise_str_bounds_shadowing.cat", "89\n89\n89\nY\n"),
     "str-range-views": (FIXTURES / "revise_str_range_views.cat",
-                        "A\nA\n\u00e9\n\u00e9\n\u00e9\n\u00e9\n\n\nA\u00e9B\nA\n\u00e9B\n\nnone\nnone\nnone\nnone\nnone\nnone\nA\n"),
+                        "A\nA\n\u00e9\n\u00e9\n\u00e9\n\u00e9\n\n\nA\u00e9B\nA\n\u00e9B\n\nA\u00e9B\nnone\nnone\nnone\nnone\nnone\nnone\nA\n"),
     "scan-reentry": (FIXTURES / "revise_scan_reentry.cat",
                      "97\n98\n10\n20\n30\n0\n7\n1\n8\n97\n98\n10\n20\n30\n0\n7\n1\n8\n"
                      "15\n16\n120\n121\n25\n26\n120\n121\n"),
@@ -481,20 +481,21 @@ ADMITTED = {
         "missing fd=-1 code=2\ncreated=true\nclose=0\n"
         "remove=0\nremove-again=-1 code=2\n"),
     # std.fs errno (i67): IoError carries the OS code and
-    # category() discriminates not-found/permission/interrupted/
+    # kind() discriminates not-found/permission/interrupted/
     # already-exists/invalid/other; bad_path has no code.
     "std-fs-errno-native": (
         FIXTURES / "revise_std_fs_errno_native.cat",
-        "missing=open_failed(2) code=2 category=not_found\n"
+        "missing=open_failed(2) code=2 kind=not_found\n"
         "close=ok\n"
-        "not-dir=open_failed(20) code=20 category=other\n"
-        "bad-path=bad_path code=none category=invalid_input\n"
-        "permission=open_failed(13) code=13 category=permission_denied\n"
-        "interrupted=read_failed(4) code=4 category=interrupted\n"
-        "exists=open_failed(17) code=17 category=already_exists\n"
-        "invalid=write_failed(22) code=22 category=invalid_input\n"
+        "not-dir=open_failed(20) code=20 kind=other\n"
+        "bad-path=bad_path code=none kind=invalid_input\n"
+        "permission=open_failed(13) code=13 kind=permission_denied\n"
+        "interrupted=read_failed(4) code=4 kind=interrupted\n"
+        "exists=open_failed(17) code=17 kind=already_exists\n"
+        "invalid=write_failed(22) code=22 kind=invalid_input\n"
+        "seek=seek_failed(29) code=29 kind=other\n"
         "remove=ok\n"
-        "remove-again=remove_failed(2) code=2 category=not_found\n"
+        "remove-again=remove_failed(2) code=2 kind=not_found\n"
         "not_found\n"),
     # Builtin `Drop` contract (i68): user drop exactly once at
     # scope exit (reverse declaration), move, assign-over,
@@ -639,19 +640,19 @@ ADMITTED = {
         "exists-before=false\ncreate-dir=ok\nexists-dir=true\n"
         "is-dir=true\nis-file-dir=false\n"
         "create-dir-again=create_dir_failed(17) "
-        "category=already_exists\n"
+        "kind=already_exists\n"
         "write=2\nclose=ok\nis-file=true\nis-dir-file=false\n"
         "exists-file=true\nexists-through-file=false\n"
         "is-file-through-file=false\n"
         "remove-dir-nonempty=remove_dir_failed(39) "
-        "category=other\n"
+        "kind=other\n"
         "rename=ok\nexists-old=false\nexists-new=true\n"
-        "rename-missing=rename_failed(2) category=not_found\n"
-        "rename-bad=bad_path category=invalid_input\n"
-        "exists-bad=bad_path category=invalid_input\n"
+        "rename-missing=rename_failed(2) kind=not_found\n"
+        "rename-bad=bad_path kind=invalid_input\n"
+        "exists-bad=bad_path kind=invalid_input\n"
         "remove-file=ok\nremove-dir=ok\nexists-after=false\n"
         "remove-dir-again=remove_dir_failed(2) "
-        "category=not_found\n"
+        "kind=not_found\n"
         "cwd-absolute=true\ncwd-nonempty=true\n"
         "cwd-parent-join=true\n"),
     # std.fs directory listing + metadata (i74): read_dir
@@ -665,12 +666,12 @@ ADMITTED = {
         "create-dir=ok\ncreate-sub=ok\n"
         "close=ok\nclose=ok\nclose=ok\nclose=ok\nclose=ok\n"
         "list-count=6\nlist-alpha=file\nlist-beta=file\n"
-        "list-sub=directory\nlist-hidden=file\n"
+        "list-sub=dir\nlist-hidden=file\n"
         "list-space=file\nlist-utf8=file\n"
         "list-dot=absent\nlist-dotdot=absent\n"
         "list-missing=absent\n"
         "list-slash-count=6\nlist-slash-alpha=file\n"
-        "list-slash-beta=file\nlist-slash-sub=directory\n"
+        "list-slash-beta=file\nlist-slash-sub=dir\n"
         "list-slash-hidden=file\nlist-slash-space=file\n"
         "list-slash-utf8=file\nlist-slash-dot=absent\n"
         "list-slash-dotdot=absent\nlist-slash-missing=absent\n"
@@ -680,11 +681,11 @@ ADMITTED = {
         "meta-file-nanos-in-range=true\n"
         "meta-utf8-size=6\nmeta-dir-is-dir=true\n"
         "meta-dir-is-file=false\nmeta-dir-size-nonneg=true\n"
-        "meta-missing=stat_failed(2) category=not_found\n"
-        "meta-bad=bad_path category=invalid_input\n"
-        "list-missing=read_dir_failed(2) category=not_found\n"
-        "list-file=read_dir_failed(20) category=other\n"
-        "list-bad=bad_path category=invalid_input\n"
+        "meta-missing=stat_failed(2) kind=not_found\n"
+        "meta-bad=bad_path kind=invalid_input\n"
+        "list-missing=read_dir_failed(2) kind=not_found\n"
+        "list-file=read_dir_failed(20) kind=other\n"
+        "list-bad=bad_path kind=invalid_input\n"
         "list-empty-count=0\ncreate-many=ok\n"
         "many-count=300\nmany-all-files=true\n"
         "many-first=file\nmany-last=file\n"
@@ -2934,9 +2935,6 @@ DEFECTS = {
     "vec-store-oob": (FIXTURES / "revise_vec_store_oob.cat", _index_oob(2, 2)),
     "span-store-oob": (FIXTURES / "revise_span_store_oob.cat", _index_oob(2, 2)),
     # "A\u00e9B" is 4 bytes; the reported end is the exclusive end.
-    "str-range-negative": (
-        FIXTURES / "revise_str_range_negative_defect.cat",
-        _str_range_oob(-1, 1, 4)),
     "str-range-reversed": (
         FIXTURES / "revise_str_range_reversed_defect.cat",
         _str_range_oob(2, 1, 4)),
@@ -2946,7 +2944,7 @@ DEFECTS = {
         FIXTURES / "revise_str_range_utf8_defect.cat", _str_range_oob(0, 2, 4)),
     "str-range-inclusive-overflow": (
         FIXTURES / "revise_str_range_inclusive_overflow_defect.cat",
-        _str_range_oob(0, 2147483648, 4)),
+        _str_range_oob(0, 18446744073709551615, 4)),
     "string-view-utf8": (
         FIXTURES / "revise_string_view_utf8_defect.cat",
         _str_range_oob(0, 2, 4)),
@@ -3057,8 +3055,9 @@ PANICS = {
         True, "0\n",
         "panic: static value was already taken"),
 }
-# Still rejected before any artifact: has_capacity is not part of
-# the ratified surface and an unknown Span method is a generic
+# Still rejected before any artifact: has_capacity was removed
+# from the planned surface at 0.4 ratification (tutored to
+# capacity()/len()) and an unknown Span method is a generic
 # unknown-method error, so sema rejects both with a tutor
 # diagnostic before admission ever sees them. Each rejection pins the
 # specific diagnostic: a fixture rejected for the wrong reason must fail.
@@ -3080,7 +3079,7 @@ REJECTED = {
         "while `values` is still borrowed."),
     "builtin-has-capacity": (
         FIXTURES / "revise_builtin_rejected_has_capacity.cat",
-        "`String.has_capacity(...)` is not available in Cat yet"),
+        "there is no `has_capacity`"),
     "builtin-span-unknown-method": (
         FIXTURES / "revise_builtin_rejected_span_unknown_method.cat",
         "error[CAT0103]: Type 'Span' does not provide method 'frobnicate'"),
@@ -3535,7 +3534,7 @@ def main() -> int:
 
         # std.io buffered streams (i70) controlled scenarios:
         # exact stdin/stdout/stderr bytes in debug and release
-        # for read_line (multi-line, empty line, CRLF, lone CR
+        # for read_text_line (multi-line, empty line, CRLF, lone CR
         # content, final line without newline, immediate EOF,
         # >8192-byte line, multibyte characters split across
         # the refill boundary, invalid UTF-8 consumed and
@@ -3587,16 +3586,16 @@ def main() -> int:
                 + "\U0001f600".encode() + b"b\nline none\nline none\n", b""),
             "lines-invalid": (
                 "lines", b"s\xff\nok\n",
-                b"line fail=invalid_utf8 category=invalid_input\n"
+                b"line fail=invalid_utf8 kind=invalid_input\n"
                 b"line len=2 sum=218 text=ok\n"
                 b"line none\nline none\n", b""),
             "lines-invalid-split": (
                 "lines", b"a" * 8191 + b"\xc3(\n",
-                b"line fail=invalid_utf8 category=invalid_input\n"
+                b"line fail=invalid_utf8 kind=invalid_input\n"
                 b"line none\nline none\n", b""),
             "lines-invalid-truncated-eof": (
                 "lines", b"abc\xc3",
-                b"line fail=invalid_utf8 category=invalid_input\n"
+                b"line fail=invalid_utf8 kind=invalid_input\n"
                 b"line none\nline none\n", b""),
             "mixed": (
                 "mixed", b"head\nXYZtail\n",
@@ -3642,8 +3641,8 @@ def main() -> int:
                 b"line none\n", b""),
             "closed": (
                 "closed", b"",
-                b"line fail=read_failed(9) category=other\n",
-                b"flush-closed=write_failed(9) category=other\n"
+                b"line fail=read_failed(9) kind=other\n",
+                b"flush-closed=write_failed(9) kind=other\n"
                 b"drop-closed=ignored\n"),
         }
         def run_buffered(exe, name, extra_env=None):
@@ -3753,15 +3752,15 @@ def main() -> int:
                 for form, want in (
                         ("links",
                          b"links-count=5\nlinks-file=file\n"
-                         b"links-dir=directory\nlinks-link=symlink\n"
+                         b"links-dir=dir\nlinks-link=symlink\n"
                          b"links-dangling=symlink\n"
                          b"links-meta-size=3 file=true\n"
                          b"links-old-sec=-101 nsec=750000000\n"
                          b"links-dangling-meta=stat_failed(2) "
-                         b"category=not_found\n"),
+                         b"kind=not_found\n"),
                         ("nonutf8",
                          b"nonutf8=invalid_utf8 "
-                         b"category=invalid_input\n")):
+                         b"kind=invalid_input\n")):
                     proc = subprocess.run(
                         [os.fsencode(exe)],
                         env={b"PATH": os.fsencode(
