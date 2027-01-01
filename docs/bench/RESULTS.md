@@ -278,3 +278,32 @@ growth allocation shape is the same). Gate: frontend 1824 counted
 cases, ctest 18/18 (native-direct-integration, default-matrix,
 direct-sweep, alloc-fault, property-fuzz, sanitizer, smq-dense-fuzz,
 inventories).
+
+## fast-opt: helper-store proof pre-filter (2027-01-01)
+
+`claw check` repr200 had regressed since integrasi64 (the
+unconditional side scans): `proveHelperBody` ran both proof
+walks for every owned-argument call, including callees with
+no `ref mut` parameter that can never prove a store target.
+The exact pre-filter (same signature types `noteTarget`
+reads, receiver included) returns the walks' `nullopt`
+without walking those bodies; callees with a `ref mut`
+target are walked unchanged, and a 16-probe differential is
+byte-identical before/after.
+
+Exact method: before binary = product Release build of main
+`9b6253a8`, after = the same tree plus the pre-filter,
+`claw check docs/bench/workloads/repr200.cat`, 11 interleaved
+runs per binary, CPU time (`RUSAGE_CHILDREN`) and wall,
+median, stdout/stderr verified identical, load average about
+2.8 (contended VM; read the interleaved ratio).
+
+| workload | before (median CPU) | after (median CPU) | ratio |
+|---|---:|---:|---:|
+| check repr200 | 0.519 s | 0.056 s | 9.3x |
+
+Wall medians agree (0.519 s -> 0.056 s); minima 0.493 s ->
+0.053 s CPU. This is a check-time fix only: no runtime,
+binary-size, or README-table claim changes with it, and the
+cross-language table keeps its labeled i73 basis until a
+full median re-measure.
