@@ -99,6 +99,9 @@ std::optional<i128> parseLiteral(const std::string& text) {
     i128 v = 0;
     for (; i < text.size(); ++i) {
         char c = text[i];
+        if (c == '_' && i + 1 < text.size() &&
+            std::isalpha(static_cast<unsigned char>(text[i + 1])))
+            break;
         if (c == '_') continue;
         if (!std::isdigit(static_cast<unsigned char>(c))) return std::nullopt;
         v = v * 10 + (c - '0');
@@ -621,7 +624,7 @@ struct Analyzer {
                     auto tr = typeRange(bin->type);
                     proven = bin->op == "rem" ||
                         (tr && a.known && b.known &&
-                         !(a.lo <= tr->lo && b.lo <= -1 && b.hi >= -1));
+                         !(a.lo <= tr->lo && a.hi >= tr->lo && b.lo <= -1 && b.hi >= -1));
                 } else {
                     proven = fitsType(r, bin->type);
                 }

@@ -89,7 +89,7 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_wide_integ
   block entry:
     %t0 = range_inclusive 9223372036854775806_Int64, 9223372036854775807_Int64 : Range[Int64]
     val signed: Range[Int64] = %t0
-    %t1 = neg 2_Int64 : Int64 [overflow-check]
+    %t1 = neg 2_Int64 : Int64
     %t2 = range_inclusive %t1, 0_Int64 : Range[Int64]
     val signed_negative: Range[Int64] = %t2
     %t3 = range_inclusive 1_UInt16, 65535_UInt16 : Range[UInt16]
@@ -110,7 +110,7 @@ mir.fn main() -> Int32 [scalar] [abi=claw link=internal symbol=revise_wide_integ
     val usize_narrow: Range[USize] = %t10
     %t11 = call contains_i64(9223372036854775807_Int64, signed) : Int32
     call println(%t11) : Unit
-    %t12 = neg 2_Int64 : Int64 [overflow-check]
+    %t12 = neg 2_Int64 : Int64
     %t13 = call contains_i64(%t12, signed_negative) : Int32
     call println(%t13) : Unit
     %t14 = call contains_i64(1_Int64, signed_negative) : Int32
