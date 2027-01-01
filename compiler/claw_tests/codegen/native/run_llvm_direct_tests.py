@@ -392,6 +392,13 @@ ADMITTED = {
     "builtin-string-span": (
         FIXTURES / "revise_builtin_string_span.cat",
         "5\nfalse\n5\n0\ntrue\n1\n17\ntrue\ntrue\ntrue\ntrue\nfalse\n"),
+    # Text length (author correction 2027-01-01): len() is
+    # the UTF-8 byte count, chars_count() the Unicode scalar
+    # count (combining mark/ZWJ are their own scalars).
+    "str-chars-count-native": (
+        FIXTURES / "revise_str_chars_count_native.cat",
+        "0\n0\n11\n5\n5\n4\n3\n2\n11\n3\n3\n3\n"
+        "11\n5\n5\n5\n5\n0\n0\n"),
     "print-wide-integers": (
         FIXTURES / "revise_print_wide_integers.cat",
         "-12345678901234567890|170141183460469231731687303715884105727\n"

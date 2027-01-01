@@ -749,6 +749,7 @@ std::optional<ResolvedType> BodyProvenance::inferTypePattern(
                 return pattern;
             }
             if (member->member == "len" ||
+                member->member == "chars_count" ||
                 member->member == "capacity") {
                 return plain("Int32");
             }

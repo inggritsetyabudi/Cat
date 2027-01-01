@@ -52,6 +52,17 @@ def main() -> int:
             if f"`{name}" not in spec and f".{name}(" not in spec and f"`{name}(" not in spec:
                 errors.append(f"{source.name}: public item {name} is not documented in {SPEC}")
 
+    if "`Str.chars_count()` / `String.chars_count()`" not in spec:
+        errors.append(f"{SPEC}: builtin chars_count method is not documented")
+    for twin in ("chars_count(text)", "char_count(text)"):
+        if f"- `{twin}`" in spec:
+            errors.append(f"{SPEC}: removed {twin} function is still documented as a surface item")
+    for source in sorted((root / "stdlib" / "std").glob("*.cat")):
+        text = source.read_text(encoding="utf-8")
+        for twin in ("chars_count", "char_count"):
+            if re.search(rf"^\s*share\s+fn\s+{twin}\b", text, re.M):
+                errors.append(f"{source.name}: removed stdlib {twin}(text) function twin is back on the surface")
+
     for category in CATEGORIES:
         if category not in spec:
             errors.append(f"{SPEC}: byte category {category!r} is missing")

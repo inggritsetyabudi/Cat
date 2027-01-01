@@ -258,7 +258,7 @@ void LastUseWalker::expr(const Expr* node) {
                 const bool metadata =
                     methodSignature->isBuiltin &&
                     call->args.empty() &&
-                    (member->member == "len" ||
+                    (member->member == "len" || member->member == "chars_count" ||
                      member->member == "is_empty" ||
                      member->member == "capacity");
                 const bool savedMetadata = metadataUse;

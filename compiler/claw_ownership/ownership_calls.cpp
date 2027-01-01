@@ -36,7 +36,7 @@ void OwnershipChecker::checkCallExpr(CallExpr* call) {
         const bool builtinRead =
             earlyMethod.has_value() &&
             earlyMethod->isBuiltin &&
-            (earlyMethod->name == "len" ||
+            (earlyMethod->name == "len" || earlyMethod->name == "chars_count" ||
              earlyMethod->name == "is_empty" ||
              earlyMethod->name == "capacity" ||
              earlyMethod->name == "contains" ||

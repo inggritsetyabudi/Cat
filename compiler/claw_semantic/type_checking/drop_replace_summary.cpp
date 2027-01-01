@@ -72,7 +72,8 @@ bool isBuiltinCalleeName(const std::string& name) {
 bool isBuiltinMethodName(const std::string& name) {
     static const std::set<std::string> names = {
         "alloc", "as_c_str", "as_str", "capacity",
-        "chars", "clear", "clone", "contains",
+        "chars", "chars_count", "clear", "clone",
+        "contains",
         "default", "drop", "equal", "get", "get_mut",
         "hash", "insert", "is_empty", "len", "pop",
         "push", "remove", "replace", "reset", "show",

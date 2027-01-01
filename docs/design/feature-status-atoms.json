@@ -3328,6 +3328,33 @@
       }
     ]
   },
+  "G2-TEXT-CHARS-COUNT": {
+    "source_anchor": "docs/design/prd/PRD.md#22-final-decisions-of-19-december-2026-13-decisions-and-the-arena-revision",
+    "fixtures": [
+      "compiler/claw_tests/codegen/native/fixtures/revise_str_chars_count_native.cat",
+      "compiler/claw_tests/codegen/native/fixtures/revise_std_string_builder_native.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_bad_std_char_count_removed.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_bad_std_chars_count_function_removed.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"str-chars-count-native\": ("
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"Str/String chars_count checks beside byte len\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"stdlib char_count twin is gone, chars_count is the one way\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"stdlib chars_count function twin is gone, method is the one way\""
+      }
+    ]
+  },
   "G2-STDLIB-STRING": {
     "source_anchor": "docs/design/prd/PRD.md#22-final-decisions-of-19-december-2026-13-decisions-and-the-arena-revision",
     "fixtures": [

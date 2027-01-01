@@ -1,0 +1,38 @@
+// Text length, two explicit questions (author correction
+// 2027-01-01): `len()` is the UTF-8 byte count in O(1) --
+// bytes are the internal storage of the Str/String
+// abstraction, as in Rust's `String::len` -- and
+// `chars_count()` is the number of Unicode scalar values,
+// not grapheme clusters (a combining mark and a ZWJ each
+// count as their own scalar). Exact stdout debug+release.
+fn chars_of(text: ref Str) -> USize {
+    return text.chars_count()
+}
+
+fn chars_of_owned(text: ref String) -> USize {
+    return text.chars_count()
+}
+
+fn main() -> Int32 {
+    println("".len())
+    println("".chars_count())
+    println("aé世🙂z".len())
+    println("aé世🙂z".chars_count())
+    println("café".len())
+    println("café".chars_count())
+    println("e\u{301}".len())
+    println("e\u{301}".chars_count())
+    println("👩‍💻".len())
+    println("👩‍💻".chars_count())
+    println("a\0b".len())
+    println("a\0b".chars_count())
+    val owned = "aé世🙂z".to_string()
+    println(owned.len())
+    println(owned.chars_count())
+    println(owned.as_str().chars_count())
+    println(chars_of(owned.as_str()))
+    println(chars_of_owned(ref owned))
+    println("".to_string().len())
+    println("".to_string().chars_count())
+    return 0
+}

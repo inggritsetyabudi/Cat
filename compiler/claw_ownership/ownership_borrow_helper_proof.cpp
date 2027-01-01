@@ -760,7 +760,7 @@ bool harmlessHelperExpr(const Expr* expr,
         if (!member) {
             return false;
         }
-        if (member->member == "len" ||
+        if (member->member == "len" || member->member == "chars_count" ||
             member->member == "is_empty" ||
             member->member == "capacity") {
             const auto place =
@@ -857,7 +857,7 @@ bool targetOnlyHeaderRead(
             dynamic_cast<const MemberExpr*>(
                 call->callee.get());
         if (member &&
-            (member->member == "len" ||
+            (member->member == "len" || member->member == "chars_count" ||
              member->member == "is_empty" ||
              member->member == "capacity")) {
             // The receiver may spell the place's
@@ -1662,7 +1662,7 @@ bool OwnershipChecker::harmlessHelperSideExpr(
             return argsSide();
         }
         if (member &&
-            (member->member == "len" ||
+            (member->member == "len" || member->member == "chars_count" ||
              member->member == "is_empty" ||
              member->member == "capacity")) {
             // Header read of any place, the value and

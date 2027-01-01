@@ -638,7 +638,7 @@ OwnershipChecker::provParamScanCall(
          methodSignature->name == "try_get_mut" ||
          methodSignature->name == "pop" ||
          methodSignature->name == "remove" ||
-         methodSignature->name == "len" ||
+         methodSignature->name == "len" || methodSignature->name == "chars_count" ||
          methodSignature->name == "is_empty" ||
          methodSignature->name == "capacity" ||
          methodSignature->name == "contains" ||

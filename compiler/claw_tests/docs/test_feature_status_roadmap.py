@@ -129,9 +129,10 @@ class TestRoadmapInventory(unittest.TestCase):
         # 2026-12-31 i74 (518 ID, 110/284/124); stdlib
         # package G2-STDLIB-PACKAGE and compatibility
         # edition G2-COMPAT-EDITION added accepted
-        # 2027-01-01 i75; union i74+i75 recount
-        # (520 ID, 112/284/124)
-        self.assertEqual(counts['[diterima compiler]'], 112)
+        # 2027-01-01 i75; union i74+i75 recount;
+        # G2-TEXT-CHARS-COUNT added accepted 2027-01-01
+        # (521 ID, 113/284/124)
+        self.assertEqual(counts['[diterima compiler]'], 113)
         self.assertEqual(counts['[diputuskan]'], 284)
         self.assertEqual(counts['[diusulkan]'], 16 + len(SPECS))
         self.assertIn(f'**{len(self.row_map)} ID**', self.ledger)
