@@ -1,0 +1,201 @@
+{
+ "versions": {
+  "claw": "claw (C@ compiler) 0.3.0 (development build; language surface v0.1-v0.3; LLVM backend)",
+  "gcc": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+  "g++": "g++ (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)"
+ },
+ "loadavg_at_start": [
+  7.2666015625,
+  13.03955078125,
+  12.17333984375
+ ],
+ "compile_reps": 5,
+ "runtime_reps": 11,
+ "workloads": {
+  "hello": {
+   "cat": {
+    "compile_median_s": 0.08573699999999998,
+    "compile_min_s": 0.04135100000000058,
+    "runtime_median_s": 0.0014479999999998938,
+    "runtime_min_s": 0.0012080000000000979,
+    "binary_bytes": 6104
+   },
+   "c": {
+    "compile_median_s": 0.074847,
+    "compile_min_s": 0.06272399999999978,
+    "runtime_median_s": 0.0014479999999998938,
+    "runtime_min_s": 0.0011299999999998533,
+    "binary_bytes": 14472
+   },
+   "cpp": {
+    "compile_median_s": 0.577944,
+    "compile_min_s": 0.5313479999999999,
+    "runtime_median_s": 0.0028770000000006846,
+    "runtime_min_s": 0.002467000000000219,
+    "binary_bytes": 14472
+   },
+   "rust": {
+    "compile_median_s": 0.18830999999999953,
+    "compile_min_s": 0.1601530000000002,
+    "runtime_median_s": 0.0021460000000006474,
+    "runtime_min_s": 0.0016799999999994597,
+    "binary_bytes": 337216
+   },
+   "stdout": "42"
+  },
+  "loop": {
+   "cat": {
+    "compile_median_s": 0.05066500000000129,
+    "compile_min_s": 0.046311999999998577,
+    "runtime_median_s": 0.47262300000000046,
+    "runtime_min_s": 0.4698740000000008,
+    "binary_bytes": 6216
+   },
+   "c": {
+    "compile_median_s": 0.0812659999999994,
+    "compile_min_s": 0.06946499999999922,
+    "runtime_median_s": 0.4345950000000016,
+    "runtime_min_s": 0.42994799999999955,
+    "binary_bytes": 14472
+   },
+   "cpp": {
+    "compile_median_s": 0.5716160000000006,
+    "compile_min_s": 0.5074390000000006,
+    "runtime_median_s": 0.4387849999999993,
+    "runtime_min_s": 0.4306329999999967,
+    "binary_bytes": 14472
+   },
+   "rust": {
+    "compile_median_s": 0.14859699999999876,
+    "compile_min_s": 0.14236499999999896,
+    "runtime_median_s": 0.47193700000000405,
+    "runtime_min_s": 0.46807599999999994,
+    "binary_bytes": 337752
+   },
+   "stdout": "845000007"
+  },
+  "vec": {
+   "cat": {
+    "compile_median_s": 0.05252099999999871,
+    "compile_min_s": 0.046801999999999566,
+    "runtime_median_s": 0.058342000000003225,
+    "runtime_min_s": 0.048395000000006405,
+    "binary_bytes": 7200
+   },
+   "c": {
+    "compile_median_s": 0.08817100000000266,
+    "compile_min_s": 0.07953699999999841,
+    "runtime_median_s": 0.04946699999999993,
+    "runtime_min_s": 0.037509000000000015,
+    "binary_bytes": 14472
+   },
+   "cpp": {
+    "compile_median_s": 0.5909010000000023,
+    "compile_min_s": 0.552152999999997,
+    "runtime_median_s": 0.11928499999999786,
+    "runtime_min_s": 0.10671299999999917,
+    "binary_bytes": 14568
+   },
+   "rust": {
+    "compile_median_s": 0.1720550000000003,
+    "compile_min_s": 0.15811000000000064,
+    "runtime_median_s": 0.04662299999999675,
+    "runtime_min_s": 0.040649000000001934,
+    "binary_bytes": 338568
+   },
+   "stdout": "49999995000000"
+  },
+  "map": {
+   "cat": {
+    "compile_median_s": 0.11942199999999303,
+    "compile_min_s": 0.11104699999999923,
+    "runtime_median_s": 0.010382999999997367,
+    "runtime_min_s": 0.009672000000009007,
+    "binary_bytes": 8440
+   },
+   "cpp": {
+    "compile_median_s": 0.7541039999999981,
+    "compile_min_s": 0.7327739999999991,
+    "runtime_median_s": 0.012363999999990938,
+    "runtime_min_s": 0.011592000000000269,
+    "binary_bytes": 14568
+   },
+   "rust": {
+    "compile_median_s": 0.5546810000000022,
+    "compile_min_s": 0.4649289999999908,
+    "runtime_median_s": 0.008719999999989625,
+    "runtime_min_s": 0.008195999999998094,
+    "binary_bytes": 350896
+   },
+   "stdout": "9999900000"
+  },
+  "string": {
+   "cat": {
+    "compile_median_s": 0.051357000000002984,
+    "compile_min_s": 0.04467399999999344,
+    "runtime_median_s": 0.0537169999999918,
+    "runtime_min_s": 0.03882100000000577,
+    "binary_bytes": 6928
+   },
+   "c": {
+    "compile_median_s": 0.09508299999999537,
+    "compile_min_s": 0.06510700000000469,
+    "runtime_median_s": 0.04658799999999985,
+    "runtime_min_s": 0.04390399999999772,
+    "binary_bytes": 14472
+   },
+   "cpp": {
+    "compile_median_s": 0.5819120000000026,
+    "compile_min_s": 0.5599770000000035,
+    "runtime_median_s": 0.056162999999997965,
+    "runtime_min_s": 0.04987299999999806,
+    "binary_bytes": 14568
+   },
+   "rust": {
+    "compile_median_s": 0.1745639999999966,
+    "compile_min_s": 0.16416299999999495,
+    "runtime_median_s": 0.04943900000000667,
+    "runtime_min_s": 0.046839999999995996,
+    "binary_bytes": 339040
+   },
+   "stdout": "38888890"
+  },
+  "fib": {
+   "cat": {
+    "compile_median_s": 0.05014899999999756,
+    "compile_min_s": 0.040272999999999115,
+    "runtime_median_s": 0.05361100000000363,
+    "runtime_min_s": 0.050752000000002795,
+    "binary_bytes": 6576
+   },
+   "c": {
+    "compile_median_s": 0.1120780000000039,
+    "compile_min_s": 0.096032000000001,
+    "runtime_median_s": 0.021591000000000804,
+    "runtime_min_s": 0.020589999999998554,
+    "binary_bytes": 14472
+   },
+   "cpp": {
+    "compile_median_s": 0.5410059999999959,
+    "compile_min_s": 0.5036959999999908,
+    "runtime_median_s": 0.023740000000003647,
+    "runtime_min_s": 0.022498000000005902,
+    "binary_bytes": 14472
+   },
+   "rust": {
+    "compile_median_s": 0.15922800000000592,
+    "compile_min_s": 0.13163500000000283,
+    "runtime_median_s": 0.03667199999999582,
+    "runtime_min_s": 0.0335229999999882,
+    "binary_bytes": 337736
+   },
+   "stdout": "9227465"
+  }
+ },
+ "loadavg_at_end": [
+  18.84814453125,
+  10.4833984375,
+  10.53857421875
+ ]
+}

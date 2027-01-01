@@ -347,9 +347,10 @@ another locked package at that exact version, and a cached
 package's own declared version dependencies must match its
 locked edges exactly.
 
-Claw verifies identity offline for the whole locked graph,
-imported or not: the lock entry matches the manifest
-declaration in source and version (exact version and a
+Claw verifies identity and content offline for the whole
+locked graph, imported or not: the lock entry matches the
+manifest declaration in source and version (exact version
+and a
 `registry` source for the registry form -- a git pin with
 the same version is a named source mismatch, at the root,
 unused, or as a cached package's edge; git URL, and the
@@ -372,11 +373,34 @@ rewrites it; an empty graph locks zero packages).
 `PAW_HOME`/`CLAW_HOME` may be relative (resolved against
 the working directory, and diagnostics name the absolute
 path searched) or start with `~/`.
-Verifying that cached contents hash to the locked SHA-256 is
-Paw's fetch-time job (canonical tree checksum above); Claw
-does not re-hash bytes at build time. `paw.lock` enters the
-build fingerprint, so a lock change invalidates cached
-builds like a manifest change.
+Content is verified too, not only identity: before any
+cached source loads, Claw re-hashes every locked cache
+package's whole tree under the canonical tree checksum
+above and compares it with the SHA-256 `paw.lock` pins,
+once per package per load. A checksum-named folder alone
+does not prove its bytes still are that checksum -- a
+same-size edit inside the cache would otherwise build and
+run silently. An edited, added or deleted cache file, an
+empty folder (which the file checksum cannot see), a file
+over Paw's fetch bounds (10000 files, 64 MiB per file,
+256 MiB total), or a lock checksum the contents do not
+hash to is a named offline diagnostic tutoring `paw fetch`
+(delete that cache folder and fetch again; a wrong lock is
+restored from version control or re-pinned explicitly).
+Claw never repairs the cache, downloads, or falls back to
+the tampered bytes, and a local path dependency is never
+re-hashed against `paw.lock`: editing one is your own
+source changing, not cache tampering. The re-hash is
+linear in locked cache bytes (measured on the proven
+target: a 2-package graph is noise, 25 packages / 3.9 MiB
+adds about 30 ms to `claw check`, 50 packages / 97.7 MiB
+adds about 0.51 s, roughly 190 MiB/s for the shared scalar
+SHA-256). There is deliberately no metadata verification
+cache: skipping the hash on matching size/mtime would
+re-open exactly the same-size edit this check exists to
+catch, since both are restorable by whoever edited the
+cache. `paw.lock` enters the build fingerprint, so a lock
+change invalidates cached builds like a manifest change.
 
 ## Staged, not yet implemented
 

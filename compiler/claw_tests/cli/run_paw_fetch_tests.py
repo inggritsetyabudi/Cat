@@ -349,6 +349,17 @@ def main():  # run_paw_fetch_tests.py fixture+runner in one
         victim.chmod(0o644)
         victim.write_text("share fn answer() -> Int32 "
                           "{ return 7 }\n")
+        # Claw re-hashes the cache against paw.lock at
+        # build/check time: the tampered bytes are rejected
+        # offline, never built, before Paw is even asked.
+        for cmd in ("check", "build", "run"):
+            r = run(claw, cmd, str(base / "app"), env=env)
+            req(r.returncode != 0
+                and "does not match paw.lock" in r.stderr
+                and "paw fetch" in r.stderr
+                and "offline" in r.stderr,
+                f"tampered fetched cache rejected by claw "
+                f"{cmd}", r)
         r = run(paw, "fetch", str(base / "app"), env=env)
         req(r.returncode != 0 and "immutable cache" in r.stderr,
             "tampered cache rejected on re-fetch", r)
@@ -754,6 +765,9 @@ def main():  # run_paw_fetch_tests.py fixture+runner in one
         r = run(paw, "fetch", str(base / "app"), env=env)
         req(r.returncode != 0 and "empty folder" in r.stderr,
             "cache empty folder tamper rejected", r)
+        r = run(claw, "check", str(base / "app"), env=env)
+        req(r.returncode != 0 and "empty folder" in r.stderr,
+            "cache empty folder tamper rejected by claw", r)
         shutil.rmtree(my_cache / "emptydir")
         real_my = base / "real-mylib"
         shutil.copytree(my_cache, real_my)
