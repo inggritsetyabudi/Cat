@@ -9,7 +9,7 @@
 // reports write_failed(9) on stderr, both category other.
 // Without the interposer this is an ordinary stdin read and
 // stdout write followed by the same closed-descriptor tail.
-import std.io.{ stdin_read_bytes, stdout_write_text, stderr_write_text }
+import std.io.{ stdin_read_binary, stdout_write_text, stderr_write_text }
 import std.fs.{ IoError }
 
 foreign c {
@@ -26,7 +26,7 @@ fn main() {
         Ok(_) { }
         Fail(e) { report_error("marker", ref e) }
     }
-    val data = stdin_read_bytes()
+    val data = stdin_read_binary()
     pick data {
         Ok(bytes) { println(f"stdin-len={bytes.len()}") }
         Fail(e) { report_error("stdin", ref e) }
@@ -34,7 +34,7 @@ fn main() {
     var closed: int32 = 0
     raw { closed = close(0) }
     if closed != 0 { println("close-stdin=failed") }
-    val again = stdin_read_bytes()
+    val again = stdin_read_binary()
     pick again {
         Ok(bytes) { println(f"stdin-closed=len={bytes.len()}") }
         Fail(e) { report_error("stdin-closed", ref e) }

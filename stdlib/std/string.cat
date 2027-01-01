@@ -58,11 +58,11 @@ implements StringBuilder {
         }
     }
 
-    // A builder with room reserved for about `extra_bytes`
+    // A builder with room reserved for about `expected_length`
     // more appended bytes; see `reserve`.
-    share fn with_capacity(extra_bytes: USize) -> StringBuilder {
+    share fn with_capacity(expected_length: USize) -> StringBuilder {
         var builder = StringBuilder.new()
-        builder.reserve(extra_bytes)
+        builder.reserve(expected_length)
         return builder
     }
 
@@ -76,7 +76,7 @@ implements StringBuilder {
         return self.len_bytes == 0
     }
 
-    // Reserve chunk-index room for about `extra_bytes` more
+    // Reserve chunk-index room for about `expected_length` more
     // appended bytes so those appends do not reallocate the
     // chunk list. Appends coalesce small pieces up to the
     // coalesce threshold, so the estimate is one chunk slot
@@ -84,15 +84,15 @@ implements StringBuilder {
     // appends uses one slot per append regardless of size
     // and may still grow the list. One call reserves at
     // most `max_reserve_chunks` additional slots, so a huge
-    // `extra_bytes` is a bounded hint, never a hang or an
+    // `expected_length` is a bounded hint, never a hang or an
     // out-of-memory abort; appends past the bound grow the
     // list geometrically as usual. Reserving never changes
     // the accumulated text or its length. There is no
     // `capacity()` query: the exact chunk capacity is an
     // implementation detail, not a program contract (the
     // same rule as `Vec.capacity()`).
-    share fn reserve(self: ref mut, extra_bytes: USize) {
-        var extra_chunks = extra_bytes / coalesce_threshold + 1
+    share fn reserve(self: ref mut, expected_length: USize) {
+        var extra_chunks = expected_length / coalesce_threshold + 1
         if extra_chunks > max_reserve_chunks {
             extra_chunks = max_reserve_chunks
         }
@@ -141,7 +141,7 @@ implements StringBuilder {
         // Coalesce directly into the last chunk when it has
         // room: one allocation for the merged chunk instead
         // of a one-Char `String` that is then copied again
-        // into the merge. `decode_utf8` appends one Char per
+        // into the merge. `text_from_utf8` appends one Char per
         // scalar, so this is the hot path of text decoding.
         if not self.chunks.is_empty() {
             val last = self.chunks.len() - 1
@@ -239,8 +239,8 @@ share fn append_show[T](builder: ref mut StringBuilder, value: ref T) with T: Sh
 }
 
 // One non-ASCII UTF-8 lead byte, classified once for the
-// three decoders in this module (`chars`, `decode_utf8`,
-// `decode_utf8_lossy`): how many continuation bytes follow,
+// three decoders in this module (`chars`, `text_from_utf8`,
+// `text_from_utf8_lossy`): how many continuation bytes follow,
 // the scalar bits the lead carries, and the allowed range
 // of the first continuation byte. The narrowed ranges are
 // what reject overlong forms (224, 240), surrogates (237)
@@ -358,6 +358,21 @@ share fn chars(text: Str) -> Vec[Char] {
     return out
 }
 
+// How many characters (Unicode scalar values) `text`
+// holds -- the scalar-count question, answered without
+// allocating a Vec[Char] the
+// way chars() does. Counts scalar starts; a Str is UTF-8
+// by construction, so this equals chars(text).len().
+share fn chars_count(text: Str) -> USize {
+    var count: USize = 0
+    scan byte over text {
+        if (byte & 192) != 128 {
+            count += 1
+        }
+    }
+    return count
+}
+
 fn push_scalar(out: ref mut Vec[Char], code: UInt32) {
     val scalar = Char.from(code)
     pick scalar {
@@ -373,7 +388,7 @@ fn push_scalar(out: ref mut Vec[Char], code: UInt32) {
 // broken invariant. This is the one decoder the stdlib
 // shares (std.fs read_text, std.process
 // arguments/environment, std.io stdin).
-share fn decode_utf8(data: ref Span[UInt8]) -> Maybe[String] {
+share fn text_from_utf8(data: ref Span[UInt8]) -> Maybe[String] {
     var out = StringBuilder.with_capacity(data.len())
     var code: UInt32 = 0
     var need: Int32 = 0
@@ -425,12 +440,12 @@ share fn decode_utf8(data: ref Span[UInt8]) -> Maybe[String] {
 // U+FFFD replacement Char and decoding resynchronizes at
 // the next byte, the same policy `chars` documents, so no
 // input byte is silently dropped. Valid input decodes
-// exactly as `decode_utf8` does. The lossy form exists for
+// exactly as `text_from_utf8` does. The lossy form exists for
 // process arguments and environment values, which the
 // operating system hands over as bytes with no UTF-8
 // promise; prefer the strict form when invalid input must
 // be a named failure instead of replacement text.
-share fn decode_utf8_lossy(data: ref Span[UInt8]) -> String {
+share fn text_from_utf8_lossy(data: ref Span[UInt8]) -> String {
     var out = StringBuilder.with_capacity(data.len())
     var code: UInt32 = 0
     var need: Int32 = 0

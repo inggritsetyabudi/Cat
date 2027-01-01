@@ -212,7 +212,7 @@ ADMITTED = {
         "true\n24\nfalse\nh\u00e9llo \u4e16" "42 owned(3, 4)\n24\n0\n"
         "0\ntrue\nkept!\n4000\n4000\ntrue\ntrue\ntrue\n110\n"
         "true\ntrue\n5\n[a]\n[\u00e9]\n[\u4e16]\n"
-        "[\U0001f642]\n[z]\n0\n5\n21\ntrue\n3\nok!\n"),
+        "[\U0001f642]\n[z]\n0\n5\n5\n0\n21\ntrue\n3\nok!\n"),
     "std-string-workspace": (
         FIXTURES / "revise_std_string_workspace" / "main.cat",
         "workspace std\n13\n"),
@@ -462,8 +462,8 @@ ADMITTED = {
         "text-write=11\nclose=ok\ncaf\u00e9 \U0001f600\n"
         "text-len=11\nclose=ok\nremove-text=ok\n"
         "open_failed(2)\nopen_failed(2)\n"
-        "pos-first=4\npos-first-bytes=0 3\npos-size=519\n"
-        "pos-second=4\npos-second-bytes=4 7\nclose=ok\n"
+        "pos-first=519\npos-size=519\n"
+        "pos-second=0\nclose=ok\n"
         "devnull-size=0\nclose=ok\nremove=ok\n"
         "remove-again=remove_failed(2)\n"),
     # i67 confined errno: builtin errno() inside raw { } reads

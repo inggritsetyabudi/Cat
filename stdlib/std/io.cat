@@ -1,7 +1,7 @@
 // std.io -- standard input/output, written in Cat itself on
 // the confined foreign byte-buffer boundary. Import it with
-// `import std.io.{ stdin_read_bytes, stdin_read_text,
-// stdout_write_bytes, stdout_write_text, stderr_write_bytes,
+// `import std.io.{ stdin_read_binary, stdin_read_text,
+// stdout_write_binary, stdout_write_text, stderr_write_binary,
 // stderr_write_text, BufferedReader, BufferedWriter,
 // stdin_reader, stdout_writer, stderr_writer }` and
 // `import std.fs.{ IoError }` for the shared error choice;
@@ -40,7 +40,7 @@ foreign c {
 }
 
 import std.fs.{ IoError }
-import std.string.{ decode_utf8 }
+import std.string.{ text_from_utf8 }
 
 fn write_all_bytes(fd: int32, data: ref span[uint8]) -> result[usize, IoError] {
     if data.is_empty() { return Ok(0) }
@@ -60,7 +60,7 @@ fn write_all_bytes(fd: int32, data: ref span[uint8]) -> result[usize, IoError] {
     if (n as usize) == data.len() { return Ok(data.len()) }
     // Partial write: a Span has no sub-span form, so copy the
     // unwritten suffix once and resume from owner sub-spans
-    // (the std.fs write_bytes contract).
+    // (the std.fs write_binary contract).
     var rest: vec[uint8] = vec[uint8].default()
     var i: usize = n as usize
     loop i < data.len() {
@@ -127,7 +127,7 @@ fn write_all_text(fd: int32, text: ref str) -> result[usize, IoError] {
 
 // Write every byte of `data` to stdout, interior NUL
 // included. Returns the byte count, `data.len()` on success.
-share fn stdout_write_bytes(data: ref span[uint8]) -> result[usize, IoError] {
+share fn stdout_write_binary(data: ref span[uint8]) -> result[usize, IoError] {
     return write_all_bytes(1, data)
 }
 
@@ -138,7 +138,7 @@ share fn stdout_write_text(text: ref str) -> result[usize, IoError] {
 
 // Write every byte of `data` to stderr, interior NUL
 // included. Returns the byte count, `data.len()` on success.
-share fn stderr_write_bytes(data: ref span[uint8]) -> result[usize, IoError] {
+share fn stderr_write_binary(data: ref span[uint8]) -> result[usize, IoError] {
     return write_all_bytes(2, data)
 }
 
@@ -150,7 +150,7 @@ share fn stderr_write_text(text: ref str) -> result[usize, IoError] {
 // Read stdin to end of input into owned bytes, in
 // 8192-byte chunks. Binary data is exact: NUL and 0xFF
 // bytes are ordinary elements of the result.
-share fn stdin_read_bytes() -> result[vec[uint8], IoError] {
+share fn stdin_read_binary() -> result[vec[uint8], IoError] {
     var out: vec[uint8] = vec[uint8].default()
     var chunk: vec[uint8] = vec[uint8].default()
     var i: usize = 0
@@ -189,14 +189,14 @@ share fn stdin_read_bytes() -> result[vec[uint8], IoError] {
 // overlong forms, surrogates, values above U+10FFFF and
 // truncated sequences are `invalid_utf8`, never a `String`
 // with a broken invariant. For lossy text, read bytes and
-// decode with `std.string` `decode_utf8_lossy`.
+// decode with `std.string` `text_from_utf8_lossy`.
 share fn stdin_read_text() -> result[string, IoError] {
-    val bytes = stdin_read_bytes()
+    val bytes = stdin_read_binary()
     pick bytes {
         Fail(e) { return Fail(e) }
         Ok(data) {
             val view = data.span()
-            val decoded = decode_utf8(view)
+            val decoded = text_from_utf8(view)
             pick decoded {
                 Some(text) { return Ok(text) }
                 None { return Fail(invalid_utf8) }
@@ -378,7 +378,7 @@ implements BufferedReader {
             }
         }
         val view = line.span()
-        val decoded = decode_utf8(view)
+        val decoded = text_from_utf8(view)
         pick decoded {
             Some(text) { return Ok(Some(text)) }
             None { return Fail(invalid_utf8) }
@@ -390,10 +390,10 @@ implements BufferedReader {
     // EOF was reached, never a short syscall, and the next
     // call then returns empty. `count` 0 returns empty without
     // a syscall. Leftover buffered bytes stay buffered for the
-    // next call, so `read_bytes` and `read_line` interleave in
+    // next call, so `read_binary` and `read_line` interleave in
     // stream order. A read failure returns the `IoError` and
     // discards the bytes already accumulated for this call.
-    share fn read_bytes(self: ref mut, count: usize) -> result[vec[uint8], IoError] {
+    share fn read_binary(self: ref mut, count: usize) -> result[vec[uint8], IoError] {
         var out: vec[uint8] = vec[uint8].default()
         var at_eof = false
         loop out.len() < count and not at_eof {
@@ -471,8 +471,8 @@ implements BufferedWriter {
     // auto-flush or the bypass write fails, the `IoError`
     // returns and `data` was not accepted (for a bypass write
     // a prefix may already be out, exactly as the unbuffered
-    // `stdout_write_bytes` reports it).
-    share fn write_bytes(self: ref mut, data: ref span[uint8]) -> result[usize, IoError] {
+    // `stdout_write_binary` reports it).
+    share fn write_binary(self: ref mut, data: ref span[uint8]) -> result[usize, IoError] {
         if data.is_empty() { return Ok(0) }
         if data.len() >= buffered_capacity {
             val flushed = flush_buffer(self.fd, ref mut self.buffer)
@@ -495,7 +495,7 @@ implements BufferedWriter {
 
     // Buffer the UTF-8 bytes of `text`, interior NUL included,
     // with the same flush/bypass rules and byte-count return
-    // as `write_bytes`.
+    // as `write_binary`.
     share fn write_text(self: ref mut, text: ref str) -> result[usize, IoError] {
         if text.is_empty() { return Ok(0) }
         if text.len() >= buffered_capacity {
