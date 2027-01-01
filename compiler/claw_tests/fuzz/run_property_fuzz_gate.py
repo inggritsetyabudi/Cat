@@ -825,7 +825,7 @@ share fn score(x: Int32) -> Int32 {{
     }
     if (i // 6) % 2 == 0:
         files["claw.toml"] = ('[project]\nname = "fuzz-module"\n'
-                              'version = "0.1.0"\nedition = "2025"\n'
+                              'version = "0.1.0"\nedition = "0.3"\n'
                               '[dependencies]\n')
     return Case(f"module-valid-{family}-{i}", "module-valid",
                 files=files, entry="main.cat",
@@ -4721,7 +4721,7 @@ def write_case(work, case):
     if len(cat_files) > 1 and "claw.toml" not in files:
         files["claw.toml"] = (
             '[project]\nname = "fuzz-case"\nversion = "0.1.0"\n'
-            'edition = "2025"\nentry = "main.cat"\n\n'
+            'edition = "0.3"\nentry = "main.cat"\n\n'
             '[dependencies]\n').encode()
     for rel, body in files.items():
         path = work / rel

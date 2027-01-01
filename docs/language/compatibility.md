@@ -20,18 +20,23 @@ source code is, and only inside the rules below.
 [project]
 name = "my_project"
 version = "0.1.0"
-edition = "2026"
+edition = "0.4"
 entry = "main.cat"
 ```
 
 | Edition | Language version it targets |
 |---|---|
-| `"2025"` | `0.3.x` |
-| `"2026"` | `0.4.x` (current) |
+| `"0.3"` | `0.3.x` |
+| `"0.4"` | `0.4.x` (current) |
+
+While Cat is `0.x`, an edition is named by the language version it
+targets, so the edition and the version it selects cannot drift
+apart. Annual edition names start at `1.0`; a year is not an edition
+alias before then.
 
 - `edition` must be one of the known values above. An unknown edition
   is an error that names the known editions; it is never guessed.
-- If `edition` is absent, the current edition (`"2026"`) is assumed,
+- If `edition` is absent, the current edition (`"0.4"`) is assumed,
   so older projects without the field keep working. `claw init`
   writes the current edition explicitly.
 - A standalone `.cat` file with no `claw.toml` targets the current
@@ -40,14 +45,14 @@ entry = "main.cat"
   Versioning, `MAJOR.MINOR.PATCH`). It is not the language target;
   the edition selects the language version. That separation is why a
   young package at `version = "0.1.0"` can use a `0.4.0` language API
-  by declaring `edition = "2026"`.
+  by declaring `edition = "0.4"`.
 - Each package in a dependency graph is checked against its own
   manifest edition.
 
 ## `@since`: when an API appeared
 
 ```cat
-@since(version = "0.4.0", edition = "2026", description = "buffered reader")
+@since(version = "0.4.0", edition = "0.4", description = "buffered reader")
 share fn buffered() -> Int32 { return 1 }
 ```
 

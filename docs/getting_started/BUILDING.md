@@ -123,12 +123,12 @@ For a workspace, put `claw.toml` and `main.cat` at its root and run `check`, `va
 [project]
 name = "hello"
 version = "0.1.0"
-edition = "2026"
+edition = "0.4"
 
 [dependencies]
 ```
 
-The manifest's project version is the package's own Semantic Version, not the compiler's release version and not the language target: `edition` selects the language version (`"2026"` is current, `"2025"` targets 0.3.x; an absent edition defaults to the current edition). See [compatibility](../language/compatibility.md). See the [language reference](../../spec/SPEC.md#modules-and-workspaces) and [CLI reference](CLI.md) for entry rules and input behavior.
+The manifest's project version is the package's own Semantic Version, not the compiler's release version and not the language target: `edition` selects the language version (`"0.4"` is current, `"0.3"` targets 0.3.x; while Cat is 0.x editions are named by language version and annual names start at 1.0; an absent edition defaults to the current edition). See [compatibility](../language/compatibility.md). See the [language reference](../../spec/SPEC.md#modules-and-workspaces) and [CLI reference](CLI.md) for entry rules and input behavior.
 
 ## Runtime
 

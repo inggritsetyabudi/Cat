@@ -206,7 +206,7 @@ def run_dead_code_error_order_tests(root: Path) -> None:
     (project / "src").mkdir(parents=True)
     (project / "claw.toml").write_text(
         '[project]\nname = "dead-import"\nversion = "0.1.0"\n'
-        'edition = "2025"\nentry = "main.cat"\n\n'
+        'edition = "0.3"\nentry = "main.cat"\n\n'
         "[dependencies]\n", encoding="utf-8")
     (project / "src" / "lib.cat").write_text(
         "fn unused_in_lib() -> Int32 { return 9 }\n"
@@ -456,7 +456,7 @@ def run_semantic_warning_release_tests(root: Path) -> None:
     (project / "src").mkdir(parents=True)
     (project / "claw.toml").write_text(
         '[project]\nname = "warn-import"\nversion = "0.1.0"\n'
-        'edition = "2025"\nentry = "main.cat"\n\n'
+        'edition = "0.3"\nentry = "main.cat"\n\n'
         "[dependencies]\n", encoding="utf-8")
     (project / "src" / "lib.cat").write_text(
         "@deprecated\n"
@@ -567,7 +567,7 @@ def run_dead_code_and_run_tests(root: Path) -> None:
     project.mkdir(parents=True)
     (project / "claw.toml").write_text(
         '[project]\nname = "my_project"\nversion = "0.1.0"\n'
-        'edition = "2025"\nlicense = "MIT"\nentry = "main.cat"\n\n'
+        'edition = "0.3"\nlicense = "MIT"\nentry = "main.cat"\n\n'
         '[dependencies]\n', encoding="utf-8")
     (project / "main.cat").write_text(
         'fn main() -> Int32 { println("hello-project") return 0 }\n',
@@ -1078,7 +1078,7 @@ def run_pty_color_tests(root: Path, frontend_only: bool) -> None:
         project.mkdir(parents=True, exist_ok=True)
         (project / "claw.toml").write_text(
             f'[project]\nname = "{name}"\nversion = "{version}"\n'
-            'edition = "2025"\nentry = "main.cat"\n' + extra_toml +
+            'edition = "0.3"\nentry = "main.cat"\n' + extra_toml +
             '\n[dependencies]\n', encoding="utf-8")
         (project / "main.cat").write_text(main, encoding="utf-8")
         return project
@@ -1555,7 +1555,7 @@ def run_artifact_guard_tests(root: Path) -> None:
         lone_project.mkdir()
         (lone_project / "claw.toml").write_text(
             '[project]\nname = "p"\nversion = "0.1.0"\n'
-            'edition = "2025"\nentry = "main.cat"\n\n'
+            'edition = "0.3"\nentry = "main.cat"\n\n'
             '[dependencies]\n', encoding="utf-8")
         (lone_project / "main.cat").write_text(
             'fn main() -> Int32 { println("lone") return 0 }\n',
@@ -1578,7 +1578,7 @@ def run_artifact_guard_tests(root: Path) -> None:
     trio_project.mkdir()
     (trio_project / "claw.toml").write_text(
         '[project]\nname = "p"\nversion = "0.1.0"\n'
-        'edition = "2025"\nentry = "main.cat"\n\n'
+        'edition = "0.3"\nentry = "main.cat"\n\n'
         '[dependencies]\n', encoding="utf-8")
     (trio_project / "main.cat").write_text(
         'fn main() -> Int32 { println("trio") return 0 }\n',
@@ -1639,7 +1639,7 @@ def run_artifact_guard_tests(root: Path) -> None:
         info_project.mkdir()
         (info_project / "claw.toml").write_text(
             '[project]\nname = "info-project"\nversion = "0.1.0"\n'
-            'edition = "2025"\nentry = "main.cat"\n\n[dependencies]\n',
+            'edition = "0.3"\nentry = "main.cat"\n\n[dependencies]\n',
             encoding="utf-8")
         (info_project / "main.cat").write_text(
             'fn main() -> Int32 { println("info") return 0 }\n',
@@ -1670,7 +1670,7 @@ def run_artifact_guard_tests(root: Path) -> None:
             shape_project.mkdir()
             (shape_project / "claw.toml").write_text(
                 '[project]\nname = "p"\nversion = "0.1.0"\n'
-                'edition = "2025"\nentry = "main.cat"\n\n'
+                'edition = "0.3"\nentry = "main.cat"\n\n'
                 '[dependencies]\n', encoding="utf-8")
             (shape_project / "main.cat").write_text(
                 'fn main() -> Int32 { println("shape") return 0 }\n',
@@ -1696,14 +1696,14 @@ def run_artifact_guard_tests(root: Path) -> None:
         foo_lib.mkdir()
         (foo_lib / "claw.toml").write_text(
             '[project]\nname = "foo"\nversion = "0.1.0"\n'
-            'edition = "2025"\nentry = "lib.cat"\n\n'
+            'edition = "0.3"\nentry = "lib.cat"\n\n'
             '[dependencies]\n', encoding="utf-8")
         (foo_lib / "lib.cat").write_text(
             'share fn answer() -> Int32 { return 42 }\n',
             encoding="utf-8")
         (genuine_project / "claw.toml").write_text(
             '[project]\nname = "p"\nversion = "0.1.0"\n'
-            'edition = "2025"\nentry = "main.cat"\n\n'
+            'edition = "0.3"\nentry = "main.cat"\n\n'
             '[dependencies]\nfoo = { path = "../foo-lib" }\n',
             encoding="utf-8")
         (genuine_project / "main.cat").write_text(
@@ -1824,7 +1824,7 @@ def run_workspace_default_tests(root: Path, frontend_only: bool) -> None:
     (project / "src").mkdir(parents=True)
     (project / "claw.toml").write_text(
         '[project]\nname = "wsdefault"\nversion = "0.1.0"\n'
-        'edition = "2025"\nentry = "main.cat"\n\n[dependencies]\n',
+        'edition = "0.3"\nentry = "main.cat"\n\n[dependencies]\n',
         encoding="utf-8")
     (project / "main.cat").write_text(
         "import src.lib.{ add }\n\n"
@@ -1854,7 +1854,7 @@ def run_workspace_default_tests(root: Path, frontend_only: bool) -> None:
         fail("bare claw check summary changed", checked)
     validated = run("validate", cwd=project)
     if validated.stdout != ("Workspace graph validated for project "
-                            "wsdefault (edition 2025), entry module: "
+                            "wsdefault (edition 0.3), entry module: "
                             "main\n"):
         fail("bare claw validate summary changed", validated)
     ast_json = run("ast", "--json", cwd=project)

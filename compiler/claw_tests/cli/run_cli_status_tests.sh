@@ -538,7 +538,7 @@ clean_init_dir="$TEST_DIR/clean-init"
 mkdir -p "$clean_init_dir"
 make_probe_project() {
   mkdir -p "$1"
-  printf '[project]\nname = "probe"\nversion = "0.1.0"\nedition = "2025"\nlicense = "MIT"\nentry = "main.cat"\n\n[dependencies]\n' > "$1/claw.toml"
+  printf '[project]\nname = "probe"\nversion = "0.1.0"\nedition = "0.3"\nlicense = "MIT"\nentry = "main.cat"\n\n[dependencies]\n' > "$1/claw.toml"
   printf 'fn main() -> Int32 { return 0 }\n' > "$1/main.cat"
 }
 clean_out="$clean_init_dir/clean.stdout"
@@ -796,7 +796,7 @@ fresh="$clean_init_dir/fresh"
 "$CLAW_EXE" init "$fresh" >"$clean_out" 2>"$clean_err"
 [[ -f "$fresh/claw.toml" && -f "$fresh/main.cat" && ! -e "$fresh/src" ]] || fail "init did not create claw.toml + root main.cat only"
 grep -Fq 'entry = "main.cat"' "$fresh/claw.toml" || fail "init claw.toml entry is not root main.cat"
-printf '[project]\nname = "fresh"\nversion = "0.1.0"\nedition = "2026"\nentry = "main.cat"\n\n[dependencies]\n' > "$clean_init_dir/fresh-expected.toml"
+printf '[project]\nname = "fresh"\nversion = "0.1.0"\nedition = "0.4"\nentry = "main.cat"\n\n[dependencies]\n' > "$clean_init_dir/fresh-expected.toml"
 cmp -s "$clean_init_dir/fresh-expected.toml" "$fresh/claw.toml" || fail "init claw.toml is not the exact license-free template"
 if grep -Fq 'license' "$fresh/claw.toml"; then fail "init template still writes a license field"; fi
 "$CLAW_EXE" run "$fresh" >"$clean_out" 2>"$clean_err" || fail "init project does not run"
@@ -901,7 +901,7 @@ check_bad_toml() {
 }
 toml_head='[project]'
 toml_tail='version = "0.1.0"
-edition = "2025"
+edition = "0.3"
 license = "MIT"
 entry = "main.cat"
 
@@ -931,7 +931,7 @@ $toml_tail"
 check_bad_toml "$toml_head
 name = \"probe\"
 version = \"0.1.0\"
-edition = \"2025\"
+edition = \"0.3\"
 license = \"MIT\"
 entry = \"src/main.cat\"
 
@@ -954,7 +954,7 @@ foo = { version = \"1.0\", }"
 bad_build="$clean_init_dir/toml-bad-build"
 mkdir -p "$bad_build"
 printf 'fn main() -> Int32 { return 0 }\n' > "$bad_build/main.cat"
-printf '[project]\nname = "bad"name"\nversion = "0.1.0"\nedition = "2025"\nentry = "main.cat"\n\n[dependencies]\n' > "$bad_build/claw.toml"
+printf '[project]\nname = "bad"name"\nversion = "0.1.0"\nedition = "0.3"\nentry = "main.cat"\n\n[dependencies]\n' > "$bad_build/claw.toml"
 if "$CLAW_EXE" build "$bad_build" >"$clean_out" 2>"$clean_err"; then
   fail "build accepted invalid claw.toml"
 fi
@@ -966,13 +966,13 @@ grep -Fq "error[CAT0005]" "$clean_err" || fail "build invalid claw.toml is not C
 literal_proj="$clean_init_dir/literal-proj"
 mkdir -p "$literal_proj"
 printf 'fn main() -> Int32 { return 0 }\n' > "$literal_proj/main.cat"
-printf "[project]\nname = 'lit#name'\nversion = \"0.1.0\"\nedition = \"2025\"\nentry = \"main.cat\"\n\n[dependencies]\n" > "$literal_proj/claw.toml"
+printf "[project]\nname = 'lit#name'\nversion = \"0.1.0\"\nedition = \"0.3\"\nentry = \"main.cat\"\n\n[dependencies]\n" > "$literal_proj/claw.toml"
 "$CLAW_EXE" validate "$literal_proj" >"$clean_out" 2>"$clean_err" || fail "validate rejected a literal-string project name"
 grep -Fq "for project lit#name (edition" "$clean_out" || fail "literal-string name did not decode exactly"
 escape_proj="$clean_init_dir/escape-proj"
 mkdir -p "$escape_proj"
 printf 'fn main() -> Int32 { return 0 }\n' > "$escape_proj/main.cat"
-printf '[project]\nname = "a\\"b\\\\c"\nversion = "0.1.0"\nedition = "2025"\nentry = "main.cat"\n\n[dependencies]\n' > "$escape_proj/claw.toml"
+printf '[project]\nname = "a\\"b\\\\c"\nversion = "0.1.0"\nedition = "0.3"\nentry = "main.cat"\n\n[dependencies]\n' > "$escape_proj/claw.toml"
 "$CLAW_EXE" validate "$escape_proj" >"$clean_out" 2>"$clean_err" || fail "validate rejected escaped project name"
 grep -Fq 'for project a"b\c (edition' "$clean_out" || fail "escaped project name did not decode exactly"
 
@@ -980,7 +980,7 @@ grep -Fq 'for project a"b\c (edition' "$clean_out" || fail "escaped project name
 src_only="$clean_init_dir/src-only"
 mkdir -p "$src_only/src"
 printf 'fn main() -> Int32 { return 0 }\n' > "$src_only/src/main.cat"
-printf '[project]\nname = "probe"\nversion = "0.1.0"\nedition = "2025"\nentry = "main.cat"\n\n[dependencies]\n' > "$src_only/claw.toml"
+printf '[project]\nname = "probe"\nversion = "0.1.0"\nedition = "0.3"\nentry = "main.cat"\n\n[dependencies]\n' > "$src_only/claw.toml"
 if "$CLAW_EXE" check "$src_only" >"$clean_out" 2>"$clean_err"; then
   fail "check accepted src/main.cat as the workspace entry"
 fi
@@ -1016,7 +1016,7 @@ cp "$matrix_dir/alone/hello.cat" "$matrix_dir/single-hello/hello.cat"
 printf 'import util as util\n\nfn main() -> int32 {\n    println(util.answer())\n    return 0\n}\n' \
   > "$matrix_dir/no-toml-multi/main.cat"
 cp "$matrix_dir/alone/lib.cat" "$matrix_dir/no-toml-multi/util.cat"
-printf '[project]\nname = "proj"\nversion = "0.1.0"\nedition = "2025"\nentry = "main.cat"\n\n[dependencies]\n' \
+printf '[project]\nname = "proj"\nversion = "0.1.0"\nedition = "0.3"\nentry = "main.cat"\n\n[dependencies]\n' \
   > "$matrix_dir/proj/claw.toml"
 printf 'import src.util as util\n\nfn main() -> int32 {\n    println(util.answer())\n    return 0\n}\n' \
   > "$matrix_dir/proj/main.cat"

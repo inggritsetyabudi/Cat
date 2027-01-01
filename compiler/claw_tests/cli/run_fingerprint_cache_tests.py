@@ -114,7 +114,7 @@ def make_project(root: Path, name: str, main: str = HELLO,
     project.mkdir(parents=True)
     (project / "claw.toml").write_text(
         f'[project]\nname = "{name}"\nversion = "0.1.0"\n'
-        'edition = "2025"\nentry = "main.cat"\n\n'
+        'edition = "0.3"\nentry = "main.cat"\n\n'
         f"[dependencies]\n{extra_toml}", encoding="utf-8")
     (project / "main.cat").write_text(main, encoding="utf-8")
     return project

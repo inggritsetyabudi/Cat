@@ -444,7 +444,7 @@ CASES = [
 # did-you-mean. name, files, header, (line, column, caret), help
 MATH = "share fn double(value: Int32) -> Int32 {\n    return value * 2\n}\n"
 MANIFEST = ('[project]\nname = "diagqual"\nversion = "0.1.0"\n'
-            'edition = "2025"\nentry = "main.cat"\n\n[dependencies]\n')
+            'edition = "0.3"\nentry = "main.cat"\n\n[dependencies]\n')
 WORKSPACE_CASES = [
     ("import_module_typo",
      {"main.cat": "import src.maths\nfn main() {\n    println(1)\n}\n",

@@ -298,7 +298,7 @@ def main() -> int:
         (project / "src").mkdir(parents=True)
         (project / "claw.toml").write_text(
             '[project]\nname = "app"\nversion = "0.1.0"\n'
-            'edition = "2025"\nentry = "main.cat"\n\n'
+            'edition = "0.3"\nentry = "main.cat"\n\n'
             "[dependencies]\n")
         (project / "main.cat").write_text(
             "import src.math.{ double }\n\n"

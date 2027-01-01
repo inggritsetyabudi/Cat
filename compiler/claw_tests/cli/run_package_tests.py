@@ -31,7 +31,7 @@ def main():  # run_package_tests.py fixture+runner in one
         base = Path(td)
         # library package: gate re-exports, internal stays private
         write(base, "mylib/claw.toml",
-              '[project]\nname = "mylib"\nversion = "0.1.0"\nedition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n')
+              '[project]\nname = "mylib"\nversion = "0.1.0"\nedition = "0.4"\nentry = "lib.cat"\n\n[dependencies]\n')
         write(base, "mylib/src/api.cat",
               "share shape Point {\n  share x: Int32\n}\n"
               "share fn make(x: Int32) -> Point { return Point { x: x } }\n"
@@ -42,7 +42,7 @@ def main():  # run_package_tests.py fixture+runner in one
               "share import src.api as api\n")
         # consumer app
         write(base, "app/claw.toml",
-              '[project]\nname = "app"\nversion = "0.1.0"\nedition = "2026"\nentry = "main.cat"\n\n[dependencies]\nmylib = { path = "../mylib" }\n')
+              '[project]\nname = "app"\nversion = "0.1.0"\nedition = "0.4"\nentry = "main.cat"\n\n[dependencies]\nmylib = { path = "../mylib" }\n')
         write(base, "app/main.cat",
               "import mylib.{ inc, Point, make, api }\n"
               "fn main() {\n  val p = make(41)\n"
@@ -95,7 +95,7 @@ def main():  # run_package_tests.py fixture+runner in one
         # decide whether a wrong path-dep version passes ---
         write(base, "leaf/claw.toml",
               '[project]\nname = "leaf"\nversion = "0.1.0"\n'
-              'edition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n')
+              'edition = "0.4"\nentry = "lib.cat"\n\n[dependencies]\n')
         write(base, "leaf/lib.cat",
               "share shape Token {\n  share v: Int32\n}\n"
               "share fn token() -> Token { return Token { v: 42 } }\n"
@@ -103,14 +103,14 @@ def main():  # run_package_tests.py fixture+runner in one
         for side in ("left", "right"):
             write(base, f"{side}/claw.toml",
                   f'[project]\nname = "{side}"\nversion = "0.1.0"\n'
-                  'edition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n'
+                  'edition = "0.4"\nentry = "lib.cat"\n\n[dependencies]\n'
                   'leaf = { path = "../leaf" }\n')
             write(base, f"{side}/lib.cat",
                   "share import leaf.{ Token, token }\n"
                   f"share fn get_{side}() -> Token {{ return token() }}\n")
         write(base, "dapp/claw.toml",
               '[project]\nname = "dapp"\nversion = "0.1.0"\n'
-              'edition = "2026"\nentry = "main.cat"\n\n[dependencies]\n'
+              'edition = "0.4"\nentry = "main.cat"\n\n[dependencies]\n'
               'left = { path = "../left" }\n'
               'right = { path = "../right" }\n'
               'leaf = { path = "../leaf", version = "9.9.9" }\n')
@@ -130,13 +130,13 @@ def main():  # run_package_tests.py fixture+runner in one
         # leaf already loaded through left first.
         write(base, "dapp/claw.toml",
               '[project]\nname = "dapp"\nversion = "0.1.0"\n'
-              'edition = "2026"\nentry = "main.cat"\n\n[dependencies]\n'
+              'edition = "0.4"\nentry = "main.cat"\n\n[dependencies]\n'
               'left = { path = "../left" }\n'
               'right = { path = "../right" }\n'
               'leaf = { path = "../leaf", version = "0.1.0" }\n')
         write(base, "right/claw.toml",
               '[project]\nname = "right"\nversion = "0.1.0"\n'
-              'edition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n'
+              'edition = "0.4"\nentry = "lib.cat"\n\n[dependencies]\n'
               'leaf = { path = "../leaf", version = "9.9.9" }\n')
         write(base, "dapp/main.cat",
               "import left.{ get_left }\nimport right.{ get_right }\n"
@@ -148,7 +148,7 @@ def main():  # run_package_tests.py fixture+runner in one
         # Matching assertions everywhere: exact native run.
         write(base, "right/claw.toml",
               '[project]\nname = "right"\nversion = "0.1.0"\n'
-              'edition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n'
+              'edition = "0.4"\nentry = "lib.cat"\n\n[dependencies]\n'
               'leaf = { path = "../leaf", version = "0.1.0" }\n')
         r = run(claw, "run", str(base / "dapp"))
         req(r.returncode == 0 and r.stdout.strip() == "84",
@@ -159,7 +159,7 @@ def main():  # run_package_tests.py fixture+runner in one
         # folder entry comes from claw.toml, not file presence ---
         write(base, "gate/claw.toml",
               '[project]\nname = "gate"\nversion = "0.1.0"\n'
-              'edition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n')
+              'edition = "0.4"\nentry = "lib.cat"\n\n[dependencies]\n')
         write(base, "gate/src/api.cat",
               "/// A point.\nshare shape Point {\n  share x: Int32\n}\n"
               "/// Makes one.\n"
@@ -177,7 +177,7 @@ def main():  # run_package_tests.py fixture+runner in one
         # Application entry: lib.cat beside main.cat is not the entry.
         write(base, "gate/claw.toml",
               '[project]\nname = "gate"\nversion = "0.1.0"\n'
-              'edition = "2026"\nentry = "main.cat"\n\n[dependencies]\n')
+              'edition = "0.4"\nentry = "main.cat"\n\n[dependencies]\n')
         r = run(claw, "doc", str(base / "gate"))
         req(r.returncode == 0 and r.stdout == "# other\n\nMain item.\n",
             "doc entry=main.cat wins over lib.cat", r)
@@ -192,14 +192,14 @@ def main():  # run_package_tests.py fixture+runner in one
         other_cache = cache / f"otherlib-0.2.0-{sha_b}"
         write(other_cache, "claw.toml",
               '[project]\nname = "otherlib"\nversion = "0.2.0"\n'
-              'edition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n')
+              'edition = "0.4"\nentry = "lib.cat"\n\n[dependencies]\n')
         write(other_cache, "lib.cat",
               "share fn base() -> Int32 { return 40 }\n")
         # mylib 0.1.0 in the cache, depending on otherlib.
         my_cache = cache / f"mylib-0.1.0-{sha_a}"
         write(my_cache, "claw.toml",
               '[project]\nname = "mylib"\nversion = "0.1.0"\n'
-              'edition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n'
+              'edition = "0.4"\nentry = "lib.cat"\n\n[dependencies]\n'
               'otherlib = "0.2.0"\n')
         write(my_cache, "lib.cat",
               "import otherlib.{ base }\n"
@@ -217,7 +217,7 @@ def main():  # run_package_tests.py fixture+runner in one
             "dependencies = []\n")
         write(base, "vapp/claw.toml",
               '[project]\nname = "vapp"\nversion = "0.1.0"\n'
-              'edition = "2026"\nentry = "main.cat"\n\n[dependencies]\n'
+              'edition = "0.4"\nentry = "main.cat"\n\n[dependencies]\n'
               'mylib = "0.1.0"\n')
         write(base, "vapp/main.cat",
               "import mylib.{ answer }\n"
@@ -252,7 +252,7 @@ def main():  # run_package_tests.py fixture+runner in one
         # Stale lock (manifest version moved): named, tutored.
         write(base, "vapp/claw.toml",
               '[project]\nname = "vapp"\nversion = "0.1.0"\n'
-              'edition = "2026"\nentry = "main.cat"\n\n[dependencies]\n'
+              'edition = "0.4"\nentry = "main.cat"\n\n[dependencies]\n'
               'mylib = "0.3.0"\n')
         r = run(claw, "check", str(base / "vapp"), env=env)
         req(r.returncode != 0 and "stale" in r.stderr
@@ -260,7 +260,7 @@ def main():  # run_package_tests.py fixture+runner in one
             "stale paw.lock rejected by name", r)
         write(base, "vapp/claw.toml",
               '[project]\nname = "vapp"\nversion = "0.1.0"\n'
-              'edition = "2026"\nentry = "main.cat"\n\n[dependencies]\n'
+              'edition = "0.4"\nentry = "main.cat"\n\n[dependencies]\n'
               'mylib = "0.1.0"\n')
         # Invalid locks: each rejected naming paw.lock.
         bad_locks = {
@@ -308,20 +308,20 @@ def main():  # run_package_tests.py fixture+runner in one
               "share fn answer() -> Int32 { return 42 }\n")
         write(other_cache, "claw.toml",
               '[project]\nname = "otherlib"\nversion = "9.9.9"\n'
-              'edition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n')
+              'edition = "0.4"\nentry = "lib.cat"\n\n[dependencies]\n')
         r = run(claw, "check", str(base / "vapp"), env=env)
         req(r.returncode != 0 and "does not match paw.lock" in r.stderr,
             "transitive cache version mismatch rejected unimported", r)
         write(other_cache, "claw.toml",
               '[project]\nname = "otherlib"\nversion = "0.2.0"\n'
-              'edition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n'
+              'edition = "0.4"\nentry = "lib.cat"\n\n[dependencies]\n'
               'extralib = "0.1.0"\n')
         r = run(claw, "check", str(base / "vapp"), env=env)
         req(r.returncode != 0 and "does not cover" in r.stderr,
             "transitive cache extra declared dep rejected", r)
         write(other_cache, "claw.toml",
               '[project]\nname = "otherlib"\nversion = "0.2.0"\n'
-              'edition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n')
+              'edition = "0.4"\nentry = "lib.cat"\n\n[dependencies]\n')
         (other_cache / "lib.cat").rename(other_cache / "lib.cat.bak")
         r = run(claw, "check", str(base / "vapp"), env=env)
         req(r.returncode != 0 and "no root lib.cat" in r.stderr,
@@ -331,13 +331,13 @@ def main():  # run_package_tests.py fixture+runner in one
         # graph; rejected declared or imported.
         write(base, "evil/claw.toml",
               '[project]\nname = "evil"\nversion = "0.1.0"\n'
-              'edition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n')
+              'edition = "0.4"\nentry = "lib.cat"\n\n[dependencies]\n')
         write(base, "evil/lib.cat",
               "share fn secret() -> Int32 { return 7 }\n")
         rel_evil = os.path.relpath(base / "evil", my_cache)
         write(my_cache, "claw.toml",
               '[project]\nname = "mylib"\nversion = "0.1.0"\n'
-              'edition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n'
+              'edition = "0.4"\nentry = "lib.cat"\n\n[dependencies]\n'
               'otherlib = "0.2.0"\n'
               f'evil = {{ path = "{rel_evil}" }}\n')
         write(my_cache, "lib.cat",
@@ -348,7 +348,7 @@ def main():  # run_package_tests.py fixture+runner in one
             "cache path-dep escape rejected", r)
         write(my_cache, "claw.toml",
               '[project]\nname = "mylib"\nversion = "0.1.0"\n'
-              'edition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n'
+              'edition = "0.4"\nentry = "lib.cat"\n\n[dependencies]\n'
               'otherlib = "0.2.0"\n')
         write(my_cache, "lib.cat",
               "import otherlib.{ base }\n"
@@ -397,7 +397,7 @@ def main():  # run_package_tests.py fixture+runner in one
             'dependencies = ["mylib 0.1.0"]')
         write(other_cache, "claw.toml",
               '[project]\nname = "otherlib"\nversion = "0.2.0"\n'
-              'edition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n'
+              'edition = "0.4"\nentry = "lib.cat"\n\n[dependencies]\n'
               'mylib = "0.1.0"\n')
         write(base, "vapp/paw.lock", cyclic)
         r = run(claw, "check", str(base / "vapp"), env=env)
@@ -405,7 +405,7 @@ def main():  # run_package_tests.py fixture+runner in one
             "cyclic paw.lock rejected", r)
         write(other_cache, "claw.toml",
               '[project]\nname = "otherlib"\nversion = "0.2.0"\n'
-              'edition = "2026"\nentry = "lib.cat"\n\n[dependencies]\n')
+              'edition = "0.4"\nentry = "lib.cat"\n\n[dependencies]\n')
         for label, text in {
             "duplicate name versions": lock_text.replace(
                 'name = "otherlib"', 'name = "mylib"'),
@@ -456,7 +456,7 @@ def main():  # run_package_tests.py fixture+runner in one
         def lib_pkg(rel, name, deps="", body=None):
             write(base, f"{rel}/claw.toml",
                   f'[project]\nname = "{name}"\nversion = "0.1.0"\n'
-                  f'edition = "2026"\nentry = "lib.cat"\n\n'
+                  f'edition = "0.4"\nentry = "lib.cat"\n\n'
                   f'[dependencies]\n{deps}')
             write(base, f"{rel}/lib.cat",
                   body or f"share fn v_{name}() -> Int32 "
@@ -465,7 +465,7 @@ def main():  # run_package_tests.py fixture+runner in one
                     main="fn main() { println(1) }\n"):
             write(base, f"{rel}/claw.toml",
                   f'[project]\nname = "{name}"\nversion = "0.1.0"\n'
-                  f'edition = "2026"\nentry = "main.cat"\n\n'
+                  f'edition = "0.4"\nentry = "main.cat"\n\n'
                   f'[dependencies]\n{deps}')
             write(base, f"{rel}/main.cat", main)
         # Positive: x/lib (alpha) + y/lib (beta), native run.
@@ -776,7 +776,7 @@ def main():  # run_package_tests.py fixture+runner in one
         # The reserved name: no dependency may be `std`.
         write(base, "shadow/claw.toml",
               '[project]\nname = "shadow"\nversion = "0.1.0"\n'
-              'edition = "2026"\nentry = "main.cat"\n\n'
+              'edition = "0.4"\nentry = "main.cat"\n\n'
               '[dependencies]\nstd = { path = "../gate-stdlib" }\n')
         write(base, "shadow/main.cat", "fn main() { println(1) }\n")
         r = run(claw, "check", str(base / "shadow"))
@@ -787,7 +787,7 @@ def main():  # run_package_tests.py fixture+runner in one
         # say rename, never declare it as `std`.
         write(base, "shadow2/claw.toml",
               '[project]\nname = "shadow2"\nversion = "0.1.0"\n'
-              'edition = "2026"\nentry = "main.cat"\n\n'
+              'edition = "0.4"\nentry = "main.cat"\n\n'
               '[dependencies]\nfoo = { path = "../gate-stdlib" }\n')
         write(base, "shadow2/main.cat",
               "import foo.{ path }\nfn main() { println(1) }\n")

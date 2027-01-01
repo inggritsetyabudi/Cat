@@ -1,7 +1,7 @@
 [project]
 name = "toml_signature"
 version = "0.1.0"
-edition = "2026"
+edition = "0.4"
 entry = "main.cat"
 
 [dependencies]
