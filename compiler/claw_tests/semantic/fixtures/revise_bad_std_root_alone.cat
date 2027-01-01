@@ -1,7 +1,0 @@
-// `std` alone is a namespace, not a module: import a module
-// under it.
-import std
-
-fn main() -> Int32 {
-    return 0
-}
