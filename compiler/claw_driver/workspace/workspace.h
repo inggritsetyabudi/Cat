@@ -185,9 +185,10 @@ private:
     // first version dependency, then cached for the load).
     std::optional<std::vector<PawLockEntry>> pawLockEntries;
     // Cache package roots whose identity (manifest, lib.cat,
-    // locked edges, no links out of the cache) already
-    // validated in this load, so a diamond graph walks each
-    // immutable package once.
+    // locked edges, no links out of the cache) and content
+    // (tree re-hash against the locked SHA-256) already
+    // validated in this load, so a diamond graph walks and
+    // hashes each immutable package once.
     std::unordered_set<std::string> validatedCacheRoots;
     // The bundled stdlib package (`std`), registered on
     // first external `std.*` import; see ensureStdlibPackage.
@@ -275,10 +276,12 @@ private:
     // is the `paw fetch` tutor at the import site.
     const std::vector<PawLockEntry>& pawLock(
         const std::filesystem::path& importerPath, SourceSpan span);
-    // Validate one locked cache package's identity against
-    // its lock entry and return its root + manifest. Every
-    // locked entry is validated, imported or not: presence
-    // alone does not prove the folder is the locked package.
+    // Validate one locked cache package's identity and
+    // content against its lock entry and return its root +
+    // manifest. Every locked entry is validated, imported
+    // or not: presence alone does not prove the folder is
+    // the locked package, and a checksum-named folder alone
+    // does not prove its bytes still hash to that checksum.
     std::pair<std::filesystem::path, ProjectConfig>
     validateCachePackage(const PawLockEntry& entry,
                          const std::filesystem::path& importerPath,

@@ -14,3 +14,4 @@ compiler/claw_tests/integration/artifacts/
 __pycache__/
 compiler/claw_tests/codegen/native/artifacts/
 compiler/claw_tests/codegen/backend/artifacts/
+docs/bench/vs/bin/

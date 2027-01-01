@@ -85,27 +85,78 @@ How the compiler handles it, so you do not have to:
 - **Deterministic cleanup, no garbage collector.** Values drop exactly once, in a defined order, when their owner goes away — including user `Drop` implementations and close-on-drop files. Overflow panics in every mode; bounds are checked. `raw` and `foreign c` are the explicit, auditable boundary outside the safe-language guarantee.
 - **The guarantee is stated, not implied.** The invariants and the exact scope of the memory-safety argument (safe programs without `raw`/`foreign c`, checked and built on the proven target) are written down in the [memory-safety invariants](docs/design/memory-safety-invariants.md). It is a written argument backed by adversarial testing, not yet a mechanically checked proof — stated plainly so you can judge it.
 
-Fast compile is a design goal with the same discipline — measured, never asserted:
+Fast is three measured legs, none traded away for another: runtime
+that stands next to (and aims past) Rust/C/C++, compile time that
+stays fast without sacrificing safety or diagnostics, and small
+efficient release binaries. Fast compile is pursued the same way —
+measured, never asserted:
 
 - **One process, no external tools.** `claw build` lowers through the LLVM Module API and links with LLD in-process: no external `clang`, no shelling out, no silent fallback.
 - **Rebuilds that do no work.** A content fingerprint of the whole program is recorded under `target/`; an unchanged rebuild is a cache hit that skips codegen and link entirely, a link-only change reuses the proven object, and reverting to an earlier source version reuses its object from a bounded index. Only directories a build actually fills are created.
 - **Small, stripped release binaries.** Release builds are optimized, section-garbage-collected, whole-program merged, and stripped, with full RELRO; debug builds stay unstripped.
 
-Measured numbers (GNU/Linux x86_64, median of repeated runs, stdout verified; method and full tables in [docs/bench/RESULTS.md](docs/bench/RESULTS.md) — re-measure on your machine before quoting them):
+### Measured against C, C++, and Rust
 
-| Measurement | Result |
-| --- | --- |
-| `claw check` on a 200-deep nested program | 0.19 s |
-| Release build, hello | 0.031 s |
-| Release build, 200 chained generic functions/shapes | 0.14 s |
-| No-op rebuild (cache hit) | about 90% faster than a full rebuild in independent testing |
-| Program startup (hello) | 1.3 ms |
-| Hello release executable | about 6.1 KB |
-| Vec push + sum, 10M elements | 0.058 s |
-| Closure recurrence, 100M iterations | 0.457 s |
-| Map insert + get, 100k entries | about 0.010 s |
+Same single-file programs, same machine, release builds
+(`claw build --release`, `gcc/g++ -O2 -s`, `rustc -O -C strip=symbols`),
+stdout verified byte-identical across languages, CPU time (user+sys)
+so a shared machine cannot inflate one language over another. Basis:
+claw 0.3.0 development build at i73 `1828c33d`, measured 2027-01-01 on
+a contended GNU/Linux x86_64 VM (load average 7–19 during the run),
+gcc/g++ 13.3.0, rustc 1.100.1, no `-march=native` for anyone; compile
+is a clean build in a fresh directory, median of 5, runtime is
+interleaved round-robin, median of 11. Full method, sources, raw
+numbers, and the places Cat loses:
+[docs/bench/vs/RESULTS-vs.md](docs/bench/vs/RESULTS-vs.md) (harness:
+`docs/bench/vs/bench.py`). The older tables in
+[docs/bench/RESULTS.md](docs/bench/RESULTS.md) are an i44/i45-perf
+lane baseline from 2026-12-28 — history, not current-basis numbers;
+some of those rows were not reproduced by a later independent audit,
+so they are no longer quoted here.
 
-These are early, honest numbers from a language still in development, not a claim of beating mature compilers everywhere: the benchmark file also records where Cat was slow, what was fixed, and what remains. Speed work only lands when the measurement proves it and safety is not loosened to get it.
+The Vec workload, as written in Cat:
+
+```cat
+fn main() -> Int32 {
+    var v: Vec[Int32] = vec[]
+    scan i over 0..10000000 { v.push(i) }
+    var total: Int64 = 0
+    scan x over v { total = total + (x as Int64) }
+    println(total)
+    return 0
+}
+```
+
+| Workload | Cat | C | C++ | Rust |
+| --- | ---: | ---: | ---: | ---: |
+| Compile hello (clean, CPU) | 0.086 s | 0.075 s | 0.578 s | 0.188 s |
+| Compile Vec program (clean, CPU) | **0.053 s** | 0.088 s | 0.591 s | 0.172 s |
+| Compile Map program (clean, CPU) | **0.119 s** | — (no std hash map) | 0.754 s | 0.555 s |
+| Run hello (startup+print) | 1.45 ms | 1.45 ms | 2.88 ms | 2.15 ms |
+| Run loop/closure 100M | 473 ms | 435 ms | 439 ms | 472 ms |
+| Run Vec push+sum 10M | 58 ms | 49 ms | 119 ms | 47 ms |
+| Run Map insert+get 100k | 10.4 ms | — (no std hash map) | 12.4 ms | 8.7 ms |
+| Run string format 1M | 54 ms | 47 ms | 56 ms | 49 ms |
+| Run fib(35) recursion | 54 ms | 22 ms | 24 ms | 37 ms |
+| Hello binary, stripped | 6,104 B | 14,472 B | 14,472 B | 337,216 B |
+| Map binary, stripped | 8,440 B | — | 14,568 B | 350,896 B |
+
+Honest reading: on these single-file workloads Cat compiles fastest
+on every non-trivial program (hello is a tie with C within noise),
+its runtime stands next to Rust/C/C++ — equal to Rust on the closure
+loop, ahead of C++ on Vec/Map/string, behind Rust/C on Vec and Map —
+and its stripped binaries are the smallest (C/C++/Cat link libc
+dynamically; Rust links its std statically by default, which is the
+normal Rust artifact and is stated rather than hidden). Cat also
+carries checks the others do not in these modes: integer overflow
+panics in release too, and its Map preserves insertion order. And
+naive recursion is a real debt: fib(35) loses at 2.5× C and 1.5×
+Rust, printed above rather than hidden, because a benchmark you only
+win is marketing. This does not prove large-program compile scaling,
+incremental rebuilds, or quiet-machine absolutes — re-run the
+harness on your machine before quoting the numbers. Speed work only
+lands when the measurement proves it and safety is not loosened to
+get it.
 
 ## Build and run
 

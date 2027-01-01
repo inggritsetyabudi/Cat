@@ -142,4 +142,8 @@ set(CLAW_FRONTEND_SOURCES
     compiler/claw_driver/workspace/workspace_load.cpp
     compiler/claw_driver/workspace/config.cpp
     compiler/claw_driver/workspace/paw_lock.cpp
+    # Satu implementasi SHA-256 untuk Paw dan claw: paw fetch
+    # menulis checksum tree kanonis, claw me-re-hash cache
+    # terhadap paw.lock dengan hash yang sama persis.
+    compiler/claw_tools/package_manager/paw_sha256.cpp
 )

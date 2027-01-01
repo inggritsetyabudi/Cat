@@ -1,5 +1,14 @@
 # Claw compile + runtime benchmark — i44/i45-perf basis
 
+> **Basis label (2027-01-01):** the tables below are an i44/i45-perf
+> lane baseline (2026-12-28) plus later per-slice sections, kept as
+> history. They are not current-basis numbers, and some rows (the
+> repr200 compile row, the closure runtime row) were not reproduced
+> by a later independent audit. The current cross-language
+> comparison (Cat vs C/C++/Rust, i73 `1828c33d`, 2027-01-01) is
+> [`vs/RESULTS-vs.md`](vs/RESULTS-vs.md), with its harness, sources,
+> and raw numbers under `vs/`.
+
 Efficiency goal (2026-12-28): compile time + runtime speed are tested hard once the language is ready, including independent testing. This is the first measured baseline; no safety/semantics were sacrificed for the numbers.
 
 - Measurement basis: `2a5bc9af` (the i45-perf lane on top of integrasi44 `23892fa9`), binary `cat-i45-perf-wt/build-i45/claw`. The integrasi45 union was built on top of `49beb57e` (tree `3be9b4fa`, identical to official main after PR #150); the numbers below have not been re-measured on the union binary, so this is a lane baseline, not a union gate.

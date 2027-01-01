@@ -1,8 +1,14 @@
 #include "claw_driver/workspace/workspace_internal.h"
 
+#include "claw_tools/package_manager/paw_sha256.h"
+
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <cstdlib>
+#include <fstream>
 #include <system_error>
+#include <unordered_set>
 #include <utility>
 
 // paw.lock + the Paw package cache, claw's read-only side of
@@ -23,19 +29,30 @@
 // - Folders are lazy: claw creates nothing under ~/.claw or
 //   ~/.paw, at build time or otherwise.
 //
-// What claw verifies here is identity: the lock entry matches
-// the manifest declaration in source as well as version (a
-// registry version declaration only matches a `registry`
-// lock source, never a git pin that happens to carry the
-// same version, and a git declaration only matches its
-// locked git URL, and the pinned revision when rev-pinned),
-// the cache folder name carries the locked
-// name/version/checksum, and the cached claw.toml agrees
-// (name, version, entry = "lib.cat") with a root lib.cat
-// present. Verifying that the cached *contents* hash to the
-// locked SHA-256 is Paw's fetch-time job (the canonical tree
-// checksum and extraction rules are defined with `paw fetch`,
-// i73); claw does not re-hash bytes at build time.
+// What claw verifies here is identity and content: the lock
+// entry matches the manifest declaration in source as well
+// as version (a registry version declaration only matches a
+// `registry` lock source, never a git pin that happens to
+// carry the same version, and a git declaration only matches
+// its locked git URL, and the pinned revision when
+// rev-pinned), the cache folder name carries the locked
+// name/version/checksum, the cached claw.toml agrees (name,
+// version, entry = "lib.cat") with a root lib.cat present,
+// and the cached contents re-hash to the locked SHA-256
+// under the canonical tree checksum Paw defined at fetch
+// time (i73): every regular file in byte-sorted
+// relative-path order, framed path NUL size NUL contents
+// NUL. Identity alone proved the folder was named for a
+// checksum, not that its bytes still were that checksum --
+// a same-size edit inside the cache (40 -> 97, so the
+// program prints 99 instead of the locked 42) built and ran
+// silently. The re-hash runs once per cache package per
+// load, offline, before any cached source loads; a mismatch
+// is a named diagnostic tutoring `paw fetch`, never a
+// silent repair, download, or fallback to the tampered
+// bytes. Local path dependencies are not locked and are
+// never re-hashed against paw.lock: editing one is the
+// user's own source changing, not cache tampering.
 
 namespace claw::workspace {
 
@@ -191,6 +208,70 @@ std::optional<std::filesystem::path> envPath(const char* name) {
         }
     }
     return std::filesystem::path(text);
+}
+
+// Paw's fetch bounds, enforced again on the claw side: a
+// cache tree over them is not a tree Paw installed, and the
+// bounds also cap the re-hash work one locked package can
+// demand of a build (256 MiB of source at most, hashed once
+// per load). The same numbers live in paw_fetch.cpp; the
+// package tests pin both sides against one canonical
+// checksum recomputed independently.
+constexpr size_t kMaxCacheFiles = 10000;
+constexpr uint64_t kMaxCacheFileBytes = 64ull * 1024 * 1024;
+constexpr uint64_t kMaxCacheTotalBytes = 256ull * 1024 * 1024;
+
+// One regular file of a cache tree, relative path in POSIX
+// form (the canonical checksum's path spelling).
+struct CacheFile {
+    std::string relative;
+    std::filesystem::path absolute;
+    uint64_t size = 0;
+};
+
+// The canonical package tree checksum (defined with
+// `paw fetch`, documented in docs/getting_started/
+// PACKAGES.md): SHA-256 over every regular file except the
+// top-level .git -- which the cache walk has already
+// rejected outright, so every file collected here is hashed
+// -- in byte-sorted relative-path order, each framed as
+// <relative path> NUL <decimal byte size> NUL <contents> NUL.
+// File modes are not part of the checksum: the cache is
+// read-only and a package has no build scripts or prebuilt
+// binaries to run. Returns nullopt when a file cannot be
+// read or changes size while hashing; the caller names that
+// as an unreadable cache, never as a match.
+std::optional<std::string> cacheTreeChecksum(
+    std::vector<CacheFile> files) {
+    std::sort(files.begin(), files.end(),
+              [](const CacheFile& a, const CacheFile& b) {
+                  return a.relative < b.relative;
+              });
+    paw::Sha256 hash;
+    const char nul = '\0';
+    for (const auto& file : files) {
+        hash.update(file.relative);
+        hash.update(&nul, 1);
+        hash.update(std::to_string(file.size));
+        hash.update(&nul, 1);
+        std::ifstream input(file.absolute, std::ios::binary);
+        if (!input) return std::nullopt;
+        std::array<char, 65536> chunk{};
+        uint64_t readTotal = 0;
+        while (input) {
+            input.read(chunk.data(),
+                       static_cast<std::streamsize>(chunk.size()));
+            const std::streamsize got = input.gcount();
+            if (got > 0) {
+                hash.update(chunk.data(),
+                            static_cast<size_t>(got));
+                readTotal += static_cast<uint64_t>(got);
+            }
+        }
+        if (readTotal != file.size) return std::nullopt;
+        hash.update(&nul, 1);
+    }
+    return hash.hexDigest();
 }
 
 } // namespace
@@ -531,7 +612,10 @@ ProjectLoader::validateCachePackage(
             "~/.paw), then build again.",
             span);
     }
-    if (validatedCacheRoots.count(cacheRoot.string()) == 0) {
+    const bool alreadyValidated =
+        validatedCacheRoots.count(cacheRoot.string()) != 0;
+    std::vector<CacheFile> cacheFiles;
+    if (!alreadyValidated) {
         // The cache is immutable and checksum-named: nothing
         // inside it may link out. A symlinked manifest,
         // lib.cat or submodule would let the folder named by
@@ -539,7 +623,11 @@ ProjectLoader::validateCachePackage(
         // the whole tree is walked once per load and any link
         // (or non-file entry) is named. PAW_HOME itself may
         // be a symlink -- that is the user's home, not a
-        // package escaping its checksum.
+        // package escaping its checksum. The walk also
+        // collects every regular file for the content re-hash
+        // below, under Paw's fetch bounds.
+        std::vector<std::string> directories;
+        uint64_t totalBytes = 0;
         for (const auto& item :
              std::filesystem::recursive_directory_iterator(
                  cacheRoot, ec)) {
@@ -599,6 +687,77 @@ ProjectLoader::validateCachePackage(
                     "delete that cache folder and fetch again.",
                     span);
             }
+            // Package paths are plain POSIX relative paths
+            // (Paw's extraction rule): a control, backslash
+            // or quote character is not a path Paw caches,
+            // and the checksum framing never has to guess at
+            // its spelling.
+            for (const char ch : relative) {
+                const auto byte = static_cast<unsigned char>(ch);
+                if (byte < 0x20 || byte == 0x7F || ch == '\\' ||
+                    ch == '"') {
+                    throwDiagnostic(importerPath, "module",
+                        "Cached package '" + entry.name +
+                        "' at '" + cacheRoot.string() +
+                        "' contains a path with a control, "
+                        "backslash or quote character, which "
+                        "Paw never caches: package paths are "
+                        "plain POSIX relative paths. Hint: "
+                        "delete that cache folder and run "
+                        "`paw fetch` again to restore it.",
+                        span);
+                }
+            }
+            if (item.is_directory(itemEc)) {
+                directories.push_back(relative);
+                continue;
+            }
+            const uint64_t size = item.file_size(itemEc);
+            if (itemEc) {
+                throwDiagnostic(importerPath, "module",
+                    "Cached package '" + entry.name + "' at '" +
+                    cacheRoot.string() +
+                    "' cannot be read. Hint: run `paw fetch` "
+                    "to restore the cache.",
+                    span);
+            }
+            if (size > kMaxCacheFileBytes) {
+                throwDiagnostic(importerPath, "module",
+                    "Cached package '" + entry.name + "' at '" +
+                    cacheRoot.string() + "' contains '" +
+                    relative + "' at " + std::to_string(size) +
+                    " bytes, over the 64 MiB per-file fetch "
+                    "bound; Paw never caches it, so the "
+                    "immutable cache was modified. Hint: "
+                    "delete that cache folder and run "
+                    "`paw fetch` again to restore it.",
+                    span);
+            }
+            totalBytes += size;
+            if (totalBytes > kMaxCacheTotalBytes) {
+                throwDiagnostic(importerPath, "module",
+                    "Cached package '" + entry.name + "' at '" +
+                    cacheRoot.string() +
+                    "' is over the 256 MiB total fetch bound; "
+                    "Paw never caches it, so the immutable "
+                    "cache was modified. Hint: delete that "
+                    "cache folder and run `paw fetch` again "
+                    "to restore it.",
+                    span);
+            }
+            cacheFiles.push_back(
+                CacheFile{relative, item.path(), size});
+            if (cacheFiles.size() > kMaxCacheFiles) {
+                throwDiagnostic(importerPath, "module",
+                    "Cached package '" + entry.name + "' at '" +
+                    cacheRoot.string() + "' has over " +
+                    std::to_string(kMaxCacheFiles) +
+                    " files, over the fetch bound; Paw never "
+                    "caches it, so the immutable cache was "
+                    "modified. Hint: delete that cache folder "
+                    "and run `paw fetch` again to restore it.",
+                    span);
+            }
         }
         if (ec) {
             throwDiagnostic(importerPath, "module",
@@ -607,6 +766,32 @@ ProjectLoader::validateCachePackage(
                 "' cannot be read. Hint: run `paw fetch` to "
                 "restore the cache.",
                 span);
+        }
+        // Paw installs files only, so an empty folder is
+        // tampering the checksum cannot see (it hashes
+        // files); name it instead of letting it ride along
+        // unhashed inside the immutable folder.
+        std::unordered_set<std::string> holdingFiles;
+        for (const auto& file : cacheFiles) {
+            size_t slash = file.relative.find('/');
+            while (slash != std::string::npos) {
+                holdingFiles.insert(
+                    file.relative.substr(0, slash));
+                slash = file.relative.find('/', slash + 1);
+            }
+        }
+        for (const auto& directory : directories) {
+            if (holdingFiles.count(directory) == 0) {
+                throwDiagnostic(importerPath, "module",
+                    "Cached package '" + entry.name + "' at '" +
+                    cacheRoot.string() +
+                    "' contains empty folder '" + directory +
+                    "'; Paw installs package files only, so "
+                    "the immutable cache was modified. Hint: "
+                    "delete that cache folder and run "
+                    "`paw fetch` again to restore it.",
+                    span);
+            }
         }
     }
     ProjectConfig config = loadProjectConfig(cacheRoot / "claw.toml");
@@ -711,6 +896,47 @@ ProjectLoader::validateCachePackage(
             "the whole graph. Hint: run `paw fetch` to "
             "re-resolve and restore the cache.",
             span);
+    }
+    if (!alreadyValidated) {
+        // Content, not just identity: re-hash the whole
+        // cached tree against the checksum paw.lock pins,
+        // once per package per load, before any cached
+        // source loads. The identity checks above run first
+        // so a tampered manifest, missing gate or escaped
+        // edge keeps its specific tutor; anything else that
+        // changed -- an edited file, an added or deleted
+        // file -- is caught here by the checksum itself.
+        // claw is offline: a mismatch never downloads,
+        // repairs or falls back to the tampered bytes.
+        const std::optional<std::string> digest =
+            cacheTreeChecksum(cacheFiles);
+        if (!digest.has_value()) {
+            throwDiagnostic(importerPath, "module",
+                "Cached package '" + entry.name + " " +
+                entry.version + "' at '" + cacheRoot.string() +
+                "' cannot be read for checksum verification. "
+                "Hint: delete that cache folder and run "
+                "`paw fetch` again to restore it.",
+                span);
+        }
+        if (*digest != entry.sha256) {
+            throwDiagnostic(importerPath, "module",
+                "Cached package '" + entry.name + " " +
+                entry.version + "' at '" + cacheRoot.string() +
+                "' does not match paw.lock: its contents "
+                "hash to " + digest->substr(0, 12) +
+                "... but paw.lock pins " +
+                entry.sha256.substr(0, 12) +
+                "...; the immutable cache was modified, or "
+                "the lock checksum is wrong. claw build is "
+                "offline and never repairs the cache or "
+                "downloads packages. Hint: delete that cache "
+                "folder and run `paw fetch` again to restore "
+                "it; if paw.lock itself is wrong, restore it "
+                "from version control, or delete it whole "
+                "and run `paw fetch` to re-pin explicitly.",
+                span);
+        }
     }
     validatedCacheRoots.insert(cacheRoot.string());
     return {cacheRoot, std::move(config)};

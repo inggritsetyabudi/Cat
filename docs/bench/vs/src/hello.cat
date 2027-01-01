@@ -1,0 +1,4 @@
+fn main() -> Int32 {
+    println(42)
+    return 0
+}

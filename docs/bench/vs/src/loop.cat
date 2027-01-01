@@ -1,0 +1,10 @@
+fn main() -> Int32 {
+    val base: Int64 = 3
+    val f = |n: Int64| n * base + 1
+    var total: Int64 = 0
+    scan i over 0..100000000 {
+        total = (total + f(i as Int64)) % 1000000007
+    }
+    println(total)
+    return 0
+}

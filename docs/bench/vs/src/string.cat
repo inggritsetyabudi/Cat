@@ -1,0 +1,9 @@
+fn main() -> Int32 {
+    var total: USize = 0
+    scan i over 0..1000000 {
+        val s = f"value-{i}-abcdefghijklmnopqrstuvwxyz"
+        total = total + s.len()
+    }
+    println(total)
+    return 0
+}
