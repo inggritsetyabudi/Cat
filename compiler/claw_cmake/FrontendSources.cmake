@@ -21,6 +21,7 @@ set(CLAW_FRONTEND_SOURCES
     compiler/claw_ir/mir/mir_format.cpp
     compiler/claw_ir/mir/analysis/mir_cfg.cpp
     compiler/claw_ir/mir/analysis/mir_uses.cpp
+    compiler/claw_ir/mir/analysis/range_analysis/mir_range_analysis.cpp
     compiler/claw_ir/mir/analysis/drop_analysis/mir_drop_analysis.cpp
     compiler/claw_ir/mir/analysis/move_analysis/mir_move_analysis.cpp
     compiler/claw_ir/mir/analysis/borrow_check/mir_borrow_check.cpp

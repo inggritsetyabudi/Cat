@@ -1,4 +1,5 @@
 #include "claw_ir/mir/mir_internal.h"
+#include "claw_ir/mir/analysis/range_analysis/mir_range_analysis.h"
 
 #include <utility>
 
@@ -60,6 +61,12 @@ MirModule MirEmitter::lowerModule(const ModuleDecl* module) const {
                         flag->bindingKey.empty() ? flag->name : flag->bindingKey);
             });
         }
+    }
+    {
+        MirProgram single;
+        single.modules.push_back(std::move(lowered));
+        mir_analysis::relaxProvenOverflowChecks(single);
+        lowered = std::move(single.modules.front());
     }
     return lowered;
 }
