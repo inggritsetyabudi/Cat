@@ -14,3 +14,8 @@ lifetime jargon: [`docs/ownership/`](../ownership/README.md).
   (N native / C check-staged / R rejected by name / ? unverified),
   grouped, with sources. It summarizes implementation status per
   form; SPEC remains the language reference.
+- [`../../spec/abstraction-surface.md`](../../spec/abstraction-surface.md) —
+  the abstraction surface: bytes as the representation foundation,
+  `String`/`File`/buffers as abstractions over it, and the explicit
+  per-method units, failure channels, and side effects (author
+  direction 2027-01-01).

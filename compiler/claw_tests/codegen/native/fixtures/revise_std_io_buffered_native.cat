@@ -1,11 +1,11 @@
 // std.io buffered streams (i70): BufferedReader read_line /
-// read_bytes and BufferedWriter write_text / write_bytes /
+// read_binary and BufferedWriter write_text / write_binary /
 // flush / flush-on-drop over descriptors 0/1/2. The runner
 // drives this fixture with CAT_I70_MODE selecting the
 // scenario and controlled stdin bytes (multi-line, CRLF,
 // no final newline, immediate EOF, lines and multibyte
 // characters split across the 8192-byte refill boundary,
-// invalid UTF-8, binary read_bytes, writer ordering against
+// invalid UTF-8, binary read_binary, writer ordering against
 // println, auto-flush and bypass above 8192 bytes, closed
 // descriptors) in debug, release and the whole-program
 // sanitizer merge; the EINTR fault suite drives mode
@@ -131,7 +131,7 @@ fn run_mixed() {
     var reader = stdin_reader()
     val first = report_line(reader.read_line())
     val _ = first
-    report_bytes("mixed-bytes", reader.read_bytes(3))
+    report_bytes("mixed-bytes", reader.read_binary(3))
     val second = report_line(reader.read_line())
     val _ = second
     val third = report_line(reader.read_line())
@@ -140,10 +140,10 @@ fn run_mixed() {
 
 fn run_bytes() {
     var reader = stdin_reader()
-    report_bytes("b3", reader.read_bytes(3))
-    report_bytes("b0", reader.read_bytes(0))
-    report_bytes("b15000a", reader.read_bytes(15000))
-    report_bytes("b15000b", reader.read_bytes(15000))
+    report_bytes("b3", reader.read_binary(3))
+    report_bytes("b0", reader.read_binary(0))
+    report_bytes("b15000a", reader.read_binary(15000))
+    report_bytes("b15000b", reader.read_binary(15000))
 }
 
 fn run_writer() {
@@ -165,7 +165,7 @@ fn run_writer() {
     payload.push(67)
     payload.push(10)
     val payload_view = payload.span()
-    report_count("w-bytes", writer.write_bytes(payload_view))
+    report_count("w-bytes", writer.write_binary(payload_view))
     report_count("w-empty", writer.write_text(""))
     check_write(err.write_text("err-1\n"))
     check_flush(err.flush())
@@ -180,11 +180,11 @@ fn run_writer_big() {
     var writer = stdout_writer()
     val xs = make_bytes(120, 5000)
     val xs_view = xs.span()
-    check_write(writer.write_bytes(xs_view))
+    check_write(writer.write_binary(xs_view))
     println("marker-1")
     val ys = make_bytes(121, 5000)
     val ys_view = ys.span()
-    check_write(writer.write_bytes(ys_view))
+    check_write(writer.write_binary(ys_view))
     println("marker-2")
     val zs = make_text("zzzzzzzzzz", 900)
     check_write(writer.write_text(zs.as_str()))
@@ -198,12 +198,12 @@ fn run_writer_exact() {
     var writer = stdout_writer()
     val bypass = make_bytes(97, 8192)
     val bypass_view = bypass.span()
-    check_write(writer.write_bytes(bypass_view))
+    check_write(writer.write_binary(bypass_view))
     println("bypass-marker")
     val half = make_bytes(99, 4096)
     val half_view = half.span()
-    check_write(writer.write_bytes(half_view))
-    check_write(writer.write_bytes(half_view))
+    check_write(writer.write_binary(half_view))
+    check_write(writer.write_binary(half_view))
     println("exact-marker")
     check_write(writer.write_text("b\n"))
     println("exact-end")
@@ -228,7 +228,7 @@ fn run_writer_assign() {
 
 fn run_boundary() {
     var reader = stdin_reader()
-    report_bytes("b8192", reader.read_bytes(8192))
+    report_bytes("b8192", reader.read_binary(8192))
     val first = report_line(reader.read_line())
     val _ = first
     val second = report_line(reader.read_line())

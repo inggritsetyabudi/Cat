@@ -48,7 +48,7 @@ fn main() {
     pick created {
         Fail(e) { println(e.show()) }
         Ok(f) {
-            report_count("write", f.write_bytes(whole))
+            report_count("write", f.write_binary(whole))
             report_count("text", f.write_text("a\0b"))
             report_count("empty-text", f.write_text(""))
             report_unit("close", f.close())
@@ -71,7 +71,7 @@ fn main() {
                 Ok(n) { println(f"size={n}") }
                 Fail(e) { println(e.show()) }
             }
-            val data = f.read_bytes()
+            val data = f.read_binary()
             pick data {
                 Fail(e) { println(e.show()) }
                 Ok(bytes) {
@@ -83,20 +83,26 @@ fn main() {
             report_unit("close", f.close())
         }
     }
-    // Chunked read into a caller buffer, then EOF.
+    // Whole binary read, then EOF on the second read. The
+    // chunked syscall loop is internal to std.fs; callers
+    // never pre-size a placeholder buffer.
     val chunked = File.open_read(path)
     pick chunked {
         Fail(e) { println(e.show()) }
         Ok(f) {
-            var buffer: vec[uint8] = vec[uint8].default()
-            var j: usize = 0
-            loop j < 600 {
-                buffer.push(0)
-                j += 1
+            val data = f.read_binary()
+            pick data {
+                Fail(e) { println(e.show()) }
+                Ok(buffer) {
+                    println(f"chunk={buffer.len()}")
+                    println(f"chunk-first={buffer[1]} chunk-nul={buffer[513]}")
+                }
             }
-            report_count("chunk", f.read_chunk(ref mut buffer))
-            println(f"chunk-first={buffer[1]} chunk-nul={buffer[513]}")
-            report_count("chunk-eof", f.read_chunk(ref mut buffer))
+            val again = f.read_binary()
+            pick again {
+                Fail(e) { println(e.show()) }
+                Ok(buffer) { println(f"chunk-eof={buffer.len()}") }
+            }
             report_unit("close", f.close())
         }
     }
@@ -149,30 +155,28 @@ fn main() {
         Fail(e) { println(e.show()) }
         Ok(f) { report_unit("close", f.close()) }
     }
-    // size() preserves the exact read position (i68
-    // residual): after reading 4 bytes and asking the size,
-    // the next chunk continues at byte 4, not byte 0. A
-    // seekable non-regular file reports its end offset
-    // (/dev/null: 0); a non-seekable one fails ESPIPE.
+    // size() preserves the exact read position: after
+    // reading to end of file and asking the size, the next
+    // read is still at end of file, not back at the start.
     val positioned = File.open_read(path)
     pick positioned {
         Fail(e) { println(e.show()) }
         Ok(f) {
-            var small: vec[uint8] = vec[uint8].default()
-            var k: usize = 0
-            loop k < 4 {
-                small.push(0)
-                k += 1
+            val first = f.read_binary()
+            pick first {
+                Fail(e) { println(e.show()) }
+                Ok(data) { println(f"pos-first={data.len()}") }
             }
-            report_count("pos-first", f.read_chunk(ref mut small))
-            println(f"pos-first-bytes={small[0]} {small[3]}")
             val sized = f.size()
             pick sized {
                 Ok(n) { println(f"pos-size={n}") }
                 Fail(e) { println(e.show()) }
             }
-            report_count("pos-second", f.read_chunk(ref mut small))
-            println(f"pos-second-bytes={small[0]} {small[3]}")
+            val second = f.read_binary()
+            pick second {
+                Fail(e) { println(e.show()) }
+                Ok(data) { println(f"pos-second={data.len()}") }
+            }
             report_unit("close", f.close())
         }
     }

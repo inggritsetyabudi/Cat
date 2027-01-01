@@ -38,7 +38,7 @@ foreign c {
     fn cat_process_exit(code: int32) -> unit
 }
 
-import std.string.{ decode_utf8, decode_utf8_lossy }
+import std.string.{ text_from_utf8, text_from_utf8_lossy }
 
 @derive(show)
 share choice ProcessError {
@@ -137,7 +137,7 @@ share fn args() -> result[vec[string], ProcessError] {
             None { return Fail(unavailable) }
             Some(data) {
                 val view = data.span()
-                val decoded = decode_utf8(view)
+                val decoded = text_from_utf8(view)
                 pick decoded {
                     Some(text) { out.push(text) }
                     None { return Fail(invalid_utf8) }
@@ -165,7 +165,7 @@ share fn args_lossy() -> vec[string] {
             None { out.push("".to_string()) }
             Some(data) {
                 val view = data.span()
-                out.push(decode_utf8_lossy(view))
+                out.push(text_from_utf8_lossy(view))
             }
         }
         i += 1
@@ -194,7 +194,7 @@ share fn env_get(name: ref str) -> result[maybe[string], ProcessError] {
         None { return Ok(None) }
         Some(data) {
             val view = data.span()
-            val decoded = decode_utf8(view)
+            val decoded = text_from_utf8(view)
             pick decoded {
                 Some(text) { return Ok(Some(text)) }
                 None { return Fail(invalid_utf8) }
@@ -214,7 +214,7 @@ share fn env_get_lossy(name: ref str) -> result[maybe[string], ProcessError] {
         None { return Ok(None) }
         Some(data) {
             val view = data.span()
-            return Ok(Some(decode_utf8_lossy(view)))
+            return Ok(Some(text_from_utf8_lossy(view)))
         }
     }
 }
@@ -248,7 +248,7 @@ share fn current_dir() -> result[string, ProcessError] {
         done = resize_to_reported(ref mut buffer, n)
     }
     val view = buffer.span()
-    val decoded = decode_utf8(view)
+    val decoded = text_from_utf8(view)
     pick decoded {
         Some(text) { return Ok(text) }
         None { return Fail(invalid_utf8) }

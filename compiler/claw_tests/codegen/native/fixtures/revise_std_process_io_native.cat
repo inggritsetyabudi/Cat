@@ -6,8 +6,8 @@
 // the environment it prints the idle lines the plain admitted
 // sweep pins, without touching stdin.
 import std.process.{ args, args_lossy, env_get, env_get_lossy, ProcessError }
-import std.io.{ stdin_read_bytes, stdin_read_text, stdout_write_bytes, stdout_write_text, stderr_write_text }
-import std.string.{ decode_utf8, decode_utf8_lossy }
+import std.io.{ stdin_read_binary, stdin_read_text, stdout_write_binary, stdout_write_text, stderr_write_text }
+import std.string.{ text_from_utf8, text_from_utf8_lossy }
 import std.fs.{ IoError }
 
 fn report_args(label: ref str, list: ref vec[string]) {
@@ -84,7 +84,7 @@ fn main() {
     raw_out.push(66)
     raw_out.push(10)
     val raw_view = raw_out.span()
-    report_count("stdout-bytes", stdout_write_bytes(raw_view))
+    report_count("stdout-bytes", stdout_write_binary(raw_view))
     report_count("stderr-text", stderr_write_text("err-line\n"))
     if mode_text.as_str() == "text" {
         val text = stdin_read_text()
@@ -94,18 +94,18 @@ fn main() {
         }
         return
     }
-    val data = stdin_read_bytes()
+    val data = stdin_read_binary()
     pick data {
         Fail(e) { println(f"stdin={e.show()}") }
         Ok(bytes) {
             println(f"stdin-len={bytes.len()}")
             val view = bytes.span()
-            val decoded = decode_utf8(view)
+            val decoded = text_from_utf8(view)
             pick decoded {
                 Some(value) { println(f"stdin-strict={value}") }
                 None { println("stdin-strict=invalid") }
             }
-            println(f"stdin-lossy={decode_utf8_lossy(view)}")
+            println(f"stdin-lossy={text_from_utf8_lossy(view)}")
         }
     }
 }
