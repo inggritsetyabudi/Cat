@@ -3059,6 +3059,30 @@ run_check_pass "builtin annotations constructor and test" \
 run_check_warning_code "deprecated call warns" \
   "$FIXTURE_DIR/revise_annotation_deprecated.cat" \
   "CAT0118" "is deprecated"
+run_check_warning_code "compat since ok and deprecated fields warn" \
+  "$FIXTURE_DIR/revise_compat_since_deprecated.cat" \
+  "CAT0118" "use 'fresh' instead"
+run_check_fail "compat since newer than edition is CAT0120" \
+  "$FIXTURE_DIR/revise_bad_compat_since_future.cat" \
+  "error[CAT0120]: 'future' is not available until version 0.5.0"
+run_check_fail "compat removed API is CAT0121" \
+  "$FIXTURE_DIR/revise_bad_compat_removed.cat" \
+  "error[CAT0121]: 'gone' was deprecated in 0.3.0 and removed in 0.4.0"
+run_check_fail "compat unknown annotation field is rejected" \
+  "$FIXTURE_DIR/revise_bad_compat_field.cat" \
+  "Unknown field 'bogus' in '@since(...)'"
+run_check_fail "compat bad version is rejected" \
+  "$FIXTURE_DIR/revise_bad_compat_version.cat" \
+  "Field 'version' of '@since' must be a version like"
+run_check_fail "compat deprecation window is one release" \
+  "$FIXTURE_DIR/revise_bad_compat_one_release.cat" \
+  "deprecation lasts exactly one"
+run_check_warning_code "compat deprecated shape warns" \
+  "$FIXTURE_DIR/revise_compat_shape_deprecated.cat" \
+  "CAT0118" "use 'NewPoint' instead"
+run_check_fail "compat since shape newer than edition is CAT0120" \
+  "$FIXTURE_DIR/revise_bad_compat_shape_since.cat" \
+  "error[CAT0120]: 'Future' is not available until version 0.9.0"
 run_check_fail "unknown annotation is an error" \
   "$FIXTURE_DIR/revise_bad_annotation_unknown.cat" \
   "Unknown annotation '@sparkle'"
@@ -3425,9 +3449,8 @@ run_check_fail "missing stdlib module names the searched stdlib" \
 run_check_fail "missing stdlib item uses the shared-surface diagnostic" \
   "$FIXTURE_DIR/revise_bad_std_missing_item.cat" \
   "does not share item 'NoSuchBuilder'"
-run_check_fail "std root alone is a namespace, not a module" \
-  "$FIXTURE_DIR/revise_bad_std_root_alone.cat" \
-  "Unable to resolve standard library module 'std'"
+run_check_pass "std package gate binds like a library package" \
+  "$FIXTURE_DIR/revise_std_package_gate.cat"
 run_check_pass "x.to[T]() safe integer conversion checks" \
   "$FIXTURE_DIR/revise_to_conversion.cat"
 run_check_fail "to[Char]() points at Char.from" \

@@ -1,0 +1,10 @@
+// The stdlib is the official `std` package: `import std`
+// binds its lib.cat gate like any library package, and the
+// group form names a re-exported module through the gate.
+import std
+import std.{ path }
+
+fn main() -> Int32 {
+    println(path.join("a", "b"))
+    return 0
+}

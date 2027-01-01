@@ -530,10 +530,13 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
             populateFunctionScopeMetadata(signature);
             deriveExportedViewReturnSource(signature, fn, "", walkContext);
             stampMayReplace(signature, fn);
-            // Same as exported methods below: an imported
-            // `@deprecated` share fn warns at the call site
-            // (CAT0118) in the importing module.
-            signature.isDeprecated = fn->hasAnnotation("deprecated");
+            // Same as exported methods below: the dating
+            // metadata travels with the signature, so an
+            // imported `@deprecated` share fn warns at the call
+            // site (CAT0118) in the importing module and a
+            // `@since` one gates on its edition.
+            signature.compat = fn->compatMetadata();
+            binding.compat = signature.compat;
             // Defining module qualifies the identity, matching the MIR
             // linkage symbol; import aliases must not rewrite it.
             signature.identity = moduleName + "::" + fn->name;
@@ -550,6 +553,8 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
             binding.nominalIdentity = nominalTypeIdentity(moduleName, shape->name);
 
             ShapeInfo info;
+            info.compat = shape->compatMetadata();
+            binding.compat = info.compat;
             for (const auto& annotation : shape->annotations) {
                 if (annotation.name == "derive") {
                     info.derivedContracts = annotation.args;
@@ -581,6 +586,8 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
                 : nominalTypeIdentity(moduleName, choice->name);
 
             ChoiceInfo info;
+            info.compat = choice->compatMetadata();
+            binding.compat = info.compat;
             for (const auto& annotation : choice->annotations) {
                 if (annotation.name == "derive") {
                     info.derivedContracts = annotation.args;
@@ -614,6 +621,8 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
             binding.kind = SymbolKind::Contract;
 
             ContractInfo info;
+            info.compat = contract->compatMetadata();
+            binding.compat = info.compat;
             info.name = contract->name;
             info.identity = moduleName + "::" + contract->name;
             info.typeParams = contract->typeParams;
@@ -631,6 +640,7 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
                 signature.bounds = resolveBounds(method->bounds, methodTypeParams);
                 signature.contractName = contract->name;
                 signature.contractIdentity = info.identity;
+                signature.compat = method->compatMetadata();
                 for (const auto& param : method->params) {
                     if (param.isSelf) {
                         ResolvedType selfType = makePlainResolvedType("Self");
@@ -665,7 +675,7 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
                 }
                 populateFunctionScopeMetadata(signature);
                 deriveExportedViewReturnSource(signature, nullptr, "", walkContext);
-                signature.isDeprecated = method->hasAnnotation("deprecated");
+                signature.compat = method->compatMetadata();
                 info.methods[method->name] = signature;
                 info.methodOrder.push_back(method->name);
             }
@@ -852,7 +862,7 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
             populateFunctionScopeMetadata(signature);
             deriveExportedViewReturnSource(signature, method.get(), impl->typeName, walkContext);
             stampMayReplace(signature, method.get());
-            signature.isDeprecated = method->hasAnnotation("deprecated");
+            signature.compat = method->compatMetadata();
             signature.identity =
                 moduleName + "::" + impl->typeName + "." + method->name;
             if (isContractImpl) {

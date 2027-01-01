@@ -1,0 +1,4 @@
+@since(version = "0.9.0")
+shape Future { x: Int32 }
+
+fn main() -> Int32 { val p: Future = Future { x: 1 } println(p.x) return 0 }

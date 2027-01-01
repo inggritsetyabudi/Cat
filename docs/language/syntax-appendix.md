@@ -1,6 +1,6 @@
-# Canonical Cat syntax appendix (2026-12-31)
+# Canonical Cat syntax appendix (2027-01-01)
 
-Basis: commit `97162673` plus the i72 audit-fix lane (diamond path-dependency version assertions validated on every load, `claw doc` renders library-gate `share import` re-exports with origin `///` and follows the manifest entry; no new entry/status and no new syntax, 202 entries 132N/6C/62R/2?) and the i72 stdlib lane (extends the bundled-stdlib entry to `std.path` lexical operations, `std.fs` scalar path operations, and `std.process` `current_dir`/`exit` with no new entry/status and no new syntax, 202 entries 132N/6C/62R/2?; before that the i71 package lane (path dependency + `lib.cat` gate adds one group 1 N entry for `share import` re-export in a library root, 201 → 202 entries 132N/6C/62R/2?); before that i69; the i70 buffered-io lane on it extends the bundled-stdlib entry to `std.io` `BufferedReader`/`BufferedWriter` with no new entry/status and no new syntax, 201 entries 131N/6C/62R/2?; before that the i68 Drop lane adds one group 2 N entry for the builtin `Drop` contract, 200 → 201 entries 131N/6C/62R/2?; before that the i67 union — the
+Basis: commit `9ba00dda` plus the i75 compatibility lane (compatibility editions in `claw.toml` — known editions `"2025"`/`"2026"`, absent defaults to current, unknown rejected — plus `@since(...)`/`@deprecated(...)` API dating gated at use sites with `CAT0120`/`CAT0118`/`CAT0121` and `claw doc` dating lines; one new group 10 C entry for `@since`, the `@deprecated` entry widened to the dated form, 202 → 203 entries 132N/7C/62R/2?), the i75 stdlib-package lane (the stdlib becomes the first official package `std` behind its `lib.cat` gate; extends the bundled-stdlib entry with no new entry/status and no new syntax) and the i75 duplicate-name lane (package identity is project.name, not folder name; duplicate project.name in the declared graph and duplicate module paths are tutored errors naming both paths; no new entry/status and no new syntax); before that the i72 audit-fix lane (diamond path-dependency version assertions validated on every load, `claw doc` renders library-gate `share import` re-exports with origin `///` and follows the manifest entry; no new entry/status and no new syntax, 202 entries 132N/6C/62R/2?) and the i72 stdlib lane (extends the bundled-stdlib entry to `std.path` lexical operations, `std.fs` scalar path operations, and `std.process` `current_dir`/`exit` with no new entry/status and no new syntax, 202 entries 132N/6C/62R/2?; before that the i71 package lane (path dependency + `lib.cat` gate adds one group 1 N entry for `share import` re-export in a library root, 201 → 202 entries 132N/6C/62R/2?); before that i69; the i70 buffered-io lane on it extends the bundled-stdlib entry to `std.io` `BufferedReader`/`BufferedWriter` with no new entry/status and no new syntax, 201 entries 131N/6C/62R/2?; before that the i68 Drop lane adds one group 2 N entry for the builtin `Drop` contract, 200 → 201 entries 131N/6C/62R/2?; before that the i67 union — the
 errno lane adds one group 9 N entry for the confined builtin
 `errno()`, 199 → 200 entries 130N/6C/62R/2?, and the
 process/io lane extends the bundled-stdlib entry to
@@ -126,7 +126,7 @@ modules, imported per name (no qualified types).
 | `import work.module.name`, `work.module.{ a, Shape }` | `work` = workspace root; shape/choice/contract must be capitalized | N | SFI; FFI F-DECL-15/16 |
 | `import src.math as alias` | module/item alias, must be unique | N | SFI; FFI F-DECL-14 |
 | `import super.{ sibling }` | import one level up, group braces required | N | SFI; FFI F-DECL-17 |
-| `import std.string.{ StringBuilder, append_show, chars }` | bundled Cat-written stdlib: `std`/`core` roots resolve to module files shipped beside the compiler (single-file and project alike, project `std/` never shadows, missing module/item diagnosed by name); `sys`/dependency roots stay opaque staged bindings; public stdlib names provisional pending author ratification | N | CL30 stdlib-string-builder (`revise_std_string_builder_native.cat` + `revise_std_string_workspace/` exact debug+release, `revise_bad_std_*` frontend); same resolution carries `std.fs` File (i66), `std.process` args/env + `std.io` stdin/stdout/stderr (i67, `revise_std_process_io_native.cat` controlled argv/env/stdin exact debug+release+sanitizer), and `std.io` buffered `BufferedReader`/`BufferedWriter` (i70, `revise_std_io_buffered_native.cat` controlled stdin/stdout/stderr exact debug+release+sanitizer, EINTR fault injection, copy/private-field frontend negatives), and `std.path` lexical `join`/`parent`/`file_name`/`extension`/`is_absolute` plus `std.fs` scalar `exists`/`is_file`/`is_dir`/`create_dir`/`remove_dir`/`rename` and `std.process` `current_dir`/`exit` (i72, `revise_std_path_fs_process_native.cat` exact debug+release, exit status 7 pinned), no new syntax |
+| `import std.string.{ StringBuilder, append_show, chars }` | bundled Cat-written stdlib as the first official package `std`: `stdlib/claw.toml` + root `lib.cat` gate re-exporting the public modules, loaded through the same package gate path as an external library (single-file and project alike, project `std/` never shadows, non-re-exported module files internal, missing module/item diagnosed by name, `import std` binds the gate, name `std` reserved, `core` reserved with no shipped modules); `sys` root stays an opaque staged binding; public stdlib names provisional pending author ratification | N | CL30 stdlib-string-builder (`revise_std_string_builder_native.cat` + `revise_std_string_workspace/` exact debug+release, `revise_bad_std_*` frontend); same resolution carries `std.fs` File (i66), `std.process` args/env + `std.io` stdin/stdout/stderr (i67, `revise_std_process_io_native.cat` controlled argv/env/stdin exact debug+release+sanitizer), and `std.io` buffered `BufferedReader`/`BufferedWriter` (i70, `revise_std_io_buffered_native.cat` controlled stdin/stdout/stderr exact debug+release+sanitizer, EINTR fault injection, copy/private-field frontend negatives), and `std.path` lexical `join`/`parent`/`file_name`/`extension`/`is_absolute` plus `std.fs` scalar `exists`/`is_file`/`is_dir`/`create_dir`/`remove_dir`/`rename` and `std.process` `current_dir`/`exit` (i72, `revise_std_path_fs_process_native.cat` exact debug+release, exit status 7 pinned), no new syntax |
 | cross-module shape/view literal | construction only in the defining module; outside via a `share fn` factory/`Type.new` | R | CL22 share-contract-view-literal; FFI F-DECL-06, F-EXPR-07 |
 | non-`share` field accessed cross-module (read/write/borrow) | field private to the defining module | R | STATUS Modules; FFI F-DECL-05 |
 | non-`share` `view shape` field read cross-module | view visibility exception: today reading a non-`share` field of a view from a cross-module factory passes `claw check` (workspace probe 2026-12-24, repeated 2026-12-25; by contrast a non-`share` field of an ordinary shape cross-module is rejected `CAT0110`), but its ratification has not been decided in a ratified design decision — status stays `?`, actual behavior recorded as-is | ? | STATUS Modules; CL22 share-contract residual |
@@ -393,7 +393,8 @@ design decision 2026-12-23), forms outside the slice rejected by name.
 | `@constructor` non-generic shape → `new` | same-module generated constructor, exported along when the shape is share | N | SFI annotations; FFI F-DECL-20; STATUS Modules |
 | `@constructor` generic/view shape | rejected by name, concrete-constructor path | R | STATUS Annotations; CL22 tutor |
 | `@test` fn | dead-code root; signature with no parameters, non-generic, `Unit` return (a parameter/value return including `Bool`/generic/`main` rejected `CAT0002`, no runner yet) | C | SFI annotations (frontend form, not native); CL23 test-signature |
-| `@deprecated` fn/method | warning at the call site | C | SFI annotations; FFI F-DECL-20 |
+| `@since(version = "0.4.0", edition = "2026", description = "...")` fn/method/shape/choice/contract/static | API dating: closed named string fields validated (exact SemVer, known edition, fields agree); using the API from a package whose `claw.toml` edition targets an older language version is `error[CAT0120]` tutoring raising the edition; metadata travels through `share` exports/re-exports and renders in `claw doc` | C | compatibility decision 2027-01-01; `run_compat_tests.py`; `revise_compat_*.cat`/`revise_bad_compat_*.cat` |
+| `@deprecated` / `@deprecated(since = "0.4.0", removed_in = "0.5.0", replacement = "...", description = "...")` fn/method/shape/choice/contract/static | one-release deprecation: closed named string fields, `removed_in` exactly the next breaking release after `since` when both present; use warns `warning[CAT0118]` naming replacement/removal in every profile including `--release`, use at/after `removed_in` for the edition is `error[CAT0121]`; bare form warns without dates | C | compatibility decision 2027-01-01; SFI annotations; FFI F-DECL-20; `run_compat_tests.py` |
 | `@derive(Default)` shape (including concrete-argument generic, cross-module share) + `Type.default()` | builds each field's zero/default value per field | N | CL22 derive-default-native (`revise_derive_default_native.cat` exact + sanitizer) |
 | builtin scalar/text/Unit + container `Default` (empty `Vec`, per-element `Array`, `None` `Maybe`) | one `Type.default()` way for values already pinned by the contract | N | CL22 derive-default-native; STATUS Annotations |
 | `@derive(Show)` / derive `value.show()` | construction form: `Point { x: 1, y: 2 }`, `ok(1)`/`none`, String/Char as-is, nested/concrete generic/tuple/Maybe/Result recursion | N | CL23 derive-show-native (`revise_derive_show_native.cat` + workspace exact) |
@@ -407,11 +408,11 @@ design decision 2026-12-23), forms outside the slice rejected by name.
 
 Count basis: this appendix's own table entries (one entry = one form
 boundary whose source names its status), counted mechanically from the
-Status column above on basis `97162673` plus the i72 audit-fix lane 2026-12-31 (audit fixes change no entry/status; i72 extends the bundled-stdlib entry with no new entry/status; i71 adds one group 1 N entry; before that i69 plus
+Status column above on basis `9ba00dda` plus the i75 compatibility lane 2027-01-01 (one new group 10 C entry for `@since`, `@deprecated` widened), the i75 stdlib-package lane 2027-01-01 (extends the bundled-stdlib entry with no new entry/status) and the i75 duplicate-name lane 2027-01-01 (duplicate-name errors change no entry/status; before that the i72 audit-fix lane 2026-12-31, audit fixes change no entry/status; i72 extends the bundled-stdlib entry with no new entry/status; i71 adds one group 1 N entry; before that i69 plus
 the i70 buffered-io lane: the stdlib entry extended to the buffered
 reader/writer with no new entry/status; the count below includes the
 integrasi64 residual lane's R→N raise) —
-202 entries 132N/6C/62R/2?; the i72 and i70 lanes added no entry; the i68 Drop lane added one group 2 N entry (builtin `Drop` contract); the i67 errno lane added one
+203 entries 132N/7C/62R/2?; the i75 stdlib-package/duplicate-name, i72 and i70 lanes added no entry; the i68 Drop lane added one group 2 N entry (builtin `Drop` contract); the i67 errno lane added one
 group 9 N entry (confined builtin `errno()`); the
 integrasi65 stdlib lane added one
 group 1 N entry (bundled `std`/`core` import resolution); the
@@ -443,11 +444,11 @@ and widened the already-N carrier/generic entries' coverage (owned-
 pointee `ref T` capture, view-shape guard, exact generic carrier
 return) with no other new entry; the chain of count changes from
 earlier bases is in the Status delta section. This is not the 110-row
-FFI count nor the 112-form SFI seed, and not the G2 ledger (515 IDs:
-108 `[diterima compiler]` / 284 `[diputuskan]` / 124 `[diusulkan]`,
+FFI count nor the 112-form SFI seed, and not the G2 ledger (519 IDs:
+111 `[diterima compiler]` / 284 `[diputuskan]` / 124 `[diusulkan]`,
 recomputed mechanically from the ledger table rows' Label column on
-basis `97162673` plus the i72 audit-fix lane 2026-12-31, matching the ledger summary; integrasi65
-added `G2-STDLIB-STRING`, i67 added `G2-STDLIB-PROCESS-IO`, i68 added `G2-DROP-CONTRACT`, i70 added `G2-STDLIB-IO-BUFFERED`, i71 added `G2-PACKAGE-PATH`, i72 added `G2-STDLIB-PATH-FS` and `G2-PAW-LOCK`) — entry granularity here is chosen per status
+basis `9ba00dda` plus the i75 compatibility, stdlib-package and duplicate-name lanes 2027-01-01, matching the ledger summary; integrasi65
+added `G2-STDLIB-STRING`, i67 added `G2-STDLIB-PROCESS-IO`, i68 added `G2-DROP-CONTRACT`, i70 added `G2-STDLIB-IO-BUFFERED`, i71 added `G2-PACKAGE-PATH`, i72 added `G2-STDLIB-PATH-FS` and `G2-PAW-LOCK`, i73 added `G2-PAW-FETCH`, i75 added `G2-STDLIB-PACKAGE` and `G2-COMPAT-EDITION`) — entry granularity here is chosen per status
 boundary, so its percentages must not be read as language-completeness
 percentages.
 
@@ -462,8 +463,8 @@ percentages.
 | 7 Collections | 16 | 0 | 5 | 0 | 21 |
 | 8 Closures/f-strings | 14 | 0 | 3 | 0 | 17 |
 | 9 Foreign/raw | 5 | 0 | 5 | 0 | 10 |
-| 10 Annotations/derive | 7 | 2 | 3 | 0 | 12 |
-| **Total** | **132** | **6** | **62** | **2** | **202** |
+| 10 Annotations/derive | 7 | 3 | 3 | 0 | 13 |
+| **Total** | **132** | **7** | **62** | **2** | **203** |
 
 Honest count note: R is large because the appendix deliberately
 carries named rejections as first-class entries (frontend-first: a

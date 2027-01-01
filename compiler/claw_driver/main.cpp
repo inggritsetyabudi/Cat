@@ -17,6 +17,7 @@
 #include "claw_frontend/parser/parser.h"
 #include "claw_driver/workspace/workspace.h"
 
+#include <algorithm>
 #include <chrono>
 #include <filesystem>
 #include <iostream>
@@ -352,7 +353,7 @@ int runClawMain(int argc, char** argv) {
     // That covers both families: project warnings (dead code
     // CAT0301, doc CAT0007, shared-in-root-main) collected once the
     // project loads, and per-unit semantic warnings (CAT0106
-    // non-final expression, CAT0118 deprecated call) collected as
+    // non-final expression, CAT0118 deprecated use) collected as
     // each unit is analyzed. Emitting (and, in a release build,
     // promoting) project warnings up front used to return before
     // semantic/ownership/MIR analysis ran, so a release build with
@@ -362,14 +363,25 @@ int runClawMain(int argc, char** argv) {
     // build succeeded past them. The order is now deterministic in
     // every mode: stage errors first (coded, with span and tutor
     // help), then the semantic warnings in unit analysis order,
-    // then the project warnings -- all promoted to errors with the
-    // CAT0008 summary last in a release build, plain warnings
-    // otherwise.
+    // then the project warnings. In a release build every warning
+    // except a deprecation warning (CAT0118, ratified 2027-01-01:
+    // deprecated API stays usable for its one deprecation release)
+    // is promoted to an error with the CAT0008 summary last;
+    // CAT0118 stays a warning and never blocks the artifact.
     std::vector<claw::frontend::Diagnostic> projectWarnings;
     std::vector<claw::frontend::Diagnostic> semanticWarnings;
     bool projectWarningsEmitted = false;
     const bool releaseBuild = command == "build" &&
         buildProfile == claw::driver::NativeBuildProfile::Release;
+    const auto hasReleaseBlockingWarnings = [&]() {
+        const auto blocking = [](const claw::frontend::Diagnostic& warning) {
+            return warning.code != "CAT0118";
+        };
+        return std::any_of(semanticWarnings.begin(),
+                           semanticWarnings.end(), blocking) ||
+               std::any_of(projectWarnings.begin(),
+                           projectWarnings.end(), blocking);
+    };
     const auto emitProjectWarnings =
         [&](const std::vector<claw::frontend::Diagnostic>& rootErrors = {}) {
         if (projectWarningsEmitted) {
@@ -453,20 +465,28 @@ int runClawMain(int argc, char** argv) {
                       << "\n";
             return;
         }
-        // Release treats warnings as errors: show them as errors,
-        // and name dead code (CAT0301) explicitly so it is clear
-        // it must be fixed, not merely noted, before release.
+        // Release treats warnings as errors, with one ratified
+        // exception: a deprecation warning (CAT0118) stays a
+        // warning so deprecated API remains usable through its
+        // one deprecation release. Name dead code (CAT0301)
+        // explicitly so it is clear it must be fixed, not merely
+        // noted, before release.
         auto releaseDiagnostics = std::move(allWarnings);
         bool hasDeadCode = false;
+        bool hasBlockingWarning = false;
         for (auto& diagnostic : releaseDiagnostics) {
+            if (diagnostic.code == "CAT0118") {
+                continue;
+            }
+            hasBlockingWarning = true;
             if (diagnostic.stage == "dead-code") hasDeadCode = true;
             diagnostic.severity = claw::frontend::DiagnosticSeverity::Error;
         }
         std::cerr << formatDiagnosticsWithSources(releaseDiagnostics, diagnosticPath, source, true) << "\n";
         if (hasDeadCode) {
-            std::cerr << "error[CAT0008]: warnings are treated as errors in a release build, and dead code (CAT0301) must be fixed before release. Hint: fix the diagnostics above, or build without --release while iterating.\n";
-        } else {
-            std::cerr << "error[CAT0008]: warnings are treated as errors in a release build. Hint: fix the warnings above, or build without --release while iterating.\n";
+            std::cerr << "error[CAT0008]: warnings other than deprecation warnings (CAT0118) are treated as errors in a release build, and dead code (CAT0301) must be fixed before release. Hint: fix the diagnostics above, or build without --release while iterating.\n";
+        } else if (hasBlockingWarning) {
+            std::cerr << "error[CAT0008]: warnings other than deprecation warnings (CAT0118) are treated as errors in a release build. Hint: fix the warnings above, or build without --release while iterating.\n";
         }
     };
     try {
@@ -657,10 +677,27 @@ int runClawMain(int argc, char** argv) {
                 buildProgress.setContext(buildUnitContext(project, unit, projectName));
                 buildProgress.stage(claw::driver::NativeBuildStage::Checking);
             }
-            auto sema = std::make_unique<claw::frontend::SemanticAnalyzer>(unit.importedBindings, project.target);
+            // Each unit gates `@since`/`@deprecated` uses against
+            // its own package's edition. The bundled stdlib is
+            // the official `std` package, so its units gate
+            // against stdlib/claw.toml like any library package;
+            // a standalone file targets the current edition.
+            std::string unitEdition =
+                claw::frontend::compat::currentEdition();
+            if (unit.packageIndex < project.packages.size() &&
+                project.packages[unit.packageIndex].config.has_value() &&
+                !project.packages[unit.packageIndex].config->edition.empty()) {
+                unitEdition =
+                    project.packages[unit.packageIndex].config->edition;
+            } else if (project.config.has_value() &&
+                       !project.config->edition.empty()) {
+                unitEdition = project.config->edition;
+            }
+            auto sema = std::make_unique<claw::frontend::SemanticAnalyzer>(
+                unit.importedBindings, project.target, unitEdition);
             // Collect, do not print yet: emitProjectWarnings emits
-            // these after any stage error (and promotes them in a
-            // release build), exactly once. A unit whose analysis
+            // these after any stage error (and promotes all but
+            // CAT0118 in a release build), exactly once. A unit whose analysis
             // fails still contributes the warnings it produced
             // before the error; units never reached contribute
             // none, as before.
@@ -861,10 +898,10 @@ int runClawMain(int argc, char** argv) {
                 std::cout << irText;
 #endif
             } else {
-                if (releaseBuild &&
-                    (!projectWarnings.empty() || !semanticWarnings.empty())) {
-                    // The release gate (warnings, dead code CAT0301
-                    // and per-unit semantic warnings included, are
+                if (releaseBuild && hasReleaseBlockingWarnings()) {
+                    // The release gate (warnings other than
+                    // deprecation CAT0118, dead code CAT0301 and
+                    // per-unit semantic warnings included, are
                     // errors) runs only after every
                     // stage that can reject the program on its own
                     // merits has had its say: entry/semantic/

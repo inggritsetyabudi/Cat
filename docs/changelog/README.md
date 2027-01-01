@@ -3,6 +3,9 @@
 This folder holds the compiler and documentation change log by topic/date. The changelog documents the implementation and validation that happened; the canonical design documents remain in [`docs/design/`](../design/). Dated entries are historical evidence and keep the language they were written in; new entries are written in English.
 
 This index is generated from file names (newest first; titles are taken from each file's first heading). Update it by regenerating, do not edit the list manually.
+## 2027-01
+- [`2027-01-01-i75-stdlib-package.md`](./2027-01-01-i75-stdlib-package.md) — i75: the standard library is the first official package — 2027-01-01
+- [`2027-01-01-readme-fast-safe.md`](./2027-01-01-readme-fast-safe.md) — README: fast compile, safety without lifetimes, measured speed — 2027-01-01
 ## 2026-12
 - [`2026-12-31-i70-buffered-io.md`](./2026-12-31-i70-buffered-io.md) — i70 buffered `std.io`: `BufferedReader` / `BufferedWriter` (2026-12-31)
 - [`2026-12-31-integrasi70-drop-summary.md`](./2026-12-31-integrasi70-drop-summary.md) — Integrasi70: cross-module Drop may-replace summary — 2026-12-31

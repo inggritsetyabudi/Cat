@@ -600,6 +600,11 @@ bool SemanticAnalyzer::analyzeShapeInitExpr(
         analysisResult.exprTypes[expr] = type;
         return true;
     }
+    // Constructing a dated shape is a use of it, with or
+    // without a type annotation naming it on the same line
+    // (the line-keyed dedupe keeps that to one report).
+    checkCompatUse(shapeInit->span, shapeInit->name,
+                   shapeInfo->compat);
     // Shape-literal locality (PRD section 1): a literal is only
     // valid in the module that defines the shape, view shapes
     // included (ratified design decision, 2026-12-22: rejected outright, no view
@@ -860,6 +865,8 @@ bool SemanticAnalyzer::analyzeIdentExpr(
                     analysisResult.exprTypes[expr] = type;
                     return true;
                 } else {
+                    checkCompatUse(ident->span, expectedType->name,
+                                   choiceInfo->compat);
                     ChoiceConstructorInfo constructorInfo;
                     constructorInfo.resultType = *expectedType;
                     constructorInfo.variantName = choice_utils::findChoiceVariantName(*choiceInfo, ident->name).value_or(ident->name);
@@ -991,6 +998,11 @@ bool SemanticAnalyzer::analyzeIdentExpr(
     } else if (sym->kind == SymbolKind::Variable) {
         type = sym->type;
         ident->backendBindingKey = sym->backendBindingKey;
+        if (sym->isStatic) {
+            // Reading a dated static is a use of it (the
+            // `take()` receiver read included).
+            checkCompatUse(ident->span, ident->name, sym->compat);
+        }
         if (sym->isStatic && sym->type.name == "Pool" &&
             sym->type.viewKind.empty() && staticTakeReceiver != ident) {
             // Sole exclusive-access path (ratified design decision, static

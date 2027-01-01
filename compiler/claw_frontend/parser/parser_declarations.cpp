@@ -260,10 +260,128 @@ namespace {
 // Adding a name here is a language decision, not a parser
 // convenience: an annotation outside the list stays unknown
 // until its design is ratified. `@derive(Show, Default)` joined the list
-// with the final decisions of 2026-12-19 (point 3).
+// with the final decisions of 2026-12-19 (point 3); `@since`
+// joined it with the compatibility decision of 2027-01-01,
+// which also gave `@deprecated` its named fields.
 bool isBuiltinAnnotation(const std::string& name) {
     return name == "constructor" || name == "test" ||
-           name == "deprecated" || name == "derive";
+           name == "since" || name == "deprecated" ||
+           name == "derive";
+}
+
+const char* builtinAnnotationList() {
+    return "`@constructor`, `@test`, `@since(...)`, "
+           "`@deprecated(...)`, and `@derive(Show, Default)`";
+}
+
+// Validate the named fields of one `@since`/`@deprecated`
+// annotation (compatibility decision 2027-01-01). Returns the
+// tutor diagnostic, or empty when the fields are well-formed.
+// Field presence/duplicates and the string-literal form are
+// checked while parsing; this checks the closed field list and
+// the version/edition values against the policy in compat.h.
+std::string compatAnnotationError(const Annotation& annotation) {
+    const bool isSince = annotation.name == "since";
+    const std::vector<std::string> knownFields =
+        isSince ? std::vector<std::string>{"version", "edition",
+                                           "description"}
+                : std::vector<std::string>{"since", "removed_in",
+                                           "replacement",
+                                           "description"};
+    const std::string form =
+        isSince ? "`@since(version = \"0.4.0\", edition = \"2026\", "
+                  "description = \"...\")`"
+                : "`@deprecated(since = \"0.4.0\", "
+                  "removed_in = \"0.5.0\", replacement = \"...\", "
+                  "description = \"...\")`";
+    for (const auto& [field, value] : annotation.namedArgs) {
+        bool known = false;
+        for (const auto& candidate : knownFields) {
+            known = known || candidate == field;
+        }
+        if (!known) {
+            std::string list;
+            for (const auto& candidate : knownFields) {
+                if (!list.empty()) list += ", ";
+                list += "`" + candidate + "`";
+            }
+            return "Unknown field '" + field + "' in '@" +
+                   annotation.name + "(...)'. Hint: the fields are " +
+                   list + ", for example " + form + ".";
+        }
+        const bool versionField =
+            field == "version" || field == "since" ||
+            field == "removed_in";
+        if (versionField && !compat::parseVersion(value)) {
+            return "Field '" + field + "' of '@" + annotation.name +
+                   "' must be a version like \"0.4.0\" "
+                   "(MAJOR.MINOR.PATCH), not \"" +
+                   value + "\". Hint: write " + form + ".";
+        }
+        if (field == "edition" && !compat::isKnownEdition(value)) {
+            return "Field 'edition' of '@since' names edition \"" +
+                   value +
+                   "\", which this compiler does not know. Hint: "
+                   "the known editions are " +
+                   compat::knownEditionsList() +
+                   "; write the edition the API appeared in, for "
+                   "example " +
+                   form + ".";
+        }
+        if (field == "replacement" && value.empty()) {
+            return "Field 'replacement' of '@deprecated' is empty. "
+                   "Hint: name the API to migrate to, for example " +
+                   form + ", or drop the field.";
+        }
+    }
+    if (isSince) {
+        const auto version = annotation.field("version");
+        const auto edition = annotation.field("edition");
+        if (!version && !edition) {
+            return "Annotation '@since' needs a `version` and/or an "
+                   "`edition` field to date the API; `description` "
+                   "alone does not. Hint: write " +
+                   form + ".";
+        }
+        if (version && edition) {
+            const auto parsed = compat::parseVersion(*version);
+            const auto editionVersion =
+                compat::editionLanguageVersion(*edition);
+            if (parsed && editionVersion &&
+                *parsed > *editionVersion) {
+                return "Annotation '@since' dates this API to "
+                       "version " +
+                       *version + " but edition \"" + *edition +
+                       "\" targets language version " +
+                       editionVersion->str() +
+                       ". Hint: make the fields agree, for example " +
+                       form + ".";
+            }
+        }
+        return {};
+    }
+    const auto since = annotation.field("since");
+    const auto removed = annotation.field("removed_in");
+    if (since && removed) {
+        const auto sinceVersion = compat::parseVersion(*since);
+        const auto removedVersion = compat::parseVersion(*removed);
+        if (sinceVersion && removedVersion) {
+            const compat::Version expected =
+                compat::nextBreakingRelease(*sinceVersion);
+            if (!(*removedVersion == expected)) {
+                return "Annotation '@deprecated' removes this API "
+                       "in " +
+                       *removed + " after deprecating it in " +
+                       *since +
+                       ", but deprecation lasts exactly one "
+                       "release. Hint: set removed_in = \"" +
+                       expected.str() +
+                       "\" (the next breaking release), or move "
+                       "`since` so the window is one release.";
+            }
+        }
+    }
+    return {};
 }
 
 std::unique_ptr<TypeNode> cloneTypeNode(const TypeNode& type) {
@@ -296,7 +414,8 @@ std::vector<Annotation> Parser::parseAnnotations() {
         if (!check(TokenKind::Identifier)) {
             failAtCurrent(
                 "Expected an annotation name after '@', for example "
-                "`@constructor`, `@test`, or `@deprecated`.");
+                "`@constructor`, `@test`, `@since(...)`, or "
+                "`@deprecated(...)`.");
         }
         advance();
         const Token nameToken = previous();
@@ -307,9 +426,9 @@ std::vector<Annotation> Parser::parseAnnotations() {
         if (!isBuiltinAnnotation(annotation.name)) {
             failAtSpan(annotation.span,
                    "Unknown annotation '@" + annotation.name +
-                       "'. Cat has only the compiler-builtin annotations "
-                       "`@constructor`, `@test`, `@deprecated`, and "
-                       "`@derive(Show, Default)`; an unknown "
+                       "'. Cat has only the compiler-builtin annotations " +
+                       builtinAnnotationList() +
+                       "; an unknown "
                        "annotation is an error, never ignored. Hint: check the "
                        "spelling, or remove the annotation.");
         }
@@ -342,6 +461,83 @@ std::vector<Annotation> Parser::parseAnnotations() {
                 annotation.args.push_back(arg);
             } while (match(TokenKind::Comma));
             consume(TokenKind::RParen, "Expected ')' after '@derive(...)' contracts");
+        } else if (annotation.name == "since" ||
+                   annotation.name == "deprecated") {
+            // `@since(version = "0.4.0", edition = "2026", ...)` /
+            // `@deprecated(since = "0.4.0", removed_in = "0.5.0",
+            // replacement = "...", ...)`: named string fields
+            // only, each at most once. The bare `@deprecated`
+            // form stays valid (it warns without dates); a bare
+            // `@since` dates nothing and is rejected.
+            const std::string form =
+                annotation.name == "since"
+                    ? "`@since(version = \"0.4.0\", edition = "
+                      "\"2026\", description = \"...\")`"
+                    : "`@deprecated(since = \"0.4.0\", "
+                      "removed_in = \"0.5.0\", replacement = "
+                      "\"...\", description = \"...\")`";
+            if (!match(TokenKind::LParen)) {
+                if (annotation.name == "since") {
+                    failAt(nameToken,
+                           "Annotation '@since' needs its fields "
+                           "in parentheses, for example " +
+                               form + ".");
+                }
+            } else {
+                if (check(TokenKind::RParen)) {
+                    failAtCurrent(
+                        "Annotation '@" + annotation.name +
+                        "' needs at least one field inside the "
+                        "parentheses, for example " +
+                        form + ".");
+                }
+                do {
+                    if (!check(TokenKind::Identifier)) {
+                        failAtCurrent(
+                            "Expected a field name inside '@" +
+                            annotation.name +
+                            "(...)', for example " + form + ".");
+                    }
+                    advance();
+                    const Token fieldToken = previous();
+                    for (const auto& existing :
+                         annotation.namedArgs) {
+                        if (existing.first == fieldToken.text) {
+                            failAt(fieldToken,
+                                   "Duplicate field '" +
+                                       fieldToken.text + "' in '@" +
+                                       annotation.name +
+                                       "(...)'. Hint: state each "
+                                       "field once, for example " +
+                                       form + ".");
+                        }
+                    }
+                    consume(TokenKind::Equal,
+                            "Expected '=' after the '" +
+                                fieldToken.text + "' field of '@" +
+                                annotation.name +
+                                "(...)', for example " + form + ".");
+                    if (!check(TokenKind::StringLiteral)) {
+                        failAtCurrent(
+                            "Field '" + fieldToken.text + "' of '@" +
+                            annotation.name +
+                            "' takes a string literal, for "
+                            "example " +
+                            form + ".");
+                    }
+                    advance();
+                    annotation.namedArgs.emplace_back(
+                        fieldToken.text, previous().text);
+                } while (match(TokenKind::Comma));
+                consume(TokenKind::RParen,
+                        "Expected ')' after '@" + annotation.name +
+                            "(...)' fields");
+            }
+            if (const std::string error =
+                    compatAnnotationError(annotation);
+                !error.empty()) {
+                failAtSpan(annotation.span, error);
+            }
         } else if (check(TokenKind::LParen)) {
             failAt(nameToken,
                    "Annotation '@" + annotation.name +
@@ -355,7 +551,44 @@ std::vector<Annotation> Parser::parseAnnotations() {
                            "'. Hint: keep one `@" + annotation.name + "`.");
             }
         }
+        // The span covers the whole annotation when it sits on
+        // one line, so a field diagnostic underlines the form
+        // the user wrote, not only `@name`.
+        if (previous().line == annotation.span.line) {
+            annotation.span.length =
+                previous().column + previous().length -
+                annotation.span.column;
+        }
         annotations.push_back(std::move(annotation));
+    }
+    // `@since` and `@deprecated` together must tell one story:
+    // an API cannot be deprecated (or removed) in or before the
+    // release that introduced it.
+    const Annotation* since = nullptr;
+    const Annotation* deprecated = nullptr;
+    for (const auto& annotation : annotations) {
+        if (annotation.name == "since") since = &annotation;
+        if (annotation.name == "deprecated") deprecated = &annotation;
+    }
+    if (since && deprecated) {
+        const auto sinceVersion = since->field("version")
+            ? compat::parseVersion(*since->field("version"))
+            : std::nullopt;
+        for (const char* fieldName : {"since", "removed_in"}) {
+            const auto value = deprecated->field(fieldName);
+            if (!sinceVersion || !value) continue;
+            const auto parsed = compat::parseVersion(*value);
+            if (parsed && *parsed <= *sinceVersion) {
+                failAtSpan(
+                    deprecated->span,
+                    "Annotation '@deprecated' dates '" +
+                        std::string(fieldName) + "' to " + *value +
+                        ", but '@since' introduces this API in " +
+                        sinceVersion->str() +
+                        ". Hint: deprecate it in a later release "
+                        "than the one that introduced it.");
+            }
+        }
     }
     return annotations;
 }
@@ -363,13 +596,18 @@ std::vector<Annotation> Parser::parseAnnotations() {
 void Parser::validateAnnotations(
     const std::vector<Annotation>& annotations, const std::string& targetKind) {
     for (const auto& annotation : annotations) {
+        const bool compatTarget =
+            targetKind == "fn" || targetKind == "method" ||
+            targetKind == "shape" || targetKind == "choice" ||
+            targetKind == "contract" || targetKind == "static";
         const bool allowed =
             (annotation.name == "constructor" && targetKind == "shape") ||
             (annotation.name == "derive" &&
              (targetKind == "shape" || targetKind == "choice")) ||
             (annotation.name == "test" && targetKind == "fn") ||
-            (annotation.name == "deprecated" &&
-             (targetKind == "fn" || targetKind == "method"));
+            ((annotation.name == "since" ||
+              annotation.name == "deprecated") &&
+             compatTarget);
         if (allowed) {
             continue;
         }
@@ -381,7 +619,11 @@ void Parser::validateAnnotations(
                       "and derives the named contracts from its fields."
                     : annotation.name == "test"
                         ? "`@test` goes on a top-level `fn`."
-                        : "`@deprecated` goes on a `fn` or a method.";
+                        : "`@" + annotation.name +
+                              "` goes on a `fn`, a method, a "
+                              "`shape`, a `choice`, a `contract`, "
+                              "or a `static` — the declarations "
+                              "that form an API surface.";
         // failAt needs a token; rebuild the message through the
         // recorded span by failing at the current position is wrong,
         // so throw the diagnostic directly with the annotation span.
@@ -478,9 +720,8 @@ std::unique_ptr<Decl> Parser::parseDeclaration() {
         if (isBuiltinAnnotation(word)) {
             failAtCurrent(
                 "Annotations start with '@': write `@" + word +
-                "`, not `" + word + "`. The builtin annotations are "
-                "`@constructor`, `@test`, `@deprecated`, and "
-                "`@derive(Show, Default)`.");
+                "`, not `" + word + "`. The builtin annotations are " +
+                    builtinAnnotationList() + ".");
         }
     }
     bool isShared = match(TokenKind::KwShare);
@@ -625,6 +866,21 @@ std::unique_ptr<Decl> Parser::parseDeclaration() {
         validateAnnotations(annotations, "fn");
         auto fn = parseFnDeclaration();
         validateTestSignature(annotations, *fn);
+        if (fn->name == "main") {
+            for (const auto& annotation : annotations) {
+                if (annotation.name == "since" ||
+                    annotation.name == "deprecated") {
+                    failAtSpan(
+                        annotation.span,
+                        "Annotation '@" + annotation.name +
+                            "' cannot be used on 'main': 'main' is "
+                            "the program entry point, not an API "
+                            "other code calls. Hint: date the "
+                            "library declarations 'main' calls "
+                            "instead.");
+                }
+            }
+        }
         fn->isShared = isShared;
         fn->annotations = std::move(annotations);
         return fn;
@@ -669,7 +925,20 @@ std::unique_ptr<Decl> Parser::parseDeclaration() {
             impl->span = shape->annotations.front().span;
             impl->typeName = shape->name;
             auto ctor = std::make_unique<FnDecl>();
-            ctor->span = shape->annotations.front().span;
+            for (const auto& annotation : shape->annotations) {
+                if (annotation.name == "constructor") {
+                    ctor->span = annotation.span;
+                }
+                // The generated constructor is part of the
+                // shape's API surface: it carries the shape's
+                // dating metadata, so `Name.new(...)` gates
+                // exactly like naming the shape.
+                if (annotation.name == "since" ||
+                    annotation.name == "deprecated") {
+                    ctor->annotations.push_back(annotation);
+                }
+            }
+            ctor->isGeneratedConstructor = true;
             ctor->name = "new";
             // A shared shape exports its generated constructor:
             // `Point.new(...)` is the one construction path from

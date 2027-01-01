@@ -50,6 +50,7 @@ set(CLAW_FRONTEND_SOURCES
     compiler/claw_semantic/name_resolution/scope.cpp
     compiler/claw_semantic/type_checking/sema/sema_helpers.cpp
     compiler/claw_semantic/type_checking/sema/sema_core.cpp
+    compiler/claw_semantic/type_checking/sema/sema_compat.cpp
     compiler/claw_semantic/type_checking/sema/sema_type_validation.cpp
     compiler/claw_semantic/type_checking/sema/sema_declarations.cpp
     compiler/claw_semantic/type_checking/sema/sema_top_level.cpp

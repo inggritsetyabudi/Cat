@@ -1,5 +1,11 @@
 #include "claw_tools/package_manager/paw_manifest.h"
 
+// The compatibility edition table is header-only policy
+// shared with claw, so Paw rejects an unknown edition with
+// the same known list instead of fetching a package claw
+// would refuse to load.
+#include "claw_frontend/compat/compat.h"
+
 #include <cctype>
 #include <fstream>
 #include <set>
@@ -410,6 +416,23 @@ Manifest loadManifest(const std::filesystem::path& path) {
             }
             if (key == "name") manifest.name = parsed;
             if (key == "version") manifest.version = parsed;
+            if (key == "edition") {
+                manifest.edition = parsed;
+                if (!claw::frontend::compat::isKnownEdition(parsed)) {
+                    fail(lineNumber,
+                         "unknown project edition '" + parsed +
+                             "'. Hint: known editions are " +
+                             claw::frontend::compat::
+                                 knownEditionsList() +
+                             "; write edition = \"" +
+                             claw::frontend::compat::
+                                 currentEdition() +
+                             "\" under [project] for the current "
+                             "language target, or remove the "
+                             "edition line to use the current "
+                             "edition by default.");
+                }
+            }
             if (key == "entry") manifest.entry = parsed;
             continue;
         }

@@ -112,7 +112,12 @@ struct CallResolutionState;
 
 class SemanticAnalyzer {
 public:
-    explicit SemanticAnalyzer(std::vector<ImportedBinding> importedBindings = {}, TargetSpec target = defaultTargetSpec());
+    // The edition this unit's package targets (claw.toml
+    // `edition`, defaulting to the current edition when absent
+    // or for a standalone file). `@since`/`@deprecated` use
+    // sites gate against the language version it selects.
+    explicit SemanticAnalyzer(std::vector<ImportedBinding> importedBindings = {}, TargetSpec target = defaultTargetSpec(),
+                              std::string edition = compat::currentEdition());
 
     void analyze(ModuleDecl* module);
     const std::vector<Diagnostic>& warnings() const;
@@ -237,6 +242,34 @@ private:
     std::vector<Diagnostic> semanticWarnings;
     std::vector<ImportedBinding> importedBindings;
     TargetSpec target;
+    // Compatibility edition of this unit's package and the
+    // language version it targets (compat.h). An edition the
+    // loader already validated is always known; the fallback
+    // keeps a directly-constructed analyzer (fuzz harness) on
+    // the current edition.
+    std::string compatEdition = compat::currentEdition();
+    compat::Version compatLanguageVersion =
+        *compat::editionLanguageVersion(compat::currentEdition());
+    // Compat use sites already reported, keyed by
+    // line+name+code: one source line naming a dated API in
+    // two positions (`val p: Old = Old { ... }`) is one use,
+    // and a type node resolved twice by signature registration
+    // and body analysis must not double-report.
+    std::unordered_set<std::string> compatReportedUses;
+    // > 0 inside a generated `@constructor` body/signature,
+    // whose self-reference is not a user use of the shape.
+    int compatSuppressionDepth = 0;
+    // The shape/choice whose own fields/payloads are being
+    // resolved: a self-reference there is the declaration
+    // itself, not a use of a dated API.
+    std::string compatSuppressedTypeName;
+    // Dating metadata of this module's own shape/choice
+    // declarations by name, collected before any type
+    // resolution so a field naming a later-declared dated type
+    // gates exactly like a forward reference anywhere else
+    // (shapesByName fills in declaration order).
+    std::unordered_map<std::string, compat::CompatMetadata>
+        localCompatTypes;
     // Name of the module under analysis ("<unknown>" when unnamed,
     // matching MIR linkage symbols); qualifies local function identity.
     std::string currentModuleName = "<unknown>";
@@ -447,6 +480,16 @@ private:
     void reportError(const SourceSpan& span, const std::string& msg, const char* code);
     void reportError(const AstNode* node, const std::string& msg, const char* code);
     void reportWarning(const AstNode* node, const std::string& msg, const char* code);
+    void reportWarning(const SourceSpan& span, const std::string& msg, const char* code);
+    // Gate one use of a dated API (`@since`/`@deprecated`)
+    // against this unit's edition: newer than the edition
+    // targets is CAT0120, at/after `removed_in` is CAT0121,
+    // deprecated is the CAT0118 warning naming the replacement
+    // and removal version. `displayName` is the name as written
+    // at the use site.
+    void checkCompatUse(const SourceSpan& span,
+                        const std::string& displayName,
+                        const compat::CompatMetadata& metadata);
     void warnNonTailValueExpression(const Stmt* stmt, bool isDiscardedTail = false);
     void enterSemanticScope();
     void exitSemanticScope();

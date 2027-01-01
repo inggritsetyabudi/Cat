@@ -448,6 +448,227 @@ def main():  # run_package_tests.py fixture+runner in one
         req(r.returncode == 0, "tilde PAW_HOME expands to HOME", r)
         print("[pkg/pass] paw.lock/cache adversarial audit")
 
+        # --- Package identity is project.name, not the folder
+        # name (ratified 2027-01-01): same folder basename at
+        # different paths is fine when project.name differs;
+        # one project.name at two roots in the declared graph
+        # is an error naming both paths, imported or not. ---
+        def lib_pkg(rel, name, deps="", body=None):
+            write(base, f"{rel}/claw.toml",
+                  f'[project]\nname = "{name}"\nversion = "0.1.0"\n'
+                  f'edition = "2026"\nentry = "lib.cat"\n\n'
+                  f'[dependencies]\n{deps}')
+            write(base, f"{rel}/lib.cat",
+                  body or f"share fn v_{name}() -> Int32 "
+                          f"{{ return 1 }}\n")
+        def app_pkg(rel, name="app", deps="",
+                    main="fn main() { println(1) }\n"):
+            write(base, f"{rel}/claw.toml",
+                  f'[project]\nname = "{name}"\nversion = "0.1.0"\n'
+                  f'edition = "2026"\nentry = "main.cat"\n\n'
+                  f'[dependencies]\n{deps}')
+            write(base, f"{rel}/main.cat", main)
+        # Positive: x/lib (alpha) + y/lib (beta), native run.
+        lib_pkg("dup/x/lib", "alpha",
+                body="share fn av() -> Int32 { return 20 }\n")
+        lib_pkg("dup/y/lib", "beta",
+                body="share fn bv() -> Int32 { return 22 }\n")
+        app_pkg("dup/app",
+                deps='alpha = { path = "../x/lib" }\n'
+                     'beta = { path = "../y/lib" }\n',
+                main="import alpha.{ av }\nimport beta.{ bv }\n"
+                     "fn main() { println(av() + bv()) }\n")
+        r = run(claw, "run", str(base / "dup/app"))
+        req(r.returncode == 0 and r.stdout.strip() == "42",
+            "same folder name, different project.name runs", r)
+        r = run(claw, "check", str(base / "dup/app"))
+        req(r.returncode == 0,
+            "same folder name, different project.name checks", r)
+        print("[pkg/pass] same folder basename, distinct "
+              "project.name exact")
+        # Negative: diamond, same project.name at two roots,
+        # one side declared but never imported.
+        lib_pkg("dup2/x/shared", "shared",
+                body="share fn sv() -> Int32 { return 1 }\n")
+        lib_pkg("dup2/y/shared", "shared",
+                body="share fn sv() -> Int32 { return 2 }\n")
+        lib_pkg("dup2/left", "left",
+                deps='shared = { path = "../x/shared" }\n',
+                body="import shared.{ sv }\n"
+                     "share fn lv() -> Int32 { return sv() }\n")
+        lib_pkg("dup2/right", "right",
+                deps='shared = { path = "../y/shared" }\n',
+                body="import shared.{ sv }\n"
+                     "share fn rv() -> Int32 { return sv() }\n")
+        for main in ("import left.{ lv }\n"
+                     "fn main() { println(lv()) }\n",
+                     "fn main() { println(1) }\n"):
+            app_pkg("dup2/app",
+                    deps='left = { path = "../left" }\n'
+                         'right = { path = "../right" }\n',
+                    main=main)
+            r = run(claw, "check", str(base / "dup2/app"))
+            req(r.returncode != 0
+                and str(base / "dup2/x/shared") in r.stderr
+                and str(base / "dup2/y/shared") in r.stderr
+                and "project.name" in r.stderr,
+                "duplicate project.name diamond rejected "
+                "naming both paths, unimported too", r)
+        print("[pkg/pass] duplicate project.name diamond "
+              "both paths")
+        # Root name claimed by a dependency, unimported; the
+        # same root under two names; a self-dependency; a
+        # declared path cycle.
+        lib_pkg("dup3/other", "app",
+                body="share fn ov() -> Int32 { return 5 }\n")
+        app_pkg("dup3/app", deps='app = { path = "../other" }\n')
+        r = run(claw, "check", str(base / "dup3/app"))
+        req(r.returncode != 0
+            and str(base / "dup3/app") in r.stderr
+            and str(base / "dup3/other") in r.stderr,
+            "root project.name claimed by dependency rejected", r)
+        lib_pkg("dup4/real", "real",
+                body="share fn rv() -> Int32 { return 3 }\n")
+        app_pkg("dup4/app",
+                deps='real = { path = "../real" }\n'
+                     'zzz = { path = "../real" }\n',
+                main="import real.{ rv }\n"
+                     "fn main() { println(rv()) }\n")
+        r = run(claw, "check", str(base / "dup4/app"))
+        req(r.returncode != 0 and "one name" in r.stderr
+            and str(base / "dup4/real") in r.stderr,
+            "same root under two names rejected", r)
+        lib_pkg("dup5/selflib", "selflib",
+                deps='selflib = { path = "." }\n',
+                body="share fn ov() -> Int32 { return 5 }\n")
+        app_pkg("dup5/app",
+                deps='selflib = { path = "../selflib" }\n',
+                main="import selflib.{ ov }\n"
+                     "fn main() { println(ov()) }\n")
+        r = run(claw, "check", str(base / "dup5/app"))
+        req(r.returncode != 0 and "cycle" in r.stderr
+            and str(base / "dup5/selflib") in r.stderr,
+            "self-dependency rejected as cycle", r)
+        lib_pkg("dup6/aa", "aa", deps='bb = { path = "../bb" }\n',
+                body="share fn av() -> Int32 { return 1 }\n")
+        lib_pkg("dup6/bb", "bb", deps='aa = { path = "../aa" }\n',
+                body="share fn bv() -> Int32 { return 2 }\n")
+        app_pkg("dup6/app", deps='aa = { path = "../aa" }\n',
+                main="import aa.{ av }\n"
+                     "fn main() { println(av()) }\n")
+        r = run(claw, "check", str(base / "dup6/app"))
+        req(r.returncode != 0 and "cycle" in r.stderr
+            and str(base / "dup6/aa") in r.stderr
+            and str(base / "dup6/bb") in r.stderr,
+            "declared path cycle rejected naming chain", r)
+        print("[pkg/pass] root-name claim, two-names, self "
+              "and cycle rejected")
+        # Transitive locked name colliding with a root path
+        # package: left declares locked shared (never imports
+        # it), root declares path shared.
+        lib_pkg("dup7/shared", "shared",
+                body="share fn sv() -> Int32 { return 1 }\n")
+        lib_pkg("dup7/left", "left", deps='shared = "0.1.0"\n',
+                body="share fn lv() -> Int32 { return 1 }\n")
+        app_pkg("dup7/app",
+                deps='left = { path = "../left" }\n'
+                     'shared = { path = "../shared" }\n',
+                main="import left.{ lv }\nimport shared.{ sv }\n"
+                     "fn main() { println(lv() + sv()) }\n")
+        r = run(claw, "check", str(base / "dup7/app"), env=env)
+        req(r.returncode != 0 and "paw.lock" in r.stderr,
+            "transitive locked dep without lock tutors", r)
+        print("[pkg/pass] transitive locked graph validated")
+        # --- Module path collisions in one package ---
+        # File + folder claiming one module path, either side
+        # loaded.
+        app_pkg("mod1/app",
+                main="import math.sub.{ sv }\n"
+                     "fn main() { println(sv()) }\n")
+        write(base, "mod1/app/math.cat",
+              "share fn mv() -> Int32 { return 1 }\n")
+        write(base, "mod1/app/math/sub.cat",
+              "share fn sv() -> Int32 { return 2 }\n")
+        r = run(claw, "check", str(base / "mod1/app"))
+        req(r.returncode != 0
+            and str(base / "mod1/app/math.cat") in r.stderr
+            and str(base / "mod1/app/math") in r.stderr
+            and "one module path" in r.stderr,
+            "math.cat + math/ folder collision both paths", r)
+        app_pkg("mod1/app",
+                main="import math.{ mv }\n"
+                     "fn main() { println(mv()) }\n")
+        r = run(claw, "check", str(base / "mod1/app"))
+        req(r.returncode != 0 and "one module path" in r.stderr,
+            "math.cat loaded with math/ modules rejected", r)
+        # A folder of plain assets claims no module path.
+        (base / "mod1/app/math/sub.cat").unlink()
+        write(base, "mod1/app/math/logo.txt", "x")
+        r = run(claw, "check", str(base / "mod1/app"))
+        req(r.returncode == 0,
+            "math.cat + math/logo.txt asset folder ok", r)
+        # Dotted file name claiming a.b beside a/b.cat.
+        app_pkg("mod2/app",
+                main="import a.b.{ bv }\n"
+                     "fn main() { println(bv()) }\n")
+        write(base, "mod2/app/a/b.cat",
+              "share fn bv() -> Int32 { return 1 }\n")
+        write(base, "mod2/app/a.b.cat",
+              "import a.b.{ bv }\n"
+              "share fn cv() -> Int32 { return bv() }\n")
+        r = run(claw, "check", str(base / "mod2/app/a.b.cat"))
+        req(r.returncode != 0
+            and "plain lowercase identifier" in r.stderr
+            and "a/b.cat" in r.stderr,
+            "a.b.cat segment rejected tutoring a/b.cat", r)
+        # Library gate is module <project.name>: a same-named
+        # internal module collides with it.
+        lib_pkg("mod3/foo", "foo",
+                body="share import foo.{ fv }\n")
+        write(base, "mod3/foo/foo.cat",
+              "share fn fv() -> Int32 { return 7 }\n")
+        r = run(claw, "check", str(base / "mod3/foo"))
+        req(r.returncode != 0
+            and str(base / "mod3/foo/lib.cat") in r.stderr
+            and str(base / "mod3/foo/foo.cat") in r.stderr,
+            "lib.cat gate + foo.cat collision both paths", r)
+        # Local std/string.cat beside the bundled std.string.
+        app_pkg("mod4/app",
+                main="import std.string.{ StringBuilder }\n"
+                     "import work.std.string.{ localv }\n"
+                     "fn main() { println(localv()) }\n")
+        write(base, "mod4/app/std/string.cat",
+              "share fn localv() -> Int32 { return 1 }\n")
+        r = run(claw, "check", str(base / "mod4/app"))
+        req(r.returncode != 0
+            and str(base / "mod4/app/std/string.cat") in r.stderr
+            and "std.string" in r.stderr,
+            "local std.string + bundled collision", r)
+        # One file under two module paths through a link.
+        app_pkg("mod5/app",
+                main="import src.math.{ make, P }\n"
+                     "import other.{ make as make2 }\n"
+                     "fn main() { val p: P = make2()\n"
+                     " println(p.x) }\n")
+        write(base, "mod5/app/src/math.cat",
+              "share shape P { share x: Int32 }\n"
+              "share fn make() -> P { return P { x: 1 } }\n")
+        try:
+            os.symlink(base / "mod5/app/src/math.cat",
+                       base / "mod5/app/other.cat")
+            linked = True
+        except OSError:
+            linked = False
+        if linked:
+            r = run(claw, "check", str(base / "mod5/app"))
+            req(r.returncode != 0
+                and "two modules" in r.stderr
+                and str(base / "mod5/app/src/math.cat") in r.stderr
+                and str(base / "mod5/app/other.cat") in r.stderr,
+                "symlinked module alias rejected both paths", r)
+        print("[pkg/pass] module path collisions rejected "
+              "naming both paths")
+
         # --- Stdlib resolution: env override, portable, .claw
         # (run_package_tests.py) ---
         repo_stdlib = claw.parent.parent / "stdlib"
@@ -507,6 +728,99 @@ def main():  # run_package_tests.py fixture+runner in one
         req(r.returncode != 0 and "std.string" in r.stderr,
             "default-toolchain-foo prefix key is not a selection", r)
         print("[pkg/pass] stdlib env/portable/CLAW_HOME resolution")
+
+        # --- Stdlib is the official `std` package: gate ---
+        # A module file the gate does not re-export is
+        # internal, even though its items are `share`d for
+        # use inside the package.
+        gate_stdlib = base / "gate-stdlib"
+        shutil.copytree(repo_stdlib, gate_stdlib)
+        write(gate_stdlib, "std/internal.cat",
+              "share fn secret() -> Int32 { return 7 }\n")
+        write(base, "uses_internal.cat",
+              "import std.internal.{ secret }\n"
+              "fn main() { println(secret()) }\n")
+        r = run(claw, "check", str(base / "uses_internal.cat"),
+                env={"CLAW_STDLIB_DIR": str(gate_stdlib)})
+        req(r.returncode != 0
+            and "re-exports no such module" in r.stderr,
+            "non-re-exported stdlib module stays internal", r)
+        # The contributor contract: one share import in
+        # lib.cat makes it public, nothing else changes.
+        with open(gate_stdlib / "lib.cat", "a") as gate:
+            gate.write("share import std.internal\n")
+        r = run(claw, "run", str(base / "uses_internal.cat"),
+                env={"CLAW_STDLIB_DIR": str(gate_stdlib)})
+        req(r.returncode == 0 and r.stdout.strip() == "7",
+            "gate re-export opens stdlib module exact", r)
+        print("[pkg/pass] stdlib package gate exact "
+              "(internal hidden, re-export opens)")
+        # `import std` alone binds the gate, like a library.
+        write(base, "uses_std_root.cat",
+              "import std.{ path }\n"
+              "fn main() { println(path.join(\"a\", \"b\")) }\n")
+        r = run(claw, "run", str(base / "uses_std_root.cat"))
+        req(r.returncode == 0 and r.stdout.strip() == "a/b",
+            "import std group form exact", r)
+        write(base, "uses_std_alone.cat",
+              "import std\nfn main() { println(1) }\n")
+        r = run(claw, "check", str(base / "uses_std_alone.cat"))
+        req(r.returncode == 0, "import std alone binds gate", r)
+        # Non-shared items stay private behind the module.
+        write(base, "uses_private.cat",
+              "import std.fs.{ stat_mode }\n"
+              "fn main() { println(1) }\n")
+        r = run(claw, "check", str(base / "uses_private.cat"))
+        req(r.returncode != 0 and "does not share" in r.stderr,
+            "non-shared stdlib item rejected", r)
+        # The reserved name: no dependency may be `std`.
+        write(base, "shadow/claw.toml",
+              '[project]\nname = "shadow"\nversion = "0.1.0"\n'
+              'edition = "2026"\nentry = "main.cat"\n\n'
+              '[dependencies]\nstd = { path = "../gate-stdlib" }\n')
+        write(base, "shadow/main.cat", "fn main() { println(1) }\n")
+        r = run(claw, "check", str(base / "shadow"))
+        req(r.returncode != 0 and "reserved root" in r.stderr,
+            "dependency named std rejected reserved", r)
+        # Declaring the std package under another name is the
+        # same reserved claim by project.name; the tutor must
+        # say rename, never declare it as `std`.
+        write(base, "shadow2/claw.toml",
+              '[project]\nname = "shadow2"\nversion = "0.1.0"\n'
+              'edition = "2026"\nentry = "main.cat"\n\n'
+              '[dependencies]\nfoo = { path = "../gate-stdlib" }\n')
+        write(base, "shadow2/main.cat",
+              "import foo.{ path }\nfn main() { println(1) }\n")
+        r = run(claw, "check", str(base / "shadow2"))
+        req(r.returncode != 0 and "reserved import root" in r.stderr
+            and "declare it as std" not in r.stderr,
+            "std package under another name rejected, rename tutor", r)
+        # `core` stays reserved with no shipped modules.
+        write(base, "uses_core.cat",
+              "import core.marker.{ marker }\n"
+              "fn main() { println(1) }\n")
+        r = run(claw, "check", str(base / "uses_core.cat"))
+        req(r.returncode != 0 and "ships no modules" in r.stderr,
+            "core root reserved, no modules shipped", r)
+        # Contributor form: the stdlib tree checks and docs
+        # as the library package it is.
+        r = run(claw, "check", str(gate_stdlib))
+        req(r.returncode == 0, "claw check stdlib package", r)
+        r = run(claw, "doc", str(gate_stdlib))
+        req(r.returncode == 0 and "StringBuilder" in r.stdout,
+            "claw doc stdlib gate", r)
+        # A stdlib tree without its gate is a broken
+        # package, diagnosed by name, never a fallback.
+        broken_stdlib = base / "broken-stdlib"
+        shutil.copytree(repo_stdlib, broken_stdlib)
+        (broken_stdlib / "lib.cat").unlink()
+        r = run(claw, "check", str(base / "uses_std.cat"),
+                env={"CLAW_STDLIB_DIR": str(broken_stdlib)})
+        req(r.returncode != 0 and "no root lib.cat" in r.stderr,
+            "stdlib without gate diagnosed by name", r)
+        # (run_package_tests.py)
+        print("[pkg/pass] stdlib reserved name, core, "
+              "contributor check/doc, broken gate")
 
     print("Package tests passed")
     return 0

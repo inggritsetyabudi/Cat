@@ -3414,6 +3414,13 @@
       "source_excerpt": "`paw fetch` (i73, separate `paw` binary) fetches git dependencies pinned by tag or full revision"
     },
     {
+      "id": "G2-STDLIB-PACKAGE",
+      "source": "PRD:17",
+      "source_anchor": "docs/design/prd/PRD.md#17-modularity",
+      "requirement_description": "The standard library is the first official package named std: stdlib/claw.toml plus root lib.cat re-exporting the public std.* modules, loaded through the same package gate path as an external library; non-re-exported modules are internal; the name std is reserved.",
+      "source_excerpt": "The standard library is the first official package (ratified 1 Jan 2027)"
+    },
+    {
       "id": "G2-STATIC-TAKE",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-final-decisions-of-19-december-2026-13-decisions-and-the-arena-revision",
@@ -3622,6 +3629,13 @@
       "source_anchor": "docs/design/prd/PRD.md#22-final-decisions-of-19-december-2026-13-decisions-and-the-arena-revision",
       "requirement_description": "An inline heap-less Pool[T, N] with an API identical to Arena[T] alloc, try_alloc, get, get_mut, try_get, try_get_mut, reset; a full pool with OOM semantics; no per-slot free; a fixed address through static; try_get_mut affirmed in the design decision 19 Dec 2026 19:13 WIB mirroring try_get with no panic, Result ArenaError, generation and tag checked in every mode; a mixed-type bump and a stored ref still rejected.",
       "source_excerpt": "`Pool[T, N]` is inline storage of `N` slots without heap"
+    },
+    {
+      "id": "G2-COMPAT-EDITION",
+      "source": "PRD:15",
+      "source_anchor": "docs/design/prd/PRD.md#15-foreign-c-annotations-and-rewrite",
+      "requirement_description": "Compatibility editions in claw.toml (known editions, absent defaults to current, unknown rejected), breaking changes only in a major release (0.x minor), one-release deprecation, no ABI promise, and @since/@deprecated named-field API dating gated at use sites against the package edition with CAT0120/CAT0118/CAT0121 and claw doc dating lines.",
+      "source_excerpt": "an API is deprecated for exactly one release before"
     }
   ]
 }

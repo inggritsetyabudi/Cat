@@ -68,7 +68,7 @@ the related rows now mention them. Mechanical counts re-verified
 | AST structs in `ast.h` | 59 (Expr/Stmt/Decl + supporting/pattern/type/module nodes; per-node detail printed by the audit script) | `compiler/claw_frontend/ast/ast.h` |
 | TokenKind | 94 (37 keywords) | `compiler/claw_frontend/lexer/lexer.h`, keywords in `lexer.cpp` |
 | MirInst / LirInst | 22 / 26 variants; MirDecl/LirDecl 4/4 | `compiler/claw_ir/mir/mir.h`, `compiler/claw_ir/lir/lir.h` |
-| CAT codes in compiler | 31: CAT0000 CAT0001 CAT0002 CAT0003 CAT0004 CAT0005 CAT0007 CAT0008 CAT0101–CAT0119 CAT0200 CAT0201 CAT0202 CAT0301 (CAT0005 = invalid `claw.toml`/`claw.yaml` config, 2026-12-25; the old semantic bucket retired 2026-12-24) | grep `compiler/**/*.cpp` |
+| CAT codes in compiler | 33: CAT0000 CAT0001 CAT0002 CAT0003 CAT0004 CAT0005 CAT0007 CAT0008 CAT0101–CAT0121 CAT0200 CAT0201 CAT0202 CAT0301 (CAT0005 = invalid `claw.toml`/`claw.yaml` config, 2026-12-25; the old semantic bucket retired 2026-12-24; CAT0120/CAT0121 compatibility dating, 2027-01-01) | grep `compiler/**/*.cpp` |
 | Semantic fixtures | 1338 `.cat` in `compiler/claw_tests/semantic/fixtures/` (847 `revise_bad_*`), reconciliation 2026-12-26 basis `ecb1fe60` | `find compiler/claw_tests/semantic/fixtures -name '*.cat'` (recursive, same as the audit) |
 | Inventory form rows | 110 (`F-LEX` 12, `F-TYPE` 20, `F-DECL` 22, `F-STMT` 16, `F-EXPR` 22, `F-PAT` 9, `F-BUILTIN` 9) | this document, counted by script |
 
@@ -153,6 +153,10 @@ the following zero-size count-only.
    `@deprecated` is implemented (G2-PRD-6-KEPUTUSAN-FE1); `@derive`/`@inline` stay
    unknown until ratified — a direction conflict between decision-document
    point 3 and the PRD §15 closed list awaiting a design decision.
+   **Update 2027-01-01:** the compatibility decision ratifies
+   `@since(...)` and `@deprecated(...)` named fields in the closed
+   list (bare `@deprecated` stays valid), gated against the package
+   edition; `@inline` stays unknown.
 3. **[conflict] Generic functions + `with` bounds (PRD §13) vs parser.**
    PRD §13 example `fn largest[T with Comparable](a: T, b: T) -> T`.
    `parseFnDeclaration` does not parse a type parameter list at
@@ -378,7 +382,7 @@ generic-bound node.
 | F-DECL-17 | one-level `import super.{ item }` (PRD §17) | ● | ● | ◐ | ● | ● | CAT0003 | `revise_super_import/`, `revise_bad_super_directory/`; `import super.name` without braces does not parse — probe P8: `error[CAT0002]: Expected '{' for import items`; unused super items reported CAT0301 (2026-12-22) |
 | F-DECL-18 | import cycles, duplicate aliases, unresolved paths, private type leaks | ● | ● | — | — | — | CAT0003 | `revise_bad_module_cycle/`, `revise_bad_duplicate_module_aliases/` |
 | F-DECL-19 | `foreign c { fn ... }` (PRD §15, §22 item 6) | ● | ● | ● | ● | — (exempt) | CAT0002/CAT0115 | ratified design decisions 2026-12-19 point 6 + 2026-12-26: signatures only in code, claw.toml `[link] libraries`; the parser rejects non-c languages/body/self/share/annotation/empty blocks by name, sema external contract raw-only (calls only in raw; proven scalars + a confined borrowed `raw CStr` parameter from `as_c_str()`, CStr returns/callbacks/variadics `CAT0115`), HIR `hir.foreign c fn`, MIR/LIR external metadata, admission+builder native lowering against the default libc and validated `[link] libraries` including libm `fabs`/`fabsf` exact in debug+release, untyped dependency calls rejected by name at admission; signature entries in `claw.toml` are a generic unknown-key error tutoring `foreign c` (`compiler/claw_tests/semantic/fixtures/foreign_c/`, `revise_foreign_c_cstr_native.cat`, `revise_foreign_c_link_m/`) |
-| F-DECL-20 | annotations `@constructor/@test/@deprecated` (PRD §15) | ● | ● | ● | ● | ● | CAT0002/CAT01xx | final ratified design decision 2026-12-19 point 7 closes [conflict] item 2: the `@` token (TokenKind At), the PRD §15 closed list, unknown annotations (`@derive`/`@inline`) a named error not ignored, missing `@` rejected by name, arguments/duplicates/wrong targets rejected; `@constructor` on a non-generic shape generates `new` in the same module, `@test` root fns are dead-code roots, `@deprecated` fns/methods warn at call sites (`revise_annotation_builtins.cat`, `revise_annotation_deprecated.cat`, `revise_bad_annotation_*.cat`) |
+| F-DECL-20 | annotations `@constructor/@test/@since/@deprecated` (PRD §15) | ● | ● | ● | ● | ● | CAT0002/CAT01xx | final ratified design decision 2026-12-19 point 7 closes [conflict] item 2: the `@` token (TokenKind At), the PRD §15 closed list, unknown annotations (`@inline`) a named error not ignored, missing `@` rejected by name, arguments/duplicates/wrong targets rejected; `@constructor` on a non-generic shape generates `new` in the same module, `@test` root fns are dead-code roots; compatibility decision 2027-01-01 adds `@since(...)`/`@deprecated(...)` named-field validation and edition-gated use sites (`CAT0120`/`CAT0118`/`CAT0121`) across fn/method/shape/choice/contract/static (`revise_annotation_builtins.cat`, `revise_annotation_deprecated.cat`, `revise_compat_*.cat`, `revise_bad_compat_*.cat`, `run_compat_tests.py`) |
 | F-DECL-21 | `fn main` entry in root main.cat, claw.toml entry, single-file without claw.toml | ● | ● | — | ● | — (exempt) | CAT0004 | `revise_bad_double_main.cat`, `revise_bad_non_entry_main/`, `revise_bad_main_*.cat`, `revise_bad_call_main.cat`; main.cat cannot be imported |
 | F-DECL-22 | reserved builtin type names (Arena/Id/Vec/Result/... user-declared) | ● | ✕ | — | — | — | CAT01xx | `revise_bad_shape_arena_name.cat` etc.; PRD §21 reserves Arena/Id |
 
@@ -494,7 +498,8 @@ form, CAT0114 view/scope/temporary-owner rules, CAT0115 raw/foreign
 boundary, CAT0116 a name used as the wrong kind,
 CAT0117 type inference failure, CAT0118 deprecated use,
 CAT0119 defensive residual (zero sites; reaching the formatter without an explicit
-code is a compiler bug). The per-row code column in this inventory
+code is a compiler bug), CAT0120 API not yet available for the
+edition, CAT0121 removed API (compatibility dating, 2027-01-01). The per-row code column in this inventory
 writes `CAT01xx` when a row covers several semantic
 categories; the exact category is in the canonical map.
 Ownership is split by **message substring**: containing `mov`/`Move`

@@ -129,6 +129,21 @@ def collect_tree(root, prefix, files):
     # Empty source folders are not copied: no decoration.
 
 
+def require_stdlib_package(root):
+    """The stdlib is the official `std` library package: its
+    claw.toml manifest and root lib.cat gate must ship with
+    the compiler, or every `std.*` import fails at the gate."""
+    for name in ("claw.toml", "lib.cat"):
+        if not (root / name).is_file():
+            fail(f"stdlib at {root} is not the official std "
+                 f"package: missing {name} (the stdlib ships "
+                 f"as a library package, claw.toml + lib.cat "
+                 f"gate, inside the toolchain)")
+    if not (root / "std").is_dir():
+        fail(f"no stdlib/std in {root}; the stdlib is part "
+             f"of the compiler and installs with it")
+
+
 def collect_source(args):
     """Returns (files, version_hint, triple_hint)."""
     files = {}
@@ -204,6 +219,7 @@ def collect_source(args):
         fail("no stdlib found beside the binary or one level "
              "above it; pass --stdlib-dir (the stdlib is "
              "part of the compiler and installs with it)")
+    require_stdlib_package(pathlib.Path(stdlib))
     collect_tree(pathlib.Path(stdlib), "stdlib", files)
     if args.lib_dir:
         collect_tree(pathlib.Path(args.lib_dir), "lib", files)
@@ -224,9 +240,7 @@ def collect_dir(root, files, version_hint, triple_hint,
         fail(f"source binary is a symlink ({binary}); a "
              f"toolchain is self-contained")
     files["bin/claw"] = binary
-    if not (root / "stdlib" / "std").is_dir():
-        fail(f"no stdlib/std in {root}; the stdlib is part "
-             f"of the compiler and installs with it")
+    require_stdlib_package(root / "stdlib")
     collect_tree(root / "stdlib", "stdlib", files)
     if (root / "lib").is_dir():
         collect_tree(root / "lib", "lib", files)

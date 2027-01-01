@@ -1,0 +1,4 @@
+@since(version = "0.4")
+fn f() -> Int32 { return 1 }
+
+fn main() -> Int32 { println(f()) return 0 }

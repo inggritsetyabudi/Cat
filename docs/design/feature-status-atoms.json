@@ -3335,7 +3335,7 @@
       "compiler/claw_tests/codegen/native/fixtures/revise_std_string_workspace/main.cat",
       "compiler/claw_tests/semantic/fixtures/revise_bad_std_missing_module.cat",
       "compiler/claw_tests/semantic/fixtures/revise_bad_std_missing_item.cat",
-      "compiler/claw_tests/semantic/fixtures/revise_bad_std_root_alone.cat"
+      "compiler/claw_tests/semantic/fixtures/revise_std_package_gate.cat"
     ],
     "assertions": [
       {
@@ -3356,7 +3356,7 @@
       },
       {
         "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
-        "text": "run_check_fail \"std root alone is a namespace, not a module\""
+        "text": "run_check_pass \"std package gate binds like a library package\""
       }
     ]
   },
@@ -3496,6 +3496,27 @@
       {
         "path": "compiler/claw_tests/cli/run_paw_fetch_tests.py",
         "text": "[paw/pass] tampered cache rejected, restore exact"
+      }
+    ]
+  },
+  "G2-STDLIB-PACKAGE": {
+    "source_anchor": "docs/design/prd/PRD.md#17-modularity",
+    "fixtures": [
+      "compiler/claw_tests/cli/run_package_tests.py",
+      "compiler/claw_tests/semantic/fixtures/revise_std_package_gate.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/cli/run_package_tests.py",
+        "text": "[pkg/pass] stdlib package gate exact"
+      },
+      {
+        "path": "compiler/claw_tests/cli/run_package_tests.py",
+        "text": "[pkg/pass] stdlib reserved name, core,"
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"std package gate binds like a library package\""
       }
     ]
   },
@@ -4058,6 +4079,23 @@
       {
         "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
         "text": "run_check_pass \"scalar_final/overflow_methods\" \"$scalar_final_dir/revise_overflow_methods.cat\""
+      }
+    ]
+  },
+  "G2-COMPAT-EDITION": {
+    "source_anchor": "docs/design/prd/PRD.md#15-foreign-c-annotations-and-rewrite",
+    "fixtures": [
+      "compiler/claw_tests/semantic/fixtures/revise_bad_compat_since_future.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_bad_compat_removed.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"compat since newer than edition is CAT0120\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"compat removed API is CAT0121\""
       }
     ]
   }

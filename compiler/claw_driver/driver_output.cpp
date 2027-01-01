@@ -119,17 +119,66 @@ void printBuildFailure(std::string_view name) {
     printBuildError("build failed for `" + std::string(name) + "`");
 }
 
+// The `@since`/`@deprecated` dating lines `claw doc` renders
+// under an item (compatibility decision, 2027-01-01), in the
+// one spelling docs/language/compatibility.md promises.
+std::string compatDocumentation(
+    const claw::frontend::compat::CompatMetadata& compat) {
+    std::string text;
+    if (compat.sinceVersion.has_value() || !compat.sinceEdition.empty()) {
+        text += "**Since**";
+        if (compat.sinceVersion.has_value()) {
+            text += " " + compat.sinceVersion->str();
+        }
+        if (!compat.sinceEdition.empty()) {
+            text += compat.sinceVersion.has_value()
+                ? " (edition " + compat.sinceEdition + ")"
+                : " edition " + compat.sinceEdition;
+        }
+        text += ".";
+        if (!compat.sinceDescription.empty()) {
+            text += " " + compat.sinceDescription;
+        }
+    }
+    if (compat.deprecated) {
+        if (!text.empty()) {
+            text += "\n\n";
+        }
+        text += "**Deprecated**";
+        if (compat.deprecatedSince.has_value()) {
+            text += " since " + compat.deprecatedSince->str();
+        }
+        if (compat.removedIn.has_value()) {
+            text += compat.deprecatedSince.has_value() ? ", removed in "
+                                                       : " removed in ";
+            text += compat.removedIn->str();
+        }
+        text += ".";
+        if (!compat.replacement.empty()) {
+            text += " Use `" + compat.replacement + "` instead.";
+        }
+        if (!compat.deprecatedDescription.empty()) {
+            text += " " + compat.deprecatedDescription;
+        }
+    }
+    return text;
+}
+
 DocumentationResult renderDocumentation(
     const claw::frontend::ModuleDecl& module,
     const std::vector<claw::frontend::ImportedBinding>&
         importedBindings) {
-    // One rendered block per documented share item, in source
-    // order across own declarations and `share import`
+    // One rendered block per documented or dated share item, in
+    // source order across own declarations and `share import`
     // re-exports (the AST keeps the two in separate vectors, so
     // merge by span). A re-exported item renders with the `///`
-    // from its origin module, carried on its imported binding;
-    // a `///` above the `share import` itself renders as the
-    // re-export's introduction ahead of its items.
+    // and dating metadata from its origin module, carried on its
+    // imported binding; a `///` above the `share import` itself
+    // renders as the re-export's introduction ahead of its items.
+    // A dated item renders even without a `///` comment: the
+    // since/deprecated line is documentation a reader needs, but
+    // the item still counts as undocumented for the empty-result
+    // explanation.
     struct Block {
         size_t line = 0;
         size_t column = 0;
@@ -139,16 +188,33 @@ DocumentationResult renderDocumentation(
     std::vector<Block> blocks;
     DocumentationResult result;
     size_t sequence = 0;
-    const auto addItem = [&](size_t line, size_t column,
+    const auto addItem = [&](
+                             size_t line, size_t column,
                              const std::string& name,
-                             const std::optional<std::string>& docs) {
+                             const std::optional<std::string>& docs,
+                             const claw::frontend::compat::CompatMetadata&
+                                 compat =
+                                     claw::frontend::compat::CompatMetadata{}) {
         ++result.shareTotal;
         if (!docs.has_value()) {
             ++result.shareUndocumented;
-            return;
+            if (compat.empty()) {
+                return;
+            }
+        }
+        std::string body;
+        if (docs.has_value()) {
+            body += *docs;
+        }
+        const std::string dating = compatDocumentation(compat);
+        if (!dating.empty()) {
+            if (!body.empty()) {
+                body += "\n\n";
+            }
+            body += dating;
         }
         blocks.push_back(Block{line, column, sequence++,
-                               "# " + name + "\n\n" + *docs + "\n"});
+                               "# " + name + "\n\n" + body + "\n"});
     };
 
     for (const auto& decl : module.declarations) {
@@ -168,7 +234,7 @@ DocumentationResult renderDocumentation(
             continue;
         }
         addItem(decl->span.line, decl->span.column, name,
-                decl->documentation);
+                decl->documentation, decl->compatMetadata());
     }
 
     const auto findBinding = [&](const std::string& name)
@@ -195,7 +261,10 @@ DocumentationResult renderDocumentation(
                 addItem(item.span.line, item.span.column,
                         publicName,
                         binding ? binding->documentation
-                                : std::nullopt);
+                                : std::nullopt,
+                        binding ? binding->compat
+                                : claw::frontend::compat::
+                                      CompatMetadata{});
             }
             continue;
         }
@@ -221,14 +290,15 @@ DocumentationResult renderDocumentation(
             }
             std::sort(names.begin(), names.end());
             for (const auto& name : names) {
+                const auto& exported =
+                    binding->moduleInfo->exportedItems.at(name);
                 addItem(imp.span.line, imp.span.column, name,
-                        binding->moduleInfo->exportedItems.at(name)
-                            .documentation);
+                        exported.documentation, exported.compat);
             }
         } else if (binding) {
             // Direct-item re-export (`share import dep.name`).
             addItem(imp.span.line, imp.span.column, publicName,
-                    binding->documentation);
+                    binding->documentation, binding->compat);
         }
     }
 

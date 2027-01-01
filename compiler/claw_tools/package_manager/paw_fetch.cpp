@@ -504,7 +504,22 @@ class Fetcher {
         }
         const Manifest root = loadManifest(manifestPath);
         priorLock_ = readPriorLock(projectRoot_ / "paw.lock");
+        // Package identity is project.name, not the folder
+        // name (ratified 2027-01-01): register the root
+        // package itself, so a dependency claiming the root's
+        // name -- or the root folder under another name -- is
+        // the duplicate-name error naming both paths, exactly
+        // as in the graph claw loads. Two folders with the
+        // same basename at different paths are fine when
+        // their project.name values differ.
+        const auto rootPath = std::filesystem::weakly_canonical(
+            std::filesystem::absolute(projectRoot_, ec), ec);
+        pathPackagesByName_[root.name] = rootPath;
+        pathPackageNameByRoot_[rootPath.string()] = root.name;
+        pathPackageVersionByName_[root.name] = root.version;
+        pathStack_.emplace_back(root.name, rootPath);
         walkManifest(root, projectRoot_, "the root project");
+        pathStack_.pop_back();
         writeLock();
         FetchReport report;
         report.fetched = fetched_;
@@ -578,32 +593,136 @@ class Fetcher {
             throw PawError(
                 "dependency '" + name +
                 "' is declared both as a git dependency and as "
-                "a path dependency in one graph; one name has "
-                "one version in a graph. Hint: align the "
-                "declarations to one source.");
+                "a path dependency in one graph ('" +
+                root.string() +
+                "' and the fetched package in the Paw cache); "
+                "one name has one version in a graph. Hint: "
+                "align the declarations to one source, or "
+                "rename one package (its project.name and "
+                "every declaration of it).");
         }
-        if (!visitedPaths_.insert(root.string()).second) {
+        // A cycle (including a package depending on itself)
+        // is not a graph that can build, naming the chain of
+        // folders that closes the loop.
+        for (const auto& [stackName, stackRoot] : pathStack_) {
+            if (stackRoot != root) continue;
+            std::string chain;
+            for (const auto& [chainName, chainRoot] : pathStack_) {
+                if (!chain.empty()) chain += " -> ";
+                chain += chainName + " ('" + chainRoot.string() +
+                         "')";
+            }
+            chain += " -> " + name + " ('" + root.string() + "')";
+            throw PawError(
+                "dependency cycle in one graph: " + chain +
+                "; a package cannot (transitively) depend on "
+                "itself, and '" + stackName +
+                "' is already being walked from '" +
+                stackRoot.string() +
+                "'. Hint: break the cycle; shared code "
+                "belongs in a third package both sides depend "
+                "on, or remove the self-dependency from "
+                "claw.toml.");
+        }
+        // Duplicate project.name at two roots, or one root
+        // under two names: both are the identity error, and
+        // neither may hide behind "already walked".
+        const auto byName = pathPackagesByName_.find(name);
+        if (byName != pathPackagesByName_.end()) {
+            if (byName->second != root) {
+                throw PawError(
+                    "dependency '" + name +
+                    "' resolves to two different packages in "
+                    "one graph ('" + byName->second.string() +
+                    "' and '" + root.string() +
+                    "'); a package is its project.name, not "
+                    "its folder, and one project.name has one "
+                    "package in a graph. Hint: rename one "
+                    "package (its project.name in claw.toml "
+                    "and every dependency declaration of it), "
+                    "or align the declarations to point at one "
+                    "package.");
+            }
+            if (!spec.version.empty() &&
+                spec.version !=
+                    pathPackageVersionByName_[name]) {
+                throw PawError(
+                    "path dependency '" + name + "' of " + owner +
+                    " declares version " + spec.version +
+                    " but the package at '" + root.string() +
+                    "' is version " +
+                    pathPackageVersionByName_[name] +
+                    ". Hint: update the version assertion in "
+                    "claw.toml, or point path at the matching "
+                    "package.");
+            }
             note_("path dependency " + name + " (local, already "
                   "walked)");
             return;
+        }
+        const auto byRoot =
+            pathPackageNameByRoot_.find(root.string());
+        if (byRoot != pathPackageNameByRoot_.end()) {
+            throw PawError(
+                "package at '" + root.string() +
+                "' is already in the graph as '" + byRoot->second +
+                "'; one package has one name in a graph "
+                "(rename is not supported yet), so it cannot "
+                "also be declared as '" + name +
+                "'. Hint: declare it as '" + byRoot->second +
+                "' everywhere.");
         }
         const Manifest manifest = loadManifest(root / "claw.toml");
         if (manifest.name != name) {
             throw PawError(
                 "path dependency '" + name + "' points at package '" +
-                manifest.name +
+                manifest.name + "' in '" + root.string() +
                 "'; the dependency name must match project.name "
                 "(rename is not supported yet). Hint: declare "
                 "it as " +
-                manifest.name + " = { path = \"...\" }.");
+                manifest.name + " = { path = \"...\" }, or "
+                "rename the package in its claw.toml.");
         }
+        if (!spec.version.empty() &&
+            spec.version != manifest.version) {
+            throw PawError(
+                "path dependency '" + name + "' of " + owner +
+                " declares version " + spec.version +
+                " but the package at '" + root.string() +
+                "' is version " + manifest.version +
+                ". Hint: update the version assertion in "
+                "claw.toml, or point path at the matching "
+                "package.");
+        }
+        pathPackagesByName_[name] = root;
+        pathPackageNameByRoot_[root.string()] = name;
+        pathPackageVersionByName_[name] = manifest.version;
         note_("path dependency " + name + " " + manifest.version +
               " (local, not fetched)");
+        pathStack_.emplace_back(name, root);
         walkManifest(manifest, root, "'" + name + "'");
+        pathStack_.pop_back();
     }
 
     void fetchGit(const std::string& name, const DependencySpec& spec,
                   const std::string& owner) {
+        // A git dependency claiming the root package's name
+        // or a path package's name collides in the graph claw
+        // loads, whichever declaration is walked first; name
+        // both sides before any clone starts.
+        const auto pathClaim = pathPackagesByName_.find(name);
+        if (pathClaim != pathPackagesByName_.end()) {
+            throw PawError(
+                "dependency '" + name + "' of " + owner +
+                " is declared as a git dependency (" + spec.git +
+                ") but the graph already holds package '" + name +
+                "' at '" + pathClaim->second.string() +
+                "'; a package is its project.name, not its "
+                "folder, and one project.name has one package "
+                "in a graph. Hint: align the declarations to "
+                "one source, or rename one package (its "
+                "project.name and every declaration of it).");
+        }
         if (inProgress_.count(name) != 0) {
             throw PawError(
                 "dependency cycle through '" + name +
@@ -941,7 +1060,15 @@ class Fetcher {
     std::map<std::string, LockedPackage> locked_;
     std::map<std::string, PriorLockEntry> priorLock_;
     std::set<std::string> inProgress_;
-    std::set<std::string> visitedPaths_;
+    // Declared path-graph identity by project.name and by
+    // canonical root, root package included (see run()).
+    std::map<std::string, std::filesystem::path>
+        pathPackagesByName_;
+    std::map<std::string, std::string> pathPackageNameByRoot_;
+    std::map<std::string, std::string>
+        pathPackageVersionByName_;
+    std::vector<std::pair<std::string, std::filesystem::path>>
+        pathStack_;
     size_t fetched_ = 0;
     size_t cached_ = 0;
     size_t scratchCounter_ = 0;

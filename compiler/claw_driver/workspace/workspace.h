@@ -138,6 +138,49 @@ private:
     std::unordered_set<std::string> loadStack;
     std::unordered_map<std::string, size_t> packageIndexByName;
     std::unordered_map<std::string, size_t> packageIndexByRoot;
+    // Declared dependency graph identity (ratified
+    // 2027-01-01): a package is its project.name, never its
+    // folder name, so two folders with the same basename at
+    // different paths are different packages exactly when
+    // their project.name values differ, and one project.name
+    // at two roots in one declared graph is an error naming
+    // both paths -- declared, whether or not any source
+    // imports it yet. The walk below registers every package
+    // reachable through claw.toml declarations (path and
+    // locked forms, transitively) before the entry unit
+    // loads; sources and [link] libraries of an unimported
+    // path dependency still load only on import.
+    struct GraphPackageIdentity {
+        std::string name;
+        std::filesystem::path root;
+        std::string version;
+        bool locked = false;
+        bool walked = false;
+    };
+    std::unordered_map<std::string, GraphPackageIdentity>
+        graphPackageByName;
+    std::unordered_map<std::string, std::string>
+        graphPackageNameByRoot;
+    std::vector<std::pair<std::string, std::filesystem::path>>
+        graphWalkStack;
+    // Loaded module identity: one module path means one file
+    // in a graph, and one file loads under one module path.
+    // Two files producing the same module path (a library
+    // gate and a same-named internal module, a local
+    // std/string.cat beside the bundled std.string, ...) or
+    // one file reached under two module paths (a symlinked
+    // or hard-linked alias) is a named error, never a silent
+    // overwrite or a split type identity.
+    struct ModuleIdentity {
+        std::string moduleName;
+        std::filesystem::path path;
+        std::string fileIdentity;
+        size_t unitIndex = 0;
+    };
+    std::unordered_map<std::string, ModuleIdentity>
+        moduleIdentityByName;
+    std::unordered_map<std::string, ModuleIdentity>
+        moduleIdentityByFile;
     // Parsed paw.lock of the root project (loaded lazily on the
     // first version dependency, then cached for the load).
     std::optional<std::vector<PawLockEntry>> pawLockEntries;
@@ -146,6 +189,9 @@ private:
     // validated in this load, so a diamond graph walks each
     // immutable package once.
     std::unordered_set<std::string> validatedCacheRoots;
+    // The bundled stdlib package (`std`), registered on
+    // first external `std.*` import; see ensureStdlibPackage.
+    std::optional<size_t> stdlibPackageIndex;
 
     std::filesystem::path normalizePath(const std::filesystem::path& path) const;
     // A project is exactly a folder containing claw.toml (see
@@ -194,6 +240,36 @@ private:
     // dependency cannot silently drift from paw.lock.
     void validateRootLockedDependencies(
         const std::filesystem::path& root);
+    // Validate the identity of the whole declared dependency
+    // graph (see graphPackageByName above): duplicate
+    // project.name at two roots, one root under two names, a
+    // dependency cycle or self-dependency, a path dependency
+    // whose manifest name or asserted version disagrees, and
+    // a locked dependency colliding with a path package or
+    // the root are named diagnostics naming both paths,
+    // before any source loads.
+    void validateDeclaredDependencyGraph(
+        const std::filesystem::path& root);
+    void walkDeclaredDependencies(const ProjectConfig& config,
+                                  const std::filesystem::path& root);
+    // Register one declared package identity; returns the
+    // stored identity. A name already registered at another
+    // root, or a root already registered under another name,
+    // is the duplicate-name diagnostic.
+    GraphPackageIdentity& registerGraphPackage(
+        const std::string& name,
+        const std::filesystem::path& root,
+        const std::string& version, bool locked,
+        const std::filesystem::path& declaringManifest);
+    // Module-path collision checks for one freshly parsed
+    // unit (see moduleIdentityByName above), including the
+    // file/folder form: math.cat and a math/ folder holding
+    // module files both claim module path `math`. Returns
+    // the already-loaded unit index when this is the same
+    // file under the same module path reached by another
+    // spelling, so the caller reuses that unit.
+    std::optional<size_t> checkModuleIdentity(
+        const LoadedUnit& unit, size_t packageIndex);
     // paw.lock entries of the root project, parsed and
     // validated on first use and cached; a missing lockfile
     // is the `paw fetch` tutor at the import site.
@@ -215,18 +291,37 @@ private:
     std::filesystem::path resolveSiblingModule(const std::filesystem::path& importerPath, const std::string& name, SourceSpan span = {});
     std::vector<std::string> splitModulePath(const std::string& modulePath) const;
     bool isExternalRoot(const std::vector<std::string>& segments) const;
-    // The bundled standard library (written in Cat under the
-    // repo `stdlib/` tree) owns the `std` and `core` import
-    // roots: `import std.string.{ StringBuilder }` resolves
-    // to `<stdlib>/std/string.cat` beside the compiler, in
-    // single-file mode and in a project alike. A project
-    // folder named `std/` does not shadow the bundled tree.
+    // The bundled standard library is the first official
+    // package (ratified 2027-01-01): the repo `stdlib/` tree
+    // is a library package named `std` (`stdlib/claw.toml`
+    // with entry = "lib.cat", root `stdlib/lib.cat`
+    // re-exporting the public `std.*` modules), loaded
+    // through the same package/lib.cat/share-import path as
+    // an external library. The only differences are location
+    // (inside the toolchain folder, versioned with the
+    // compiler; see stdlibSearchRoots) and the reserved
+    // name: no dependency may be named `std`, so nothing
+    // shadows it, and a project folder named `std/` does
+    // not either. `core` stays a reserved root with no
+    // shipped modules yet.
     bool isStdlibRoot(const std::vector<std::string>& segments) const;
     std::vector<std::filesystem::path> stdlibSearchRoots() const;
-    std::optional<std::filesystem::path> tryResolveStdlibModuleFile(
-        const std::vector<std::string>& segments);
-    std::optional<std::filesystem::path> tryResolveStdlibNamespaceDir(
-        const std::vector<std::string>& segments);
+    // Resolve (registering on first use) the bundled `std`
+    // package: the first search root holding a claw.toml is
+    // the package, validated like a path dependency (name
+    // `std`, entry = "lib.cat", root lib.cat present).
+    // `importLabel` names the import being resolved so a
+    // missing/broken stdlib is diagnosed at that import.
+    size_t ensureStdlibPackage(
+        const std::filesystem::path& importerPath, SourceSpan span,
+        const std::string& importLabel);
+    // True when package `index` is the stdlib package
+    // itself: the registered bundled package, or the root
+    // project when a contributor checks the stdlib tree
+    // directly (a library package named `std`). Its own
+    // modules resolve `std.*` package-relative, exactly
+    // like internal modules of any library.
+    bool isStdlibPackage(size_t index) const;
     bool isWorkspaceEntrySource(const std::filesystem::path& path) const;
     bool refersToWorkspaceEntryModule(const std::vector<std::string>& segments) const;
     [[noreturn]] void throwDiagnostic(

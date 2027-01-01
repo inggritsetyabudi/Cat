@@ -437,6 +437,12 @@ void dumpDeclCommon(DumpNode& out, const Decl* decl) {
                       node("Annotation", annotation.span);
                   attr(annotationNode, "name", annotation.name);
                   attr(annotationNode, "args", annotation.args);
+                  std::vector<std::string> namedArgs;
+                  for (const auto& [field, value] :
+                       annotation.namedArgs) {
+                      namedArgs.push_back(field + "=" + value);
+                  }
+                  attr(annotationNode, "namedArgs", namedArgs);
                   return annotationNode;
               }));
     if (decl->documentation.has_value()) {

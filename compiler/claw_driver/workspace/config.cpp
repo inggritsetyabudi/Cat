@@ -1,6 +1,7 @@
 #include "claw_driver/workspace/workspace.h"
 
 #include "claw_backend/linker/link_library_name.h"
+#include "claw_frontend/compat/compat.h"
 #include "claw_frontend/diagnostics/diagnostics.h"
 
 #include <algorithm>
@@ -321,11 +322,6 @@ bool validateUtf8Document(const std::string& source, size_t* errorLine,
         ++column;
     }
     return true;
-}
-
-bool isEditionLiteralValid(const std::string& edition) {
-    return edition.size() == 4 &&
-        std::all_of(edition.begin(), edition.end(), [](unsigned char c) { return std::isdigit(c) != 0; });
 }
 
 void pushConfigDiagnostic(
@@ -720,6 +716,12 @@ ProjectConfig parseTomlConfig(
     bool sawLinkLibraries = false;
     std::unordered_set<std::string> seenProjectKeys;
     std::unordered_set<std::string> seenDependencies;
+    size_t versionLine = 1;
+    size_t versionColumn = 1;
+    size_t versionLength = 1;
+    size_t editionLine = 1;
+    size_t editionColumn = 1;
+    size_t editionLength = 1;
 
     std::istringstream lines{std::string(document)};
     std::string rawLine;
@@ -828,8 +830,17 @@ ProjectConfig parseTomlConfig(
                 continue;
             }
             if (key == "name") config.name = parsedValue;
-            else if (key == "version") config.version = parsedValue;
-            else if (key == "edition") config.edition = parsedValue;
+            else if (key == "version") {
+                config.version = parsedValue;
+                versionLine = lineNumber;
+                versionColumn = valueColumn;
+                versionLength = std::max<size_t>(1, value.size());
+            } else if (key == "edition") {
+                config.edition = parsedValue;
+                editionLine = lineNumber;
+                editionColumn = valueColumn;
+                editionLength = std::max<size_t>(1, value.size());
+            }
             else if (key == "license") config.license = parsedValue;
             else if (key == "entry") {
                 config.entry = parsedValue;
@@ -884,12 +895,26 @@ ProjectConfig parseTomlConfig(
         pushConfigDiagnostic(diagnostics, path, 1, 1, 1, "Project config must define a non-empty project.name. Hint: write name = \"my_project\" under [project].");
     }
     if (config.version.empty()) {
-        pushConfigDiagnostic(diagnostics, path, 1, 1, 1, "Project config must define a non-empty project.version. Hint: write version = \"0.1.0\" under [project].");
+        pushConfigDiagnostic(diagnostics, path, 1, 1, 1, "Project config must define a non-empty project.version. Hint: write version = \"0.1.0\" under [project]; the version is this package's own Semantic Version, while edition selects the language target.");
+    } else if (!compat::parseVersion(config.version).has_value()) {
+        pushConfigDiagnostic(
+            diagnostics, path, versionLine, versionColumn, versionLength,
+            "Project version '" + config.version +
+                "' is not a Semantic Version. Hint: write version = \"0.1.0\" under [project] as exactly MAJOR.MINOR.PATCH with no leading zeros; this is the package's own version, while edition selects the language target.");
     }
     if (config.edition.empty()) {
-        pushConfigDiagnostic(diagnostics, path, 1, 1, 1, "Project config must define project.edition. Hint: write edition = \"2025\" under [project].");
-    } else if (!isEditionLiteralValid(config.edition)) {
-        pushConfigDiagnostic(diagnostics, path, 1, 1, 1, "Project edition must be a quoted year like \"2025\". Hint: set edition = \"2025\".");
+        // Compatibility editions (2027-01-01): an absent edition
+        // defaults to the current edition so projects written
+        // before the field existed keep building.
+        config.edition = compat::currentEdition();
+    } else if (!compat::isKnownEdition(config.edition)) {
+        pushConfigDiagnostic(
+            diagnostics, path, editionLine, editionColumn, editionLength,
+            "Unknown project edition '" + config.edition +
+                "'. Hint: known editions are " +
+                compat::knownEditionsList() +
+                "; write edition = \"" + compat::currentEdition() +
+                "\" under [project] for the current language target, or remove the edition line to use the current edition by default.");
     }
 
     return config;

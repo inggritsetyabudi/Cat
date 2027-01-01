@@ -1,0 +1,33 @@
+// The standard library is the first official package: this
+// root lib.cat is its public API gate, exactly like any
+// library package. Only the modules re-exported here are
+// consumer-visible (`import std.fs.{ File }` and friends);
+// a module file under std/ that is not re-exported here is
+// internal and cannot be imported from outside the package.
+// Adding a public stdlib module means adding its file plus
+// one `share import` line here -- the same contract every
+// library author works under. The only differences from an
+// external package are location (the stdlib ships inside
+// the toolchain folder under ~/.claw, versioned with the
+// compiler) and the reserved name: no dependency may be
+// named `std`, so nothing can shadow this package.
+
+/// Text building and UTF-8 decoding: `StringBuilder`,
+/// `append_show`, and `chars`.
+share import std.string
+
+/// File I/O: the move-only `File` handle (close-on-drop),
+/// `IoError`/`IoErrorKind`, and scalar path operations.
+share import std.fs
+
+/// Program arguments, environment lookup, current
+/// directory, and `exit`.
+share import std.process
+
+/// Standard input/output: unbuffered read/write plus
+/// buffered `BufferedReader`/`BufferedWriter`.
+share import std.io
+
+/// Pure lexical path text operations: `join`, `parent`,
+/// `file_name`, `extension`, `is_absolute`.
+share import std.path

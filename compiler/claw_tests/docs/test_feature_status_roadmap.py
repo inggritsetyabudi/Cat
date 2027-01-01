@@ -124,8 +124,11 @@ class TestRoadmapInventory(unittest.TestCase):
         # (515 ID, 107/284/124); Paw foundation G2-PAW-LOCK added
         # accepted 2026-12-31 i72 (516 ID, 108/284/124); Paw fetch
         # G2-PAW-FETCH added accepted 2026-12-31 i73
-        # (517 ID, 109/284/124)
-        self.assertEqual(counts['[diterima compiler]'], 109)
+        # (517 ID, 109/284/124); stdlib package
+        # G2-STDLIB-PACKAGE and compatibility edition
+        # G2-COMPAT-EDITION added accepted 2027-01-01 i75
+        # (519 ID, 111/284/124)
+        self.assertEqual(counts['[diterima compiler]'], 111)
         self.assertEqual(counts['[diputuskan]'], 284)
         self.assertEqual(counts['[diusulkan]'], 16 + len(SPECS))
         self.assertIn(f'**{len(self.row_map)} ID**', self.ledger)

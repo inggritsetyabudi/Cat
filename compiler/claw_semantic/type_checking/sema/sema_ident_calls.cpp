@@ -111,6 +111,8 @@ std::optional<bool> SemanticAnalyzer::analyzeIdentCall(
                         }
                     }
 
+                    checkCompatUse(call->span, expectedType->name,
+                                   choiceInfo->compat);
                     ChoiceConstructorInfo constructorInfo;
                     constructorInfo.resultType = *expectedType;
                     constructorInfo.variantName = choice_utils::findChoiceVariantName(*choiceInfo, calleeIdent->name).value_or(calleeIdent->name);

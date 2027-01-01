@@ -1,0 +1,4 @@
+@deprecated(since = "0.3.0", removed_in = "0.4.0", replacement = "fresh")
+fn gone() -> Int32 { return 1 }
+
+fn main() -> Int32 { println(gone()) return 0 }
