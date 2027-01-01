@@ -668,6 +668,56 @@ def main():  # run_package_tests.py fixture+runner in one
                 "symlinked module alias rejected both paths", r)
         print("[pkg/pass] module path collisions rejected "
               "naming both paths")
+        # --- i74: source-form identity. A registry version
+        # declaration never matches a git lock pin carrying
+        # the same version, at the root or as a cached edge;
+        # a malformed lock is never ignored; cache extraction
+        # rules (.git, prebuilt) are identity. ---
+        git_lock = lock_text.replace(
+            'name = "mylib"\nversion = "0.1.0"\n'
+            'source = "registry"',
+            'name = "mylib"\nversion = "0.1.0"\n'
+            'source = "git+https://example.invalid/mylib.git#'
+            + "a" * 40 + '"')
+        write(base, "vapp/paw.lock", git_lock)
+        r = run(claw, "check", str(base / "vapp"), env=env)
+        req(r.returncode != 0 and "different sources" in r.stderr,
+            "root version-form vs git lock rejected", r)
+        git_edge_lock = lock_text.replace(
+            'name = "otherlib"\nversion = "0.2.0"\n'
+            'source = "registry"',
+            'name = "otherlib"\nversion = "0.2.0"\n'
+            'source = "git+https://example.invalid/other.git#'
+            + "b" * 40 + '"')
+        write(base, "vapp/paw.lock", git_edge_lock)
+        r = run(claw, "check", str(base / "vapp"), env=env)
+        req(r.returncode != 0 and "git pin" in r.stderr,
+            "cached version edge vs git lock rejected", r)
+        write(base, "vapp/paw.lock", lock_text)
+        write(base, "plain/claw.toml",
+              '[project]\nname = "plain"\nversion = "0.1.0"\n'
+              'edition = "0.4"\nentry = "main.cat"\n\n'
+              '[dependencies]\n')
+        write(base, "plain/main.cat", "fn main() { println(1) }\n")
+        write(base, "plain/paw.lock", "garbage not a lock\n")
+        r = run(claw, "check", str(base / "plain"), env=env)
+        req(r.returncode != 0 and "paw.lock" in r.stderr,
+            "malformed lock without locked deps rejected", r)
+        write(my_cache, ".git/config", "[core]\n")
+        r = run(claw, "check", str(base / "vapp"), env=env)
+        req(r.returncode != 0 and ".git" in r.stderr,
+            "cache .git rejected", r)
+        shutil.rmtree(my_cache / ".git")
+        write(my_cache, "native.o", "not an object")
+        r = run(claw, "check", str(base / "vapp"), env=env)
+        req(r.returncode != 0 and "prebuilt" in r.stderr,
+            "cache prebuilt binary rejected", r)
+        (my_cache / "native.o").unlink()
+        r = run(claw, "run", str(base / "vapp"), env=env)
+        req(r.returncode == 0 and r.stdout.strip() == "42",
+            "restored registry graph runs exact", r)
+        print("[pkg/pass] source-form identity + lock/cache "
+              "tamper shapes")
 
         # --- Stdlib resolution: env override, portable, .claw
         # (run_package_tests.py) ---

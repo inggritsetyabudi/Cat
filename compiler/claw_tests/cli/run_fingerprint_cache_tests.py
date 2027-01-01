@@ -486,7 +486,7 @@ def main() -> int:
         (project / "main.cat").write_text(HELLO, encoding="utf-8")
         build(project)
 
-        # --- Debug warnings repeat on a hit; release gate holds ---
+        # --- Warnings repeat on a hit, debug and release alike ---
         warny = make_project(
             root, "warny",
             "fn unused() -> Int32 { return 9 }\n"
@@ -499,9 +499,22 @@ def main() -> int:
         for result in (first, second):
             if "warning[CAT0301]" not in result.stderr:
                 fail("dead-code warning lost on cache hit", result)
-        refused = run_claw("build", "--release", warny)
-        if refused.returncode == 0:
-            fail("release dead code must stay an error", refused)
+        # Release dead code is the same warning (2027-01-01):
+        # the build succeeds, the warning repeats on the
+        # release cache hit, and the binary runs.
+        warny_release = build(warny, release=True)
+        if "warning[CAT0301]" not in warny_release.stderr \
+                or "error[" in warny_release.stderr:
+            fail("release dead code must warn and build",
+                 warny_release)
+        warny_exe = warny / "target" / "release" / "warny"
+        assert_run_exact(warny_exe, "warny\n")
+        assert_hit(warny, warny_exe, "warny", "release",
+                   release=True)
+        warny_hit = build(warny, release=True)
+        if "warning[CAT0301]" not in warny_hit.stderr:
+            fail("release dead-code warning lost on cache hit",
+                 warny_hit)
 
         # --- Collections example exact, debug + release + hit ---
         collections = make_project(

@@ -230,8 +230,11 @@ exact version `paw.lock` pins, and Claw only reads the pinned
 result. Every declared locked dependency (registry or git
 form) — imported or not — is validated against `paw.lock`
 and the cache before source loads, so it cannot silently
-drift: a registry declaration must match the locked version,
-a git declaration must match the locked source URL (and the
+drift: a registry declaration must match the locked version
+and a `registry` lock source (never a git pin that happens
+to carry the same version -- the declaration and the lock
+must name the same source), a git declaration must match
+the locked source URL (and the
 pinned revision, when `rev`-pinned; a tag declaration accepts
 the revision Paw resolved at fetch time, and a moved tag is
 only visible to the next `paw fetch`).
@@ -254,7 +257,11 @@ Fetching one package, in order:
 
 1. Clone with the system `git` (argv only, never a shell;
    credentials are never prompted for) and check out the
-   pinned tag's commit or the pinned revision.
+   pinned tag's commit or the pinned revision as exact
+   committed blobs: `.gitattributes` transforms (ident,
+   text/eol, filter) and user git config (`core.autocrlf`)
+   never rewrite source between repository and cache, so
+   one pin checksums identically on every machine.
 2. Verify it is the library package it claims to be:
    `claw.toml` present, `project.name` matching the
    dependency name, `entry = "lib.cat"` with a root
@@ -275,18 +282,36 @@ Fetching one package, in order:
    `cache/packages/<name>-<version>-<sha256>/`. Re-fetching
    is idempotent: an existing cache folder must still hash
    to the checksum its name pins, or the fetch fails naming
-   the tampered cache. A name+version already locked with a
-   different checksum — a tag moved under a published
+   the tampered cache (a planted `.git`, an empty folder, a
+   symlinked cache root, and a stray file on the cache name
+   are all named tampering). A name+version already locked
+   with a different checksum — a tag moved under a published
    version — is likewise a named conflict, never a silent
    rewrite; bump the package version, or delete `paw.lock`
-   and fetch again to re-pin explicitly.
+   and fetch again to re-pin explicitly. An existing
+   `paw.lock` is parsed with the same strict format rules
+   Claw enforces before anything is fetched: a malformed
+   lock (a deleted `sha256` line, a duplicate entry) is a
+   named error, never half-read, because its checksums are
+   what make the moved-tag conflict visible. The staged
+   lock file is created exclusively beside `paw.lock`, so a
+   pre-planted `paw.lock.tmp` symlink in a cloned project
+   is never written through.
 
-One name has one version in a graph: the same dependency
-pinned two different ways, or a dependency cycle, is a named
-error. A fetched package may declare only git dependencies
-(a path dependency cannot resolve inside the immutable
-cache; a registry dependency waits for the registry) — both
-are rejected by name with the chain that declared them.
+One name has one version in a graph, in every source form
+and walk order: the same dependency pinned two different
+ways, declared both as path and git, resolved to two
+different path packages, named as the root project, or in a
+dependency cycle (git or path) is a named error. A path
+dependency must be a library package and its version
+assertion is checked on every declaration. A fetched
+package may declare only git dependencies (a path dependency
+cannot resolve inside the immutable cache; a registry
+dependency waits for the registry) — both are rejected by
+name with the chain that declared them. Manifest identity
+Claw enforces at build time (edition, entry form, `[link]
+libraries` bare names, UTF-8) is validated at fetch time, so
+a package Claw would refuse is never cached or locked.
 
 ## `paw.lock` (format version 1)
 
@@ -324,20 +349,29 @@ locked edges exactly.
 
 Claw verifies identity offline for the whole locked graph,
 imported or not: the lock entry matches the manifest
-declaration (exact version for the registry form; git URL,
-and the pinned revision when rev-pinned, for the git form --
-a tag declaration accepts the revision Paw resolved at fetch
+declaration in source and version (exact version and a
+`registry` source for the registry form -- a git pin with
+the same version is a named source mismatch, at the root,
+unused, or as a cached package's edge; git URL, and the
+pinned revision when rev-pinned, for the git form -- a tag
+declaration accepts the revision Paw resolved at fetch
 time), the cache folder name carries the locked
 name/version/checksum, and the cached `claw.toml` agrees
 (name, version, `entry = "lib.cat"`, root `lib.cat` present,
-declared dependencies exactly the locked edges, with a git
-edge's locked source matching its declared URL/rev). A cache
-package may not declare a path dependency or contain links:
+declared dependencies exactly the locked edges, each edge's
+locked source matching its declared form). A cache package
+may not declare a path dependency or contain links, a
+top-level `.git`, `.gitmodules`, or prebuilt binaries:
 nothing inside the immutable, checksum-named folder may
-reach outside it. A cyclic locked graph is an invalid
-lockfile. `PAW_HOME`/`CLAW_HOME` may be relative (resolved
-against the working directory, and diagnostics name the
-absolute path searched) or start with `~/`.
+reach outside it or ride along unhashed. A cyclic locked
+graph is an invalid lockfile, and a `paw.lock` beside the
+manifest is validated as a whole graph even when the root
+declares no locked dependency itself -- a malformed or
+half-cached lock is never silently ignored (`paw fetch`
+rewrites it; an empty graph locks zero packages).
+`PAW_HOME`/`CLAW_HOME` may be relative (resolved against
+the working directory, and diagnostics name the absolute
+path searched) or start with `~/`.
 Verifying that cached contents hash to the locked SHA-256 is
 Paw's fetch-time job (canonical tree checksum above); Claw
 does not re-hash bytes at build time. `paw.lock` enters the

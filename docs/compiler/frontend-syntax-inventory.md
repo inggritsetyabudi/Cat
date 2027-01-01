@@ -58,7 +58,7 @@ the related rows now mention them. Mechanical counts re-verified
 2026-12-26 on basis `ecb1fe60` with
 `python3 compiler/claw_tests/semantic/audit_frontend_inventory.py`:
 59 AST structs, 94 TokenKinds (37 keywords), MirInst/LirInst 22/26,
-31 CAT codes (including CAT0005 config), 1338 semantic fixtures
+32 CAT codes (including CAT0005 config and CAT0120/CAT0121 compatibility dating; CAT0008 retired 2027-01-01), 1338 semantic fixtures
 (847 `revise_bad_*`), 110 form rows.
 
 ## Mechanical numbers (basis ecb1fe60, reconciliation 2026-12-26)
@@ -68,7 +68,7 @@ the related rows now mention them. Mechanical counts re-verified
 | AST structs in `ast.h` | 59 (Expr/Stmt/Decl + supporting/pattern/type/module nodes; per-node detail printed by the audit script) | `compiler/claw_frontend/ast/ast.h` |
 | TokenKind | 94 (37 keywords) | `compiler/claw_frontend/lexer/lexer.h`, keywords in `lexer.cpp` |
 | MirInst / LirInst | 22 / 26 variants; MirDecl/LirDecl 4/4 | `compiler/claw_ir/mir/mir.h`, `compiler/claw_ir/lir/lir.h` |
-| CAT codes in compiler | 33: CAT0000 CAT0001 CAT0002 CAT0003 CAT0004 CAT0005 CAT0007 CAT0008 CAT0101–CAT0121 CAT0200 CAT0201 CAT0202 CAT0301 (CAT0005 = invalid `claw.toml`/`claw.yaml` config, 2026-12-25; the old semantic bucket retired 2026-12-24; CAT0120/CAT0121 compatibility dating, 2027-01-01) | grep `compiler/**/*.cpp` |
+| CAT codes in compiler | 32: CAT0000 CAT0001 CAT0002 CAT0003 CAT0004 CAT0005 CAT0007 CAT0101–CAT0121 CAT0200 CAT0201 CAT0202 CAT0301 (CAT0005 = invalid `claw.toml`/`claw.yaml` config, 2026-12-25; the old semantic bucket retired 2026-12-24; CAT0120/CAT0121 compatibility dating, 2027-01-01; CAT0008, the former release warning-promotion summary, retired 2027-01-01) | grep `compiler/**/*.cpp` |
 | Semantic fixtures | 1338 `.cat` in `compiler/claw_tests/semantic/fixtures/` (847 `revise_bad_*`), reconciliation 2026-12-26 basis `ecb1fe60` | `find compiler/claw_tests/semantic/fixtures -name '*.cat'` (recursive, same as the audit) |
 | Inventory form rows | 110 (`F-LEX` 12, `F-TYPE` 20, `F-DECL` 22, `F-STMT` 16, `F-EXPR` 22, `F-PAT` 9, `F-BUILTIN` 9) | this document, counted by script |
 
@@ -482,8 +482,9 @@ The exact state in `compiler/claw_frontend/diagnostics/diagnostics.cpp`
 (`diagnosticCode`) and the canonical map
 [diagnostic-codes.md](diagnostic-codes.md): stage families lexer
 CAT0001, parse CAT0002, module CAT0003, entry CAT0004, doc CAT0007,
-dead-code CAT0301, config CAT0005 (invalid `claw.toml`/`claw.yaml`, 2026-12-25), the rest CAT0000;
-CAT0008 only a release summary in `compiler/claw_driver/main.cpp`.
+dead-code CAT0301, config CAT0005 (invalid `claw.toml`/`claw.yaml`, 2026-12-25), the rest CAT0000.
+CAT0008, the former release warning-promotion summary, is retired
+(2027-01-01): warnings stay warnings in every profile.
 Semantics is no
 longer one bucket (the old bucket retired 2026-12-24, ratified design decision
 over the 2026-12-23 audit map): every sema report site carries an explicit
@@ -566,9 +567,10 @@ fields/contracts, pick/`is` variants, derived show/default, generic
 bounds, or f-strings are not reported (a false-positive guard
 against impl registration crossing with the import;
 `revise_dead_code_unused_import/` +
-`revise_dead_code_unused_import_clean/`). Amber warning in
-check/debug, error in release + CAT0008. Text per the ratified design approval
-of 2026-12-19.
+`revise_dead_code_unused_import_clean/`). Amber warning in every
+profile, release included (ratified 2027-01-01, superseding the
+2026-12-19 release-error rule); LLVM DCE removes the dead code
+from the release binary.
 
 What is **not** reported — gaps against the "every form
 tracked" direction, some deliberate and stated by SPEC, still recorded

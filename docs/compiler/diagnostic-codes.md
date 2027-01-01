@@ -25,18 +25,20 @@ from message text. Stage families whose code is the stage itself
 | `CAT0004` | Entry point (`main.cat` placement and signature at the driver) |
 | `CAT0005` | Config (`claw.toml` invalid: bad TOML string/escape, duplicate key, non-UTF-8, wrong `entry`, unknown `edition`, non-SemVer project `version`; legacy manifest spellings such as `claw.yaml` are never parsed and are rejected by name as a workspace error (`CAT0004`)) |
 | `CAT0007` | `claw doc` |
-| `CAT0008` | Release-build summary (warnings other than deprecation `CAT0118` treated as errors) |
 | `CAT01xx` | Semantic rules, per category below |
 | `CAT0200` | Ownership: possibly-uninitialized use |
 | `CAT0201` | Ownership: moved value used, assigned, or borrowed after move |
 | `CAT0202` | Ownership: borrow conflict, including borrow-capture closure escape |
-| `CAT0301` | Dead code (warning in check/debug, error in `--release`) |
+| `CAT0301` | Dead code (warning in every profile, release included) |
 
 `CAT0006`, the former single bucket for every semantic error, and
 `CAT0303`, the former `claw.toml` signature deprecation warning,
-are retired (24 Dec 2026). They are never issued and never reused;
-they survive only in dated changelog entries that describe the old
-behaviour.
+are retired (24 Dec 2026). `CAT0008`, the former release-build
+summary that promoted warnings to errors, is retired
+(1 Jan 2027): warnings stay warnings in every profile, release
+included, and LLVM DCE removes dead code from the release binary.
+Retired codes are never issued and never reused; they survive only
+in dated changelog entries that describe the old behaviour.
 
 ## Semantic categories (`CAT01xx`)
 

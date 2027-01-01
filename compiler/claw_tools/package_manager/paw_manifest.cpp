@@ -223,6 +223,13 @@ bool isValidGitUrl(const std::string& url, std::string* why) {
         if (schemeEnd + 3 >= url.size()) {
             return fail("has nothing after '" + scheme + "://'");
         }
+        if (url[schemeEnd + 3] == '-') {
+            // ssh reads an authority starting with '-' as an
+            // option (the -oProxyCommand shape); git refuses
+            // it today, Paw refuses it by name first.
+            return fail("has an authority starting with '-', "
+                        "which ssh would read as an option");
+        }
         return true;
     }
     if (url.find("::") != std::string::npos) {
@@ -231,6 +238,72 @@ bool isValidGitUrl(const std::string& url, std::string* why) {
     }
     // scp-like user@host:path and plain local paths are the
     // remaining git forms; both are one argv entry to clone.
+    return true;
+}
+
+// A `[link] libraries` entry is a bare library name, never a
+// flag, path or shell fragment -- the same fence claw's
+// manifest parser and linker enforce. Paw validates it at
+// fetch time so a package claw would refuse at build time is
+// never cached or locked in the first place.
+bool isValidLinkLibraryName(const std::string& name) {
+    if (name.empty() || name.size() > 128) return false;
+    const auto isAlnum = [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') ||
+               (c >= '0' && c <= '9');
+    };
+    if (!isAlnum(name.front()) && name.front() != '_') return false;
+    for (size_t i = 0; i < name.size(); ++i) {
+        const char c = name[i];
+        if (isAlnum(c) || c == '_' || c == '+' || c == '-') {
+            continue;
+        }
+        if (c == '.' && i != 0 && i + 1 != name.size() &&
+            name[i - 1] != '.') {
+            continue;
+        }
+        return false;
+    }
+    return true;
+}
+
+// TOML documents are UTF-8 (claw rejects invalid bytes by
+// name; a leading BOM is tolerated). Paw holds the same
+// line so fetch never caches a manifest claw cannot read.
+bool isValidUtf8(const std::string& text) {
+    size_t i = 0;
+    while (i < text.size()) {
+        const auto byte = static_cast<unsigned char>(text[i]);
+        if (byte < 0x80) {
+            ++i;
+            continue;
+        }
+        size_t length = 0;
+        char32_t value = 0;
+        char32_t minimum = 0;
+        if ((byte & 0xE0) == 0xC0) {
+            length = 2; value = byte & 0x1F; minimum = 0x80;
+        } else if ((byte & 0xF0) == 0xE0) {
+            length = 3; value = byte & 0x0F; minimum = 0x800;
+        } else if ((byte & 0xF8) == 0xF0) {
+            length = 4; value = byte & 0x07; minimum = 0x10000;
+        } else {
+            return false;
+        }
+        if (i + length > text.size()) return false;
+        for (size_t j = 1; j < length; ++j) {
+            const auto continuation =
+                static_cast<unsigned char>(text[i + j]);
+            if ((continuation & 0xC0) != 0x80) return false;
+            value = static_cast<char32_t>((value << 6) |
+                                          (continuation & 0x3F));
+        }
+        if (value < minimum || value > 0x10FFFF ||
+            (value >= 0xD800 && value <= 0xDFFF)) {
+            return false;
+        }
+        i += length;
+    }
     return true;
 }
 
@@ -313,7 +386,14 @@ Manifest loadManifest(const std::filesystem::path& path) {
     }
     std::ostringstream buffer;
     buffer << input.rdbuf();
-    const std::string source = buffer.str();
+    std::string source = buffer.str();
+    // A leading UTF-8 BOM is tolerated, as in claw.
+    if (source.size() >= 3 &&
+        static_cast<unsigned char>(source[0]) == 0xEF &&
+        static_cast<unsigned char>(source[1]) == 0xBB &&
+        static_cast<unsigned char>(source[2]) == 0xBF) {
+        source.erase(0, 3);
+    }
 
     Manifest manifest;
     manifest.path = path;
@@ -321,6 +401,12 @@ Manifest loadManifest(const std::filesystem::path& path) {
         throw PawError(path.string() + ":" + std::to_string(line) +
                        ": " + message);
     };
+    if (!isValidUtf8(source)) {
+        fail(1, "claw.toml is not valid UTF-8. Hint: save the "
+                "file as UTF-8; TOML documents are UTF-8 text.");
+    }
+    std::string edition;
+    bool sawLinkLibraries = false;
 
     enum class Section { None, Project, Dependencies, Link };
     Section section = Section::None;
@@ -384,12 +470,93 @@ Manifest loadManifest(const std::filesystem::path& path) {
         }
         if (section == Section::Link) {
             // [link] libraries is claw's linking contract; Paw
-            // neither fetches nor rewrites it.
+            // neither fetches nor rewrites it, but validates
+            // it with claw's fence: a fetched package whose
+            // libraries claw would refuse (a flag, a path, a
+            // traversal) must fail fetch by name, never land
+            // in the cache and lock first.
             if (key != "libraries") {
                 fail(lineNumber,
                      "unknown [link] config key: '" + key +
                          "'. Hint: [link] holds exactly libraries "
                          "= [\"m\"].");
+            }
+            if (sawLinkLibraries) {
+                fail(lineNumber,
+                     "duplicate [link] key: 'libraries'. Hint: "
+                     "keep one libraries list and remove the "
+                     "other.");
+            }
+            sawLinkLibraries = true;
+            if (value.size() < 2 || value.front() != '[' ||
+                value.back() != ']') {
+                fail(lineNumber,
+                     "`[link] libraries` must be an array of "
+                     "quoted bare library names. Hint: write "
+                     "libraries = [\"m\"] under [link].");
+            }
+            const std::string inner =
+                trim(std::string_view(value).substr(
+                    1, value.size() - 2));
+            size_t itemStart = 0;
+            while (!inner.empty() && itemStart <= inner.size()) {
+                size_t comma = std::string::npos;
+                QuoteState state = QuoteState::None;
+                bool escaped = false;
+                for (size_t i = itemStart; i < inner.size(); ++i) {
+                    if (inner[i] == ',' &&
+                        state == QuoteState::None) {
+                        comma = i;
+                        break;
+                    }
+                    state = advanceQuoteState(state, inner[i],
+                                              &escaped);
+                }
+                const std::string item =
+                    trim(std::string_view(inner).substr(
+                        itemStart,
+                        comma == std::string::npos
+                            ? std::string::npos
+                            : comma - itemStart));
+                if (item.empty()) {
+                    // One trailing comma is valid TOML array
+                    // syntax; a leading or doubled comma is
+                    // not (same rule as claw).
+                    if (comma == std::string::npos &&
+                        itemStart != 0) {
+                        break;
+                    }
+                    fail(lineNumber,
+                         "`[link] libraries` entries must be "
+                         "separated by single commas. Hint: "
+                         "write libraries = [\"m\", "
+                         "\"pthread\"].");
+                }
+                std::string name;
+                std::string stringError;
+                if (!parseTomlString(item, &name, &stringError)) {
+                    fail(lineNumber,
+                         "`[link] libraries` entry " + stringError +
+                             ". Hint: every entry is one quoted "
+                             "bare library name, for example "
+                             "libraries = [\"m\"].");
+                }
+                if (!isValidLinkLibraryName(name)) {
+                    fail(lineNumber,
+                         "invalid library name '" + name +
+                             "' in `[link] libraries`: a library "
+                             "entry is a bare name like \"m\" or "
+                             "\"pthread\" (letters, digits, '_', "
+                             "'+', '-' and single '.' "
+                             "separators), never a flag "
+                             "(-l/-L/--...), a path, an empty "
+                             "name, or a name with "
+                             "metacharacters. Hint: remove the "
+                             "flag or path and keep the bare "
+                             "library name.");
+                }
+                if (comma == std::string::npos) break;
+                itemStart = comma + 1;
             }
             continue;
         }
@@ -418,6 +585,7 @@ Manifest loadManifest(const std::filesystem::path& path) {
             if (key == "version") manifest.version = parsed;
             if (key == "edition") {
                 manifest.edition = parsed;
+                edition = parsed;
                 if (!claw::frontend::compat::isKnownEdition(parsed)) {
                     fail(lineNumber,
                          "unknown project edition '" + parsed +
@@ -428,12 +596,23 @@ Manifest loadManifest(const std::filesystem::path& path) {
                              claw::frontend::compat::
                                  currentEdition() +
                              "\" under [project] for the current "
-                             "language target, or remove the "
-                             "edition line to use the current "
-                             "edition by default.");
+                             "language target.");
                 }
             }
-            if (key == "entry") manifest.entry = parsed;
+            if (key == "entry") {
+                manifest.entry = parsed;
+                if (parsed != "main.cat" && parsed != "lib.cat") {
+                    fail(lineNumber,
+                         "project entry must be \"main.cat\" "
+                         "(an application; fn main lives only "
+                         "in root main.cat) or \"lib.cat\" (a "
+                         "library package whose root lib.cat "
+                         "is its public API gate). Hint: set "
+                         "entry = \"main.cat\" or entry = "
+                         "\"lib.cat\" and keep that file in "
+                         "the project root.");
+                }
+            }
             continue;
         }
         // [dependencies]
@@ -665,6 +844,20 @@ Manifest loadManifest(const std::filesystem::path& path) {
         fail(1, "project config must define a non-empty "
                 "project.version. Hint: write version = \"0.1.0\" "
                 "under [project].");
+    }
+    // Edition is required manifest identity for a fetched
+    // package; a package without it must fail fetch, not the
+    // consumer's first build after caching and locking. A
+    // present edition was already checked against the known
+    // edition table above (named by language version while
+    // Cat is 0.x), so only absence remains to reject here.
+    if (edition.empty()) {
+        fail(1, std::string(
+                    "project config must define "
+                    "project.edition. Hint: write edition = \"") +
+                    claw::frontend::compat::currentEdition() +
+                    "\" under [project] for the current "
+                    "language target.");
     }
     return manifest;
 }

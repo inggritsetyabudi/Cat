@@ -129,7 +129,7 @@ declarations, with non-fatal warnings carried on the module).
 | `var x = try ...`, `return try ...`, chained `try` | honestly rejected | `try` only as a `val` initializer, one `Result` layer |
 | `raw { ... }` (`RawStmt`) | accepted+validated | the auditable boundary for `foreign c` scalar and borrowed-`raw CStr`-parameter calls (native behind safe wrappers; the `as_c_str()` payload exists only as the foreign argument here); raw values/types outside it, `raw CStr` returns, callbacks, variadic and broad raw/FFI rejected by name |
 | semicolon statement separators | honestly rejected | not part of the syntax; parse diagnostic |
-| dead code: unreachable statement/branch, never-read binding, unreachable private fn, unused parameters/pattern/scan/try bindings, unused imports | accepted+validated | `CAT0301` warning in check/debug, error in `--release`; `revise_dead_code.cat`, `revise_dead_code_unused_import/`, `revise_dead_code_unused_import_clean/` |
+| dead code: unreachable statement/branch, never-read binding, unreachable private fn, unused parameters/pattern/scan/try bindings, unused imports | accepted+validated | `CAT0301` warning in every profile, release included (2027-01-01); `revise_dead_code.cat`, `revise_dead_code_unused_import/`, `revise_dead_code_unused_import_clean/` |
 | dead code: unused shapes/choices/contracts/statics/methods/fields/variants | accepted+validated | `CAT0301` since 2026-12-22 (declaration reachability graph; never-read private field, never-used private variant with pick/`is` counting as use since integration batch 28; `share`/`@derive(Show)`/view field and `share`/`@derive(Default)` variant guards; `revise_dead_code_decls.cat`, `revise_dead_code_decls_clean.cat`) |
 
 ## Expressions

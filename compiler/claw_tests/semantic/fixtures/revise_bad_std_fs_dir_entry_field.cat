@@ -1,0 +1,11 @@
+// DirEntry fields are private to std.fs: the name and kind
+// are read through name()/kind(), never the stored fields.
+import std.fs.{ read_dir, DirEntry }
+
+fn main() {
+    val listing = read_dir(".")
+    pick listing {
+        Ok(entries) { println(entries[0].entry_name) }
+        Fail(_) { }
+    }
+}

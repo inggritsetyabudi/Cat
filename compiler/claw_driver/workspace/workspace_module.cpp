@@ -5,10 +5,24 @@
 #include <algorithm>
 #include <cstdlib>
 #include <fstream>
+#include <optional>
 #include <sstream>
+#include <system_error>
 #include <utility>
+#include <vector>
 
-#if defined(__unix__) || defined(__APPLE__)
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#elif defined(__APPLE__)
+#include <cstdint>
+#include <mach-o/dyld.h>
+#elif defined(__unix__)
 #include <limits.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -54,6 +68,92 @@ bool ProjectLoader::isStdlibRoot(const std::vector<std::string>& segments) const
     return root == "std" || root == "core";
 }
 
+namespace {
+
+// Directory of the running compiler executable, for the
+// beside-the-executable stdlib roots below. Each OS names it
+// differently and none of the forms is interchangeable:
+// Linux resolves /proc/self/exe, macOS has no /proc and
+// needs _NSGetExecutablePath, Windows needs
+// GetModuleFileNameW (the wide form, so a non-ASCII install
+// path survives). Before i74 only the Linux form existed
+// behind a unix-or-Apple guard, so on macOS and Windows the
+// beside-the-executable roots silently never appeared and a
+// portable layout could not find its own stdlib. The result
+// is canonicalized when the OS hands back a symlinked or
+// relative spelling (macOS may), so the roots name the real
+// toolchain folder; failure is nullopt, never a guess, and
+// the CLAW_HOME roots below still apply. Not live-proven
+// off GNU/Linux x86_64 (platform-expansion.md stage (a)).
+std::optional<std::filesystem::path> executableDir() {
+    std::optional<std::filesystem::path> exe;
+#if defined(_WIN32)
+    std::vector<wchar_t> buffer(1024);
+    for (;;) {
+        const DWORD length = ::GetModuleFileNameW(
+            nullptr, buffer.data(),
+            static_cast<DWORD>(buffer.size()));
+        if (length == 0) {
+            return std::nullopt;
+        }
+        if (length < buffer.size()) {
+            exe = std::filesystem::path(
+                std::wstring(buffer.data(), length));
+            break;
+        }
+        if (buffer.size() >= 32768) {
+            return std::nullopt;
+        }
+        buffer.resize(buffer.size() * 2);
+    }
+#elif defined(__APPLE__)
+    std::uint32_t size = 0;
+    (void)::_NSGetExecutablePath(nullptr, &size);
+    if (size == 0) {
+        return std::nullopt;
+    }
+    std::vector<char> buffer(size);
+    if (::_NSGetExecutablePath(buffer.data(), &size) != 0) {
+        return std::nullopt;
+    }
+    exe = std::filesystem::path(buffer.data());
+#elif defined(__unix__)
+    std::vector<char> buffer(PATH_MAX);
+    for (;;) {
+        const ssize_t length = ::readlink(
+            "/proc/self/exe", buffer.data(), buffer.size());
+        if (length <= 0) {
+            return std::nullopt;
+        }
+        if (static_cast<size_t>(length) < buffer.size()) {
+            exe = std::filesystem::path(
+                std::string(buffer.data(),
+                            static_cast<size_t>(length)));
+            break;
+        }
+        // Exactly full may be truncated; grow and retry
+        // instead of trusting a cut-off path.
+        if (buffer.size() >= 32768) {
+            return std::nullopt;
+        }
+        buffer.resize(buffer.size() * 2);
+    }
+#else
+    return std::nullopt;
+#endif
+    std::error_code ec;
+    const auto canonical =
+        std::filesystem::canonical(*exe, ec);
+    const auto& resolved = ec ? *exe : canonical;
+    const auto dir = resolved.parent_path();
+    if (dir.empty()) {
+        return std::nullopt;
+    }
+    return dir;
+}
+
+} // namespace
+
 // Where the bundled stdlib package tree lives, most specific first
 // (ratified installed layout, 2026-12-31):
 //   1. CLAW_STDLIB_DIR, the explicit override (packaging and
@@ -88,18 +188,10 @@ std::vector<std::filesystem::path> ProjectLoader::stdlibSearchRoots() const {
         roots.push_back(normalizePath(std::filesystem::path(env)));
         return roots;
     }
-#if defined(__unix__) || defined(__APPLE__)
-    char exeBuffer[PATH_MAX];
-    const ssize_t exeLength =
-        ::readlink("/proc/self/exe", exeBuffer, sizeof(exeBuffer) - 1);
-    if (exeLength > 0) {
-        exeBuffer[exeLength] = '\0';
-        const auto exeDir =
-            std::filesystem::path(exeBuffer).parent_path();
-        roots.push_back(normalizePath(exeDir / "stdlib"));
-        roots.push_back(normalizePath(exeDir / ".." / "stdlib"));
+    if (const auto exeDir = executableDir()) {
+        roots.push_back(normalizePath(*exeDir / "stdlib"));
+        roots.push_back(normalizePath(*exeDir / ".." / "stdlib"));
     }
-#endif
     const auto toolchains = clawHomeDir() / "toolchains";
     std::error_code ec;
     auto addToolchain = [&](const std::string& name) {

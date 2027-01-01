@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <cstdlib>
-#include <functional>
 #include <system_error>
 #include <utility>
 
@@ -25,9 +24,12 @@
 //   ~/.paw, at build time or otherwise.
 //
 // What claw verifies here is identity: the lock entry matches
-// the manifest declaration (exact version for the registry
-// form; git URL, and the pinned revision when rev-pinned, for
-// the git form), the cache folder name carries the locked
+// the manifest declaration in source as well as version (a
+// registry version declaration only matches a `registry`
+// lock source, never a git pin that happens to carry the
+// same version, and a git declaration only matches its
+// locked git URL, and the pinned revision when rev-pinned),
+// the cache folder name carries the locked
 // name/version/checksum, and the cached claw.toml agrees
 // (name, version, entry = "lib.cat") with a root lib.cat
 // present. Verifying that the cached *contents* hash to the
@@ -99,16 +101,57 @@ bool isDependencyName(const std::string& name) {
 bool isLockSource(const std::string& source) {
     if (source == "registry") return true;
     // git+<url>#<40-hex revision>: one source, pinned exactly.
+    // The URL must be one Paw would fetch (same rules as the
+    // manifest git form): no option shape, no `::` transport
+    // (ext:: runs a command), no unknown scheme, and no
+    // authority starting with '-' (ssh would read it as an
+    // option). A tampered lock must not smuggle a source no
+    // declaration could have produced.
     if (source.rfind("git+", 0) != 0) return false;
     const size_t hash = source.rfind('#');
     if (hash == std::string::npos || hash <= 4) return false;
     if (!isLowerHex(source.substr(hash + 1), 40)) return false;
-    for (const char ch : source) {
-        if (ch == ' ' || ch == '\t' || ch == '"' || ch == '\'') {
+    const std::string url = source.substr(4, hash - 4);
+    if (url.empty() || url.front() == '-') return false;
+    for (const char ch : url) {
+        const auto byte = static_cast<unsigned char>(ch);
+        if (byte <= 0x20 || byte == 0x7F || ch == '"' ||
+            ch == '\'' || ch == '\\' || ch == '#') {
             return false;
         }
     }
-    return true;
+    const size_t schemeEnd = url.find("://");
+    if (schemeEnd != std::string::npos) {
+        const std::string scheme = url.substr(0, schemeEnd);
+        if (scheme != "https" && scheme != "http" &&
+            scheme != "git" && scheme != "ssh" &&
+            scheme != "file") {
+            return false;
+        }
+        const size_t authority = schemeEnd + 3;
+        if (authority >= url.size() || url[authority] == '-') {
+            return false;
+        }
+        return true;
+    }
+    return url.find("::") == std::string::npos;
+}
+
+// Lock entries are strictly sorted by name (the parser
+// rejects any other order), so a lookup is a binary search,
+// never a scan: a tampered lock with tens of thousands of
+// chained entries must fail by name in milliseconds, not
+// hang the build in a quadratic graph walk.
+const PawLockEntry* findLockEntry(
+    const std::vector<PawLockEntry>& entries,
+    const std::string& name) {
+    const auto it = std::lower_bound(
+        entries.begin(), entries.end(), name,
+        [](const PawLockEntry& entry, const std::string& value) {
+            return entry.name < value;
+        });
+    if (it == entries.end() || it->name != name) return nullptr;
+    return &*it;
 }
 
 // A double-quoted lock string with no escapes: lock values are
@@ -186,6 +229,18 @@ const std::vector<PawLockEntry>& ProjectLoader::pawLock(
     const auto lockPath = normalizePath(root / "paw.lock");
     std::error_code ec;
     if (!std::filesystem::is_regular_file(lockPath, ec)) {
+        // A paw.lock that exists but is not a regular file (a
+        // folder, a dangling link) is a corrupt lockfile, not
+        // a missing one; name it as such.
+        if (std::filesystem::exists(
+                std::filesystem::symlink_status(lockPath, ec))) {
+            throwDiagnostic(importerPath, "module",
+                "Invalid paw.lock: '" + lockPath.string() +
+                "' exists but is not a regular file. Hint: "
+                "paw.lock is written by Paw; remove that entry "
+                "and run `paw fetch` to regenerate it.",
+                span);
+        }
         throwDiagnostic(importerPath, "module",
             "This project declares a locked dependency but has "
             "no paw.lock at '" + lockPath.string() +
@@ -201,8 +256,10 @@ const std::vector<PawLockEntry>& ProjectLoader::pawLock(
     auto fail = [&](size_t line, const std::string& message) {
         throwDiagnostic(lockPath, "module",
             "Invalid paw.lock: " + message +
-            " Hint: paw.lock is written by Paw; run `paw fetch` "
-            "to regenerate it instead of editing it by hand.",
+            " Hint: paw.lock is written by Paw; restore it "
+            "from version control, or delete it whole and run "
+            "`paw fetch` to re-pin explicitly instead of "
+            "editing it by hand.",
             SourceSpan{line, 1, 1});
     };
 
@@ -396,12 +453,8 @@ const std::vector<PawLockEntry>& ProjectLoader::pawLock(
                 fail(1, "package '" + entry.name +
                         "' depends on itself.");
             }
-            const auto it = std::find_if(
-                entries.begin(), entries.end(),
-                [&](const PawLockEntry& candidate) {
-                    return candidate.name == depName;
-                });
-            if (it == entries.end() || it->version != depVersion) {
+            const PawLockEntry* it = findLockEntry(entries, depName);
+            if (it == nullptr || it->version != depVersion) {
                 fail(1, "package '" + entry.name +
                         "' depends on '" + dep +
                         "', which paw.lock does not lock at that "
@@ -415,34 +468,41 @@ const std::vector<PawLockEntry>& ProjectLoader::pawLock(
     // package may need itself to build), so a cyclic lock is
     // invalid even when no import walks the cycle.
     {
+        // Iterative DFS: chain depth in a tampered lock is
+        // not compiler stack depth.
         std::vector<int> state(entries.size(), 0);
-        std::function<bool(size_t)> visit =
-            [&](size_t index) -> bool {
-            state[index] = 1;
-            for (const auto& dep : entries[index].dependencies) {
+        for (size_t root = 0; root < entries.size(); ++root) {
+            if (state[root] != 0) continue;
+            std::vector<std::pair<size_t, size_t>> stack;
+            stack.emplace_back(root, 0);
+            state[root] = 1;
+            while (!stack.empty()) {
+                auto& [index, nextDep] = stack.back();
+                if (nextDep >= entries[index].dependencies.size()) {
+                    state[index] = 2;
+                    stack.pop_back();
+                    continue;
+                }
+                const std::string& dep =
+                    entries[index].dependencies[nextDep++];
                 const std::string depName =
                     dep.substr(0, dep.find(' '));
-                const auto it = std::find_if(
-                    entries.begin(), entries.end(),
-                    [&](const PawLockEntry& candidate) {
-                        return candidate.name == depName;
-                    });
-                const size_t depIndex = static_cast<size_t>(
-                    it - entries.begin());
+                const PawLockEntry* it =
+                    findLockEntry(entries, depName);
+                // Closure above already proved the entry
+                // exists at the locked version.
+                const size_t depIndex =
+                    static_cast<size_t>(it - entries.data());
                 if (state[depIndex] == 1) {
                     fail(1, "the locked graph has a dependency "
                             "cycle through '" + depName +
                             "'; packages must form a DAG.");
                 }
-                if (state[depIndex] == 0 && !visit(depIndex)) {
-                    return false;
+                if (state[depIndex] == 0) {
+                    state[depIndex] = 1;
+                    stack.emplace_back(depIndex, 0);
                 }
             }
-            state[index] = 2;
-            return true;
-        };
-        for (size_t i = 0; i < entries.size(); ++i) {
-            if (state[i] == 0) visit(i);
         }
     }
     project.pawLockPath = lockPath;
@@ -484,6 +544,46 @@ ProjectLoader::validateCachePackage(
              std::filesystem::recursive_directory_iterator(
                  cacheRoot, ec)) {
             std::error_code itemEc;
+            const std::string relative =
+                item.path().lexically_relative(cacheRoot)
+                    .generic_string();
+            // Paw's extraction rules are part of the cached
+            // package's identity: no top-level .git (the tree
+            // checksum excludes it, so a planted .git would
+            // otherwise ride along unhashed), no .gitmodules,
+            // no prebuilt binaries.
+            const size_t dot = relative.rfind('.');
+            const size_t slash = relative.rfind('/');
+            const size_t baseStart =
+                slash == std::string::npos ? 0 : slash + 1;
+            std::string extension =
+                dot == std::string::npos || dot <= baseStart
+                    ? std::string{}
+                    : relative.substr(dot);
+            for (char& ch : extension) {
+                if (ch >= 'A' && ch <= 'Z') {
+                    ch = static_cast<char>(ch + 32);
+                }
+            }
+            if (relative == ".git" ||
+                relative.rfind(".git/", 0) == 0 ||
+                relative == ".gitmodules" ||
+                extension == ".o" || extension == ".obj" ||
+                extension == ".so" || extension == ".a" ||
+                extension == ".lib" || extension == ".dll" ||
+                extension == ".dylib" || extension == ".exe") {
+                throwDiagnostic(importerPath, "module",
+                    "Cached package '" + entry.name + "' at '" +
+                    cacheRoot.string() + "' contains '" +
+                    relative +
+                    "', which Paw never caches: a cached "
+                    "package is plain source, with no .git, no "
+                    "submodules and no prebuilt binaries. "
+                    "Hint: run `paw fetch` to restore the "
+                    "cache, or delete that cache folder and "
+                    "fetch again.",
+                    span);
+            }
             if (item.is_symlink(itemEc) ||
                 (!item.is_regular_file(itemEc) &&
                  !item.is_directory(itemEc))) {
@@ -537,11 +637,12 @@ ProjectLoader::validateCachePackage(
     // cache would resolve relative to the cache folder and
     // load a package outside the locked graph entirely, and
     // a locked dependency the lock does not cover is not the
-    // locked package. A registry form pins its edge version
-    // directly; a git form's edge version is the locked one,
-    // and the locked source must match the declared git URL
-    // (and rev, when rev-pinned; a tag accepts the revision
-    // Paw resolved at fetch time).
+    // locked package. Source must match form: a registry
+    // version edge only matches a `registry` lock source at
+    // that exact version (never a git pin carrying the same
+    // version), and a git edge's locked source must match
+    // the declared git URL (and rev, when rev-pinned; a tag
+    // accepts the revision Paw resolved at fetch time).
     const auto& entries = pawLock(importerPath, span);
     std::vector<std::string> declared;
     for (const auto& [depName, depSpec] : config.dependencies) {
@@ -557,17 +658,35 @@ ProjectLoader::validateCachePackage(
                 "dependencies.",
                 span);
         }
+        const PawLockEntry* depIt = findLockEntry(entries, depName);
         if (depSpec.git.empty()) {
+            if (depIt == nullptr || depIt->source != "registry" ||
+                depIt->version != depSpec.version) {
+                throwDiagnostic(importerPath, "module",
+                    "Cached package '" + entry.name +
+                    "' declares registry dependency '" + depName +
+                    " " + depSpec.version +
+                    "' but paw.lock pins " +
+                    (depIt == nullptr
+                         ? std::string("no such package (the "
+                                       "lockfile does not cover "
+                                       "it)")
+                         : "'" + depIt->name + " " + depIt->version +
+                               "' from source '" + depIt->source +
+                               "'") +
+                    "; a version declaration only matches a "
+                    "registry lock source, never a git pin with "
+                    "the same version. Hint: run `paw fetch` to "
+                    "re-resolve and restore the cache; a fetched "
+                    "package declares its dependencies in the "
+                    "same source form the lock pins.",
+                    span);
+            }
             declared.push_back(depName + " " + depSpec.version);
             continue;
         }
-        const auto depIt = std::find_if(
-            entries.begin(), entries.end(),
-            [&](const PawLockEntry& candidate) {
-                return candidate.name == depName;
-            });
         const std::string wantPrefix = "git+" + depSpec.git + "#";
-        if (depIt == entries.end() ||
+        if (depIt == nullptr ||
             depIt->source.rfind(wantPrefix, 0) != 0 ||
             (!depSpec.rev.empty() &&
              depIt->source != wantPrefix + depSpec.rev)) {
@@ -616,10 +735,8 @@ size_t ProjectLoader::ensureLockedDependency(
             span);
     }
     const auto& entries = pawLock(importerPath, span);
-    const auto entryIt = std::find_if(
-        entries.begin(), entries.end(),
-        [&](const PawLockEntry& entry) { return entry.name == name; });
-    if (entryIt == entries.end()) {
+    const PawLockEntry* entryIt = findLockEntry(entries, name);
+    if (entryIt == nullptr) {
         throwDiagnostic(importerPath, "module",
             (gitForm ? "Git dependency '" + name + "' (" +
                            spec.git + ")"
@@ -658,6 +775,29 @@ size_t ProjectLoader::ensureLockedDependency(
                 "declaration in claw.toml with paw.lock.",
                 span);
         }
+    } else if (entry.source != "registry") {
+        // One source per dependency, and the lock must pin
+        // that source: a registry version declaration does
+        // not match a git pin that happens to carry the same
+        // version. Accepting it would silently resolve a
+        // registry declaration from a git repository the
+        // declaration never named.
+        throwDiagnostic(importerPath, "module",
+            "Version dependency '" + name + "' declares "
+            "registry version " + spec.version +
+            " in claw.toml but paw.lock pins source '" +
+            entry.source + "' (version " + entry.version +
+            "); the declaration and the lockfile name "
+            "different sources for one dependency. Hint: if "
+            "the git source is intended, declare it in "
+            "claw.toml: " + name + " = { git = \"...\", tag = "
+            "\"v" + entry.version + "\" } and run `paw fetch`; "
+            "if the registry version is intended, the "
+            "lockfile is stale -- run `paw fetch` to "
+            "re-resolve it (the registry itself is staged, so "
+            "a version-only dependency cannot be fetched "
+            "yet).",
+            span);
     } else if (entry.version != spec.version) {
         throwDiagnostic(importerPath, "module",
             "Version dependency '" + name + "' declares " +
@@ -716,7 +856,18 @@ void ProjectLoader::validateRootLockedDependencies(
     for (const auto& [name, spec] : project.config->dependencies) {
         if (spec.path.empty()) names.push_back(name);
     }
-    if (names.empty()) return;
+    // A paw.lock beside the manifest is project state Paw
+    // wrote for this graph (including git dependencies of
+    // path dependencies, which only surface on import): if
+    // it exists it must be a valid lock for a cached graph,
+    // even when the root declares no locked dependency
+    // itself. A malformed or half-cached lock is never
+    // silently ignored; `paw fetch` rewrites it (an empty
+    // graph locks zero packages).
+    std::error_code ec;
+    const bool lockExists = std::filesystem::exists(
+        std::filesystem::symlink_status(root / "paw.lock", ec));
+    if (names.empty() && !lockExists) return;
     std::sort(names.begin(), names.end());
     for (const auto& name : names) {
         // Validate without registering: an unused declared

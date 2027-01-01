@@ -40,18 +40,24 @@ def check_object(path: Path, kind: str) -> str:
         if machine != 183:  # EM_AARCH64
             raise AssertionError(f"{path}: ELF e_machine {machine}, want 183")
         return "ELF64 AArch64"
-    if kind == "coff-x86_64":
+    if kind in ("coff-x86_64", "coff-arm64"):
         machine = int.from_bytes(data[0:2], "little")
-        if machine != 0x8664:  # IMAGE_FILE_MACHINE_AMD64
-            raise AssertionError(f"{path}: COFF machine {machine:#x}, want 0x8664")
-        return "COFF x86-64"
-    if kind == "macho-arm64":
+        want = 0x8664 if kind == "coff-x86_64" else 0xAA64
+        # IMAGE_FILE_MACHINE_AMD64 / IMAGE_FILE_MACHINE_ARM64
+        if machine != want:
+            raise AssertionError(
+                f"{path}: COFF machine {machine:#x}, want {want:#x}")
+        return "COFF x86-64" if kind == "coff-x86_64" else "COFF arm64"
+    if kind in ("macho-arm64", "macho-x86_64"):
         if data[:4] != b"\xcf\xfa\xed\xfe":  # MH_MAGIC_64, little-endian
             raise AssertionError(f"{path}: not Mach-O 64")
         cputype = int.from_bytes(data[4:8], "little", signed=True)
-        if cputype != 0x0100000C:  # CPU_TYPE_ARM64
-            raise AssertionError(f"{path}: Mach-O cputype {cputype:#x}, want arm64")
-        return "Mach-O arm64"
+        want = 0x0100000C if kind == "macho-arm64" else 0x01000007
+        # CPU_TYPE_ARM64 / CPU_TYPE_X86_64
+        if cputype != want:
+            raise AssertionError(
+                f"{path}: Mach-O cputype {cputype:#x}, want {want:#x}")
+        return "Mach-O arm64" if kind == "macho-arm64" else "Mach-O x86-64"
     raise AssertionError(f"unknown object kind {kind}")
 
 
@@ -59,11 +65,16 @@ def bare_link_argv(llvm_bin: Path, target: str, obj: Path, out: Path) -> list[st
     if target == "aarch64-unknown-linux-gnu":
         return [str(llvm_bin / "ld.lld"), "-m", "aarch64linux",
                 "--entry", "claw_probe_answer", str(obj), "-o", str(out)]
-    if target == "x86_64-w64-windows-gnu":
-        return [str(llvm_bin / "lld-link"), "/entry:claw_probe_answer",
-                "/subsystem:console", str(obj), f"/out:{out}"]
-    if target == "aarch64-apple-darwin":
-        return [str(llvm_bin / "ld64.lld"), "-arch", "arm64",
+    if target in ("x86_64-w64-windows-gnu", "x86_64-pc-windows-msvc",
+                  "aarch64-w64-windows-gnu", "aarch64-pc-windows-msvc"):
+        argv = [str(llvm_bin / "lld-link"), "/entry:claw_probe_answer",
+                "/subsystem:console"]
+        if target.startswith("aarch64"):
+            argv.append("/machine:arm64")
+        return argv + [str(obj), f"/out:{out}"]
+    if target in ("aarch64-apple-darwin", "x86_64-apple-darwin"):
+        arch = "arm64" if target.startswith("aarch64") else "x86_64"
+        return [str(llvm_bin / "ld64.lld"), "-arch", arch,
                 "-e", "_claw_probe_answer",
                 "-platform_version", "macos", "14.0", "14.0",
                 str(obj), "-o", str(out)]
@@ -73,7 +84,11 @@ def bare_link_argv(llvm_bin: Path, target: str, obj: Path, out: Path) -> list[st
 TARGETS = [
     ("aarch64-unknown-linux-gnu", "elf-aarch64"),
     ("x86_64-w64-windows-gnu", "coff-x86_64"),
+    ("aarch64-w64-windows-gnu", "coff-arm64"),
+    ("x86_64-pc-windows-msvc", "coff-x86_64"),
+    ("aarch64-pc-windows-msvc", "coff-arm64"),
     ("aarch64-apple-darwin", "macho-arm64"),
+    ("x86_64-apple-darwin", "macho-x86_64"),
 ]
 
 

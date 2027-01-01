@@ -109,6 +109,12 @@ CASES = {
         HERE / ".." / ".." / "semantic" / "fixtures" / "arena_final" / "revise_arena_final_id_collections.cat",
         "10\n30\nsame\n0\n10\n1\n30\n40\n30\n3\n30\n30\n30\n20\n30\n"
         "3\n20\n30\n20\n30\n0\ntrue\n2\n30\n30\n10\n"),
+    # Dead user function (2027-01-01): CAT0301 is a warning in
+    # every profile, so this builds debug and release; the
+    # marker assertions below prove LLVM DCE drops the dead
+    # function from the release binary while debug keeps it.
+    "dead-fn-dce": (
+        FIXTURES / "revise_dead_fn_dce.cat", "alive\n"),
     "arena-heap": (
         FIXTURES / "revise_arena_heap.cat",
         "100\n101\n111\nreset-done\n333\n444\n555\n666\n777\n7\n42\n7\n"
@@ -117,7 +123,7 @@ CASES = {
         "1000\n199990000\narena-heap-ok\n"),
 }
 RELEASE_CASES = ("single-file", "string-owner", "foreign-c-wrappers",
-                 "foreign-c-scalar", "arena-heap")
+                 "foreign-c-scalar", "arena-heap", "dead-fn-dce")
 SPY_TOOLS = ("clang", "clang++", "gcc", "g++", "cc", "c++", "ld", "ld.lld",
              "lld", "as", "ar", "ranlib", "objcopy")
 
@@ -238,7 +244,22 @@ def main() -> int:
         # so the symbol name is not the root proof -- the stack
         # guard suite proves the behaviour), and debug keeps the
         # full separate runtime. This is backend DCE, distinct from
-        # Cat's CAT0301 frontend dead-code diagnostic.
+        # Cat's CAT0301 frontend dead-code diagnostic, which is
+        # a warning in every profile and never rejects a build:
+        # the dead-fn-dce case carries an unused private function
+        # whose unique marker must survive in debug and be gone
+        # from the release binary (user-code DCE, not just
+        # unreachable runtime helpers).
+        dead_release = (runner.artifacts
+                        / "lld-release-dead-fn-dce.exe").read_bytes()
+        dead_debug = (runner.artifacts
+                      / "lld-debug-dead-fn-dce.exe").read_bytes()
+        if b"dead-fn-marker-i74" in dead_release:
+            raise Failure("release binary kept the dead user function")
+        if b"dead-fn-marker-i74" not in dead_debug:
+            raise Failure("debug binary lost the dead user function")
+        if b"alive" not in dead_release:
+            raise Failure("release dead-fn-dce binary lost live code")
         release_bytes = (runner.artifacts / "lld-release-single-file.exe").read_bytes()
         debug_bytes = (runner.artifacts / "lld-debug-single-file.exe").read_bytes()
         for dropped in (b"claw.runtime.arena.new", b"claw.runtime.string.alloc",
@@ -263,7 +284,7 @@ def main() -> int:
                 "nm unavailable, preserve list unchecked")
         else:
             for case in ("single-file", "string-owner", "arena-heap",
-                         "foreign-c-scalar"):
+                         "foreign-c-scalar", "dead-fn-dce"):
                 obj = runner.artifacts / f"lld-release-{case}.exe.cat.o"
                 out = subprocess.run([nm, str(obj)], text=True,
                                      capture_output=True, timeout=30)

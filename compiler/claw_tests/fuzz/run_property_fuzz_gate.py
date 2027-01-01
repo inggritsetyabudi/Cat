@@ -24,7 +24,7 @@ this gate stays the structured exact-oracle half. Families:
            exactly that output and no stderr.
 - valid-release / trap-release
            the valid and trap properties under `claw build
-           --release` (optimized; warnings are errors), so overflow,
+           --release` (optimized; warnings stay warnings), so overflow,
            bounds, division, stack-guard, pool-full, stale/OOB id,
            and second-`take()` traps must stay named in release too.
            A sampled slice of the module/arena-pool/closure valid
@@ -559,8 +559,8 @@ def gen_trap(rng, i):
 # so the original 427 cases stay byte-identical for a given seed.
 # Expected stdout is computed in Python, never copied from compiler
 # output. Valid families are dead-code clean (no unused bindings or
-# imports) because a sampled slice builds with --release, where
-# warnings are errors.
+# imports) because the valid property demands exactly the expected
+# stdout and no stderr in every profile, release included.
 # ------------------------------------------------------------------
 
 def gen_trap_release(rng, i):
@@ -1553,8 +1553,8 @@ fn main() -> Int32 {{
 # streams appended after the 628-case stream, which stays
 # byte-identical. Expected stdout is computed by the Python
 # model in each generator, never copied from compiler output.
-# Valid families are dead-code clean because a sampled slice
-# builds --release, where warnings are errors.
+# Valid families are dead-code clean because the valid property
+# demands no stderr in every profile, release included.
 # ------------------------------------------------------------------
 
 def _bool(value):
@@ -4920,9 +4920,10 @@ def build_cases(seed, scale):
         case = gen_valid(rng, i)
         if i % 8 == 2:
             # The definite-assignment family binds an unused pick
-            # payload: a warning in debug, an error under
-            # --release. The release copy renames it to `_`; the
-            # original valid stream is untouched.
+            # payload: a CAT0301 warning in every profile, which
+            # would break the valid property's no-stderr rule.
+            # The release copy renames it to `_`; the original
+            # valid stream is untouched.
             case.source = case.source.replace(b"Some(v)", b"Some(_)")
             case.files = {case.entry: case.source}
         case.id = f"valid-release-{i % 8}-{i}"

@@ -486,8 +486,9 @@ plus the MIR gate (§3.4) enforce, not the final specification.
   `mir-check-imported-escape/` in `run_mir_check_tests.sh`,
   changelog `2026-12-24-check-mir-gate.md`. What remains is
   not an MIR class: rejections existing only in backend admission/the staged
-  native subset and release warning promotion
-  remain build-only, so a green `check` is not a promise of build
+  native subset remain build-only (warnings, dead code included,
+  are warnings in every profile since 2027-01-01 and never reject
+  a release build), so a green `check` is not a promise of build
   success — only a promise of no definite MIR findings.
 - **M4 — Sealed fallback.** Forms that cannot be lowered to MIR are
   rejected by name, not replaced by a silent placeholder (MIR
@@ -649,11 +650,12 @@ plus the MIR gate (§3.4) enforce, not the final specification.
   unknown build options; the no-LLVM variant rejects build/run/`claw llvm`
   honestly. A program is never silently compiled by another
   path with different guarantees.
-- **D2 — Dead code: debug warning, release error.** `CAT0301`
-  (unused function/declaration/import) is a warning in debug and an
-  error in release per the ratified design rule; this is a hygiene rule,
-  not a memory-safety support, and must not be counted as
-  safety evidence.
+- **D2 — Dead code: warning in every profile.** `CAT0301`
+  (unused function/declaration/import) is a warning in check,
+  debug, and release alike per the ratified design rule of
+  2027-01-01 (LLVM DCE removes it from the release binary); this
+  is a hygiene rule, not a memory-safety support, and must not be
+  counted as safety evidence.
 - **D3 — Honest artifacts.** Admission rejection leaves no
   half-finished executable disguised as success; a failed link
   names the missing symbol.
