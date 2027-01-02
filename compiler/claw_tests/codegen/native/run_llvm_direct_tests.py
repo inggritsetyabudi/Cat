@@ -297,6 +297,34 @@ ADMITTED = {
         FRONTEND / "revise_span_fn_borrow.cat",
         "42\n2\n42\n11\n2\n2\n2\n2\n6\n7\n4\n5\n8\n2\n10\n0\n"
         "41\n101\n42\n2\n42\n2\n42\n2\n42\n2\n"),
+    # Capacity family (D5 ratified 2027-01-01): clear/reserve/
+    # try_reserve/shrink_to_fit on Vec/Set/Map/Queue plus
+    # Vec/Queue truncate; drop exactly once in reverse order
+    # (holes skipped), capacity kept on clear, additive
+    # reserve, USize-maximum try_reserve refused cleanly,
+    # reuse after clear, generic/field/ref-mut receivers,
+    # nested and zero-size elements, exact debug+release.
+    "collection-capacity": (
+        FIXTURES / "revise_collection_capacity_native.cat",
+        "drop 3\ndrop 2\ndrop 1\n0\ntrue\ntrue\n"
+                     "1\n4\ndrop 4\nvec-clear-done\ndrop 13\ndrop 12\n"
+                     "2\n21\n2\ndrop 11\ndrop 10\ntrue\n"
+                     "14\ndrop 14\ntrue\n0\n10\n9\n"
+                     "reserved\ntrue\n3\ntrue\n3\n77\n"
+                     "true\n5\nhuge-refused\n1\n5\ntrue\n"
+                     "1\ntrue\n9\npopped 20\ndrop 20\ndrop 23\n"
+                     "2\nqueue-huge-refused\n2\ndrop 22\ndrop 21\ntrue\n"
+                     "popped 24\ndrop 24\ntrue\ndrop 31\ntrue\nafter-remove\n"
+                     "set-huge-refused\n2\ndrop 32\ndrop 30\ntrue\nfalse\n"
+                     "true\n1\n1\ndrop 33\nset-done\n2\n"
+                     "map-huge-refused\n2\ndrop 42\ndrop 43\ndrop 40\ndrop 41\n"
+                     "true\ninserted\n1\n1\ndrop 44\ndrop 45\n"
+                     "map-done\ntrue\ndrop 51\ndrop 50\ntrue\n52\n"
+                     "drop 52\ndrop 62\ndrop 61\ndrop 60\ntrue\n63\n"
+                     "drop 63\ntrue\ngamma\n1\n2\n1\n"
+                     "true\n100\n100\ntrue\ntrue\ntrue\n"
+                     "15\n2\n50\ntrue\ninserted\n30\n"
+                     "1\ncapacity-done\ndrop 31\n"),
     "vec-push-pop": (FIXTURES / "revise_vec_push_pop.cat",
                      "0\ntrue\n10\ntrue\n1\n10\n55\n10\n9\n8\n99\nstored\n10\n100\n"
                      "7\nempty\n0\n8\n2\n250\n4\n4\n10000000005\n5\n3.75\n2.25\n"

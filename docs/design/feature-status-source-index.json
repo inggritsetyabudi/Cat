@@ -3477,6 +3477,13 @@
       "source_excerpt": "**`Vec` growth: `push`/`try_push`/`pop` (design-ratified, 19 Dec 2026)**"
     },
     {
+      "id": "G2-PRD-2-COLLECTION-CAPACITY",
+      "source": "PRD:2",
+      "source_anchor": "docs/design/prd/PRD.md#2-collection-literals-and-array-length",
+      "requirement_description": "Collection capacity family (D5 ratified 2027-01-01): clear/reserve/try_reserve/shrink_to_fit on Vec/Set/Map/Queue, truncate on Vec/Queue only; clear keeps capacity and drops each live element once in reverse insertion order, reserve is additive and aborts on allocation failure, try_reserve returns must-use Maybe[Unit] with the container unchanged on failure, shrink_to_fit promises no exact capacity, truncate drops the tail once and is a no-op at or past len.",
+      "source_excerpt": "**Update (D5 ratified 2027-01-01, implemented 2027-01-02):** the capacity family is live"
+    },
+    {
       "id": "G2-PRD-22-GENERIC-FN",
       "source": "PRD:22",
       "source_anchor": "docs/design/prd/PRD.md#22-final-decisions-of-19-december-2026-13-decisions-and-the-arena-revision",

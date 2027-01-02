@@ -270,6 +270,249 @@ void addVecDefinitions(RuntimeIr& rt) {
     };
     defineQueueReserve("claw.runtime.queue.reserve", false);
     defineQueueReserve("claw.runtime.queue.try_reserve", true);
+
+    { // collection.oom(): the infallible-growth abort shared
+      // by push/insert and reserve (D5): one fatal diagnostic,
+      // no unwinding, no element dropped on the way out.
+        auto* fn = rt.defineRuntime(
+            "claw.runtime.collection.oom", rt.voidTy, {});
+        rt.builder.SetInsertPoint(
+            llvm::BasicBlock::Create(rt.context, "entry", fn));
+        rt.emitFatal("fatal: collection allocation failed.\n");
+    }
+
+    // Capacity family (D5 ratified 2027-01-01): reserve(additional)
+    // is additive -- room for `additional` more elements without
+    // reallocation -- and try_reserve is its failure channel
+    // mirroring try_push. The runtime helpers below return i1
+    // instead of aborting: codegen turns a false into the
+    // collection OOM abort for reserve and into `None` for
+    // try_reserve, with the header unchanged either way. Every
+    // size computation is checked before realloc, so an absurd
+    // request (USize maximum arrives as a negative i64) fails
+    // deterministically and immediately, never a hang or a
+    // wild allocation. This is the collection contract (push
+    // aborts, try_push hands back), not the StringBuilder
+    // bounded-hint contract: reserve promises the room, so it
+    // may not silently reserve less.
+    //
+    // internal grow_to(buffer, elem_size, elem_align, need) -> i1:
+    // cap >= need afterwards, growing geometrically (0 -> 4,
+    // else at least doubling) or straight to need when need is
+    // larger. False leaves ptr/cap untouched.
+    auto* growToFn = rt.defineInternal(
+        "claw.runtime.internal.vec_grow_to", rt.i1Ty,
+        {rt.ptrTy, rt.i64Ty, rt.i64Ty, rt.i64Ty});
+    {
+        auto* buffer = growToFn->getArg(0);
+        auto* elemSize = growToFn->getArg(1);
+        auto* elemAlign = growToFn->getArg(2);
+        auto* need = growToFn->getArg(3);
+        auto* entry = llvm::BasicBlock::Create(rt.context, "entry", growToFn);
+        auto* sized = llvm::BasicBlock::Create(rt.context, "sized", growToFn);
+        auto* checked = llvm::BasicBlock::Create(rt.context, "checked", growToFn);
+        auto* grown = llvm::BasicBlock::Create(rt.context, "grown", growToFn);
+        auto* done = llvm::BasicBlock::Create(rt.context, "done", growToFn);
+        auto* failed = llvm::BasicBlock::Create(rt.context, "failed", growToFn);
+        rt.builder.SetInsertPoint(entry);
+        auto* cap = loadField(buffer, 2);
+        auto* badShape = rt.builder.CreateOr(
+            rt.builder.CreateICmpSLT(elemSize, i64(rt, 1)),
+            rt.builder.CreateOr(
+                rt.builder.CreateICmpSLT(elemAlign, i64(rt, 1)),
+                rt.builder.CreateICmpSGT(elemAlign, i64(rt, 16))));
+        auto* badNeed = rt.builder.CreateOr(
+            rt.builder.CreateICmpSLT(need, i64(rt, 0)),
+            rt.builder.CreateICmpSLT(cap, i64(rt, 0)));
+        rt.builder.CreateCondBr(
+            rt.builder.CreateOr(badShape, badNeed), failed, sized);
+        rt.builder.SetInsertPoint(sized);
+        rt.builder.CreateCondBr(
+            rt.builder.CreateICmpSGE(cap, need), done, checked);
+        rt.builder.SetInsertPoint(checked);
+        // The largest element count whose byte size fits i64.
+        auto* limit = rt.builder.CreateSDiv(i64(rt, INT64_MAX), elemSize);
+        auto* doubling = rt.builder.CreateSelect(
+            rt.builder.CreateICmpEQ(cap, i64(rt, 0)), i64(rt, 4),
+            rt.builder.CreateSelect(
+                rt.builder.CreateICmpSGT(
+                    cap, rt.builder.CreateSDiv(limit, i64(rt, 2))),
+                need, rt.builder.CreateMul(cap, i64(rt, 2))));
+        auto* nextCap = rt.builder.CreateSelect(
+            rt.builder.CreateICmpSGT(need, doubling), need, doubling);
+        auto* cappedCap = rt.builder.CreateSelect(
+            rt.builder.CreateICmpSGT(nextCap, limit), need, nextCap);
+        auto* growBlock =
+            llvm::BasicBlock::Create(rt.context, "grow", growToFn);
+        rt.builder.CreateCondBr(
+            rt.builder.CreateICmpSGT(need, limit), failed, growBlock);
+        rt.builder.SetInsertPoint(growBlock);
+        auto* bytes = rt.builder.CreateMul(cappedCap, elemSize);
+        auto* data = rt.builder.CreateLoad(rt.ptrTy, fieldPtr(rt, buffer, 0));
+        auto* moved = rt.builder.CreateCall(rt.reallocFn, {data, bytes});
+        rt.builder.CreateCondBr(
+            rt.builder.CreateICmpEQ(moved, nullPtr(rt)), failed, grown);
+        rt.builder.SetInsertPoint(grown);
+        rt.builder.CreateStore(moved, fieldPtr(rt, buffer, 0));
+        storeField(buffer, 2, cappedCap);
+        rt.builder.CreateBr(done);
+        rt.builder.SetInsertPoint(done);
+        rt.builder.CreateRet(rt.builder.getTrue());
+        rt.builder.SetInsertPoint(failed);
+        rt.builder.CreateRet(rt.builder.getFalse());
+    }
+
+    // internal shrink_to_len(buffer, elem_size): realloc the
+    // {ptr, len, cap} prefix down to len (one freeable byte and
+    // cap 0 when empty, the empty-container shape). A failed
+    // shrink keeps the old allocation and cap: shrink_to_fit
+    // may reallocate and promises no exact capacity, so failure
+    // is never fatal and the container stays valid.
+    auto* shrinkFn = rt.defineInternal(
+        "claw.runtime.internal.vec_shrink", rt.voidTy,
+        {rt.ptrTy, rt.i64Ty});
+    {
+        auto* buffer = shrinkFn->getArg(0);
+        auto* elemSize = shrinkFn->getArg(1);
+        auto* entry = llvm::BasicBlock::Create(rt.context, "entry", shrinkFn);
+        auto* shrink = llvm::BasicBlock::Create(rt.context, "shrink", shrinkFn);
+        auto* done = llvm::BasicBlock::Create(rt.context, "done", shrinkFn);
+        rt.builder.SetInsertPoint(entry);
+        auto* len = loadField(buffer, 1);
+        auto* cap = loadField(buffer, 2);
+        rt.builder.CreateCondBr(
+            rt.builder.CreateICmpSGT(cap, len), shrink, done);
+        rt.builder.SetInsertPoint(shrink);
+        auto* bytes = rt.builder.CreateSelect(
+            rt.builder.CreateICmpEQ(len, i64(rt, 0)), i64(rt, 1),
+            rt.builder.CreateMul(len, elemSize));
+        auto* data = rt.builder.CreateLoad(rt.ptrTy, fieldPtr(rt, buffer, 0));
+        auto* moved = rt.builder.CreateCall(rt.reallocFn, {data, bytes});
+        auto* ok = rt.builder.CreateICmpNE(moved, nullPtr(rt));
+        rt.builder.CreateStore(
+            rt.builder.CreateSelect(ok, moved, data),
+            fieldPtr(rt, buffer, 0));
+        storeField(
+            buffer, 2, rt.builder.CreateSelect(ok, len, cap));
+        rt.builder.CreateBr(done);
+        rt.builder.SetInsertPoint(done);
+        rt.builder.CreateRetVoid();
+    }
+
+    { // vec.reserve_capacity(buffer, elem_size, elem_align,
+      // additional) -> i1: cap >= len + additional afterwards.
+        auto* fn = rt.defineRuntime(
+            "claw.runtime.vec.reserve_capacity", rt.i1Ty,
+            {rt.ptrTy, rt.i64Ty, rt.i64Ty, rt.i64Ty});
+        auto* buffer = fn->getArg(0);
+        auto* additional = fn->getArg(3);
+        auto* entry = llvm::BasicBlock::Create(rt.context, "entry", fn);
+        auto* grow = llvm::BasicBlock::Create(rt.context, "grow", fn);
+        auto* failed = llvm::BasicBlock::Create(rt.context, "failed", fn);
+        rt.builder.SetInsertPoint(entry);
+        auto* len = loadField(buffer, 1);
+        auto* bad = rt.builder.CreateOr(
+            rt.builder.CreateICmpSLT(additional, i64(rt, 0)),
+            rt.builder.CreateICmpSGT(
+                additional,
+                rt.builder.CreateSub(i64(rt, INT64_MAX), len)));
+        rt.builder.CreateCondBr(bad, failed, grow);
+        rt.builder.SetInsertPoint(grow);
+        auto* ok = rt.builder.CreateCall(
+            growToFn,
+            {buffer, fn->getArg(1), fn->getArg(2),
+             rt.builder.CreateAdd(len, additional)});
+        rt.builder.CreateRet(ok);
+        rt.builder.SetInsertPoint(failed);
+        rt.builder.CreateRet(rt.builder.getFalse());
+    }
+    { // vec.shrink(buffer, elem_size): shrink_to_fit.
+        auto* fn = rt.defineRuntime(
+            "claw.runtime.vec.shrink", rt.voidTy, {rt.ptrTy, rt.i64Ty});
+        rt.builder.SetInsertPoint(
+            llvm::BasicBlock::Create(rt.context, "entry", fn));
+        rt.builder.CreateCall(shrinkFn, {fn->getArg(0), fn->getArg(1)});
+        rt.builder.CreateRetVoid();
+    }
+    { // queue.reserve_capacity(buffer, elem_size, elem_align,
+      // additional) -> i1: room for `additional` more pushes
+      // without reallocation. Tail room counts as-is; when the
+      // head room covers the request the live range compacts
+      // (no allocation, cannot fail); otherwise grow_to
+      // head + len + additional with head preserved. False (absurd
+      // request or realloc failure) leaves the header and the
+      // live range untouched: compaction only happens on the
+      // path that needs no allocation.
+        auto* fn = rt.defineRuntime(
+            "claw.runtime.queue.reserve_capacity", rt.i1Ty,
+            {rt.ptrTy, rt.i64Ty, rt.i64Ty, rt.i64Ty});
+        auto* buffer = fn->getArg(0);
+        auto* additional = fn->getArg(3);
+        auto* entry = llvm::BasicBlock::Create(rt.context, "entry", fn);
+        auto* checkCompact =
+            llvm::BasicBlock::Create(rt.context, "check.compact", fn);
+        auto* compact = llvm::BasicBlock::Create(rt.context, "compact", fn);
+        auto* grow = llvm::BasicBlock::Create(rt.context, "grow", fn);
+        auto* done = llvm::BasicBlock::Create(rt.context, "done", fn);
+        auto* failed = llvm::BasicBlock::Create(rt.context, "failed", fn);
+        rt.builder.SetInsertPoint(entry);
+        auto* len = loadQueueField(buffer, 1);
+        auto* cap = loadQueueField(buffer, 2);
+        auto* head = loadQueueField(buffer, 3);
+        auto* tailRoom = rt.builder.CreateSub(
+            cap, rt.builder.CreateAdd(head, len));
+        rt.builder.CreateCondBr(
+            rt.builder.CreateICmpSLT(additional, i64(rt, 0)), failed,
+            checkCompact);
+        rt.builder.SetInsertPoint(checkCompact);
+        rt.builder.CreateCondBr(
+            rt.builder.CreateICmpSLE(additional, tailRoom), done, compact);
+        rt.builder.SetInsertPoint(compact);
+        // Head room covers it: len + additional <= cap, so
+        // compacting to the front makes the room without
+        // allocating. The comparison is additional <= cap - len,
+        // computed without overflow (cap >= len by invariant).
+        auto* compactCovers = rt.builder.CreateICmpSLE(
+            additional, rt.builder.CreateSub(cap, len));
+        auto* compactBlock =
+            llvm::BasicBlock::Create(rt.context, "compact.move", fn);
+        rt.builder.CreateCondBr(compactCovers, compactBlock, grow);
+        rt.builder.SetInsertPoint(compactBlock);
+        rt.builder.CreateCall(compactFn, {buffer, fn->getArg(1)});
+        rt.builder.CreateBr(done);
+        rt.builder.SetInsertPoint(grow);
+        // Growth keeps head, so the need is head + len +
+        // additional (the tail the pushes will reach), checked
+        // without overflow; compacting first would also work
+        // but a failed grow would then leave the queue moved,
+        // and try_reserve promises the queue unchanged.
+        auto* tail = rt.builder.CreateAdd(head, len);
+        auto* bad = rt.builder.CreateICmpSGT(
+            additional, rt.builder.CreateSub(i64(rt, INT64_MAX), tail));
+        auto* growBlock =
+            llvm::BasicBlock::Create(rt.context, "grow.call", fn);
+        rt.builder.CreateCondBr(bad, failed, growBlock);
+        rt.builder.SetInsertPoint(growBlock);
+        auto* ok = rt.builder.CreateCall(
+            growToFn,
+            {buffer, fn->getArg(1), fn->getArg(2),
+             rt.builder.CreateAdd(tail, additional)});
+        rt.builder.CreateRet(ok);
+        rt.builder.SetInsertPoint(done);
+        rt.builder.CreateRet(rt.builder.getTrue());
+        rt.builder.SetInsertPoint(failed);
+        rt.builder.CreateRet(rt.builder.getFalse());
+    }
+    { // queue.shrink(buffer, elem_size): compact the live
+      // range to the front (head = 0), then shrink cap to len.
+        auto* fn = rt.defineRuntime(
+            "claw.runtime.queue.shrink", rt.voidTy, {rt.ptrTy, rt.i64Ty});
+        rt.builder.SetInsertPoint(
+            llvm::BasicBlock::Create(rt.context, "entry", fn));
+        rt.builder.CreateCall(compactFn, {fn->getArg(0), fn->getArg(1)});
+        rt.builder.CreateCall(shrinkFn, {fn->getArg(0), fn->getArg(1)});
+        rt.builder.CreateRetVoid();
+    }
 }
 
 } // namespace claw::native::runtime::detail

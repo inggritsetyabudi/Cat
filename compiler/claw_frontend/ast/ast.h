@@ -464,6 +464,111 @@ struct FnDecl : public Decl {
     std::unique_ptr<BlockStmt> body;
 };
 
+// The source spelling of a parsed type, for `claw doc`
+// signatures: canonical builtin names as the parser stored
+// them, `ref`/`ref mut` (with scope) prefixes, bracket type
+// arguments, tuple and `fn(...) -> R` forms.
+inline std::string documentationTypeSpelling(const TypeNode& type) {
+    std::string text;
+    if (type.isRawForeign) {
+        text += "raw ";
+    }
+    if (!type.viewKind.empty()) {
+        text += type.viewKind;
+        if (!type.viewScope.empty()) {
+            text += "[" + type.viewScope + "]";
+        }
+        text += " ";
+    }
+    if (type.isFnType) {
+        text += "fn(";
+        for (size_t i = 0; i < type.params.size(); ++i) {
+            if (i != 0) {
+                text += ", ";
+            }
+            text += documentationTypeSpelling(*type.params[i]);
+        }
+        text += ") -> ";
+        text += type.fnReturnType
+                    ? documentationTypeSpelling(*type.fnReturnType)
+                    : "Unit";
+        return text;
+    }
+    if (type.isTuple) {
+        text += "(";
+        for (size_t i = 0; i < type.params.size(); ++i) {
+            if (i != 0) {
+                text += ", ";
+            }
+            text += documentationTypeSpelling(*type.params[i]);
+        }
+        if (type.params.size() == 1) {
+            text += ",";
+        }
+        return text + ")";
+    }
+    text += type.name;
+    if (!type.params.empty()) {
+        text += "[";
+        for (size_t i = 0; i < type.params.size(); ++i) {
+            if (i != 0) {
+                text += ", ";
+            }
+            text += documentationTypeSpelling(*type.params[i]);
+        }
+        text += "]";
+    }
+    return text;
+}
+
+// The one-line signature `claw doc` renders for a method:
+// `share fn name(self: ref mut, x: T) -> R`. The receiver
+// keeps its written form (`self`, `self: ref`, `self: ref
+// mut`); a missing return type stays missing (Unit), exactly
+// as written. Shared by the doc renderer (own module) and the
+// export summary (the spelling travels on the imported
+// binding, so a gate re-export renders the identical line).
+inline std::string documentationMethodSignature(const FnDecl& fn) {
+    std::string text = fn.isShared ? "share fn " : "fn ";
+    text += fn.name;
+    if (!fn.typeParams.empty()) {
+        text += "[";
+        for (size_t i = 0; i < fn.typeParams.size(); ++i) {
+            if (i != 0) {
+                text += ", ";
+            }
+            text += fn.typeParams[i];
+        }
+        text += "]";
+    }
+    text += "(";
+    for (size_t i = 0; i < fn.params.size(); ++i) {
+        if (i != 0) {
+            text += ", ";
+        }
+        const FnParam& param = fn.params[i];
+        if (param.isSelf) {
+            text += "self";
+            if (param.type && !param.type->viewKind.empty() &&
+                param.type->name == "Self") {
+                text += ": " + param.type->viewKind;
+            } else if (param.type && param.type->name != "Self") {
+                text += ": " + documentationTypeSpelling(*param.type);
+            }
+        } else {
+            text += param.name + ": " +
+                    (param.type
+                         ? documentationTypeSpelling(*param.type)
+                         : std::string{"Unit"});
+        }
+    }
+    text += ")";
+    if (fn.returnType) {
+        text += " -> " + documentationTypeSpelling(*fn.returnType);
+    }
+    return text;
+}
+
 struct ShapeField {
     SourceSpan span;
     bool isShared = false;

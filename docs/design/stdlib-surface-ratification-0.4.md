@@ -9,8 +9,13 @@ reserved `seek_failed`, D15 `args_lossy` Result, D16 renames,
 edition = "0.4")` stamped on all 75 items (D12), canonical lowercase
 fmt spelling, and `has_capacity` / `Map`/`Set`/`Queue` `capacity()`
 removed from the planned surface permanently. D5 collection-method
-names/semantics are ratified with implementation staged; D4/D13 are
-recorded future additive candidates. The text below is the audit and
+names/semantics are ratified and implemented end to end
+(2027-01-02: `clear`/`reserve`/`try_reserve`/`shrink_to_fit` on
+`Vec`/`Map`/`Set`/`Queue`, `truncate` on `Vec`/`Queue` only,
+`try_reserve(additional) -> Maybe[Unit]` mirroring `try_push`;
+explicit contract in the spec, changelog
+`2027-01-02-collection-capacity`); D4/D13 remain recorded future
+additive candidates, not implemented. The text below is the audit and
 recommendation record as presented for the decision. The behavior contract being ratified
 is [`spec/abstraction-surface.md`](../../spec/abstraction-surface.md);
 this document only records which names are ready to lock, which should

@@ -1,8 +1,7 @@
-fn trim(values: ref mut Vec[Int32]) {
-    values.truncate(1)
+// The Vec capacity family is live (D5) on a ref mut
+// receiver; a val Vec cannot be cleared, truncated,
+// reserved, or shrunk through a shared binding.
+fn main() {
+    val values = vec[1, 2, 3]
     values.clear()
-    values.reserve(8)
-    values.shrink_to_fit()
 }
-
-fn main() {}

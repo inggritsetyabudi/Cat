@@ -868,8 +868,20 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
             if (isContractImpl) {
                 exported.methods[method->name] = std::move(signature);
             } else {
-                summary.sharedItems[impl->typeName]
-                    .exportedMethods[method->name] = std::move(signature);
+                auto& owner = summary.sharedItems[impl->typeName];
+                owner.exportedMethods[method->name] =
+                    std::move(signature);
+                // The method's documentation travels with the
+                // type, in declaration order, so `claw doc` on
+                // an importer or a library gate renders it
+                // under its owner exactly as the defining
+                // module does.
+                owner.exportedMethodDocs.push_back(
+                    ExportedMethodDocumentation{
+                        method->name,
+                        documentationMethodSignature(*method),
+                        method->documentation,
+                        method->compatMetadata()});
             }
         }
 

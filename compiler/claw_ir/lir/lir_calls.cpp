@@ -30,9 +30,14 @@ bool isKnownBuiltinMethod(std::string_view name) {
         "span",
         "try_span",
         "capacity",
+        // Capacity family (D5): proven-safe like push/pop;
+        // reserve aborts on OOM through the runtime fatal, it
+        // carries no bounds defect.
         "reserve",
+        "try_reserve",
         "shrink_to_fit",
         "clear",
+        "truncate",
         "alloc",
         "try_alloc",
         "push",

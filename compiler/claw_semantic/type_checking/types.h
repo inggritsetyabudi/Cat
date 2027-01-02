@@ -1285,6 +1285,21 @@ std::optional<size_t> fixedArrayByteSize(
     size_t elementSizeBytes,
     const TargetSpec& target);
 
+// One exported inherent method's documentation, carried on
+// the owning type's binding in source order so `claw doc`
+// renders the method under its owner with the identical
+// signature line, `///`, and dating metadata written at the
+// origin -- including through a library gate re-export. The
+// signature is the AST spelling (parameter names and the
+// receiver form included), which the resolved
+// FunctionSignature alone no longer knows.
+struct ExportedMethodDocumentation {
+    std::string name;
+    std::string signature;
+    std::optional<std::string> documentation;
+    compat::CompatMetadata compat;
+};
+
 struct ImportedBinding {
     std::string name;
     SymbolKind kind = SymbolKind::Module;
@@ -1301,6 +1316,10 @@ struct ImportedBinding {
     // when the contract itself is shared (or builtin): a private
     // contract must not leak through a shared shape.
     std::unordered_map<std::string, FunctionSignature> exportedMethods;
+    // The same inherent `share fn` methods' documentation, in
+    // declaration order (the map above is keyed for lookup and
+    // loses both order and the `///`).
+    std::vector<ExportedMethodDocumentation> exportedMethodDocs;
     std::optional<ChoiceInfo> choiceInfo;
     std::optional<ContractInfo> contractInfo;
     std::vector<ExportedContractImpl> exportedContractImpls;
