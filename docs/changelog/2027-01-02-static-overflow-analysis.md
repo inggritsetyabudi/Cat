@@ -27,3 +27,20 @@ so a proof at one call site cannot relax another. Delayed
 widening keeps modulo-accumulator bounds. The loop benchmark's
 accumulation add now loses its guard through the closure
 summary; fib's recursive add keeps it.
+
+Correction (same day, audit finding): the accumulator cap was
+unsound for a long literal scan whose mathematical bound leaves
+the accumulator type (`total = total + 100000` over `0..100000`
+in Int32 wrapped silently instead of trapping). The capped
+variable was exempt from widening yet only met with its cap, so
+the header interval advanced one increment per dataflow
+iteration; the 64-iteration budget expired unconverged and
+marking still ran on the too-narrow state. The cap is now only
+claimed when the bound fits the type, the store is the
+variable's only mutation, the init is a proven constant, the
+scan cannot be re-entered, and the increment interval is proven
+per iteration; capped variables widen straight to the bound,
+and an unconverged analysis marks nothing and reports no return
+summary. Regression traps cover the literal, neighbouring
+multiply, double-store, reassign-before-scan, and re-entered
+scan forms in debug and release.
