@@ -74,17 +74,20 @@ private:
     size_t line = 1;
     size_t column = 1;
     size_t braceDepth = 0;
-    // One entry per open brace: whether that brace opened an
-    // `implements` block. A `///` documentation comment is a
-    // token only where it can attach -- at top level (depth 0)
-    // and directly inside an `implements` block (depth 1, above
-    // a method); everywhere else (a method body, a shape or
-    // contract body, a nested block) it stays an ordinary line
-    // comment, exactly as before method documentation existed.
-    std::vector<bool> braceIsImplementsBlock;
-    // Set by a top-level `implements` keyword; the next `{`
-    // consumes it and opens the method block.
-    bool pendingImplementsBlock = false;
+    // One entry per open brace: whether that brace opened a
+    // declaration body whose members can carry documentation
+    // (`implements` methods, `contract` methods, `shape`
+    // fields, `choice` variants). A `///` documentation
+    // comment is a token only where it can attach -- at top
+    // level (depth 0) and directly inside such a body
+    // (depth 1, above a member); everywhere else (a method
+    // body, a nested block) it stays an ordinary line
+    // comment, exactly as before member documentation existed.
+    std::vector<bool> braceIsDocBlock;
+    // Set by a top-level `implements`/`contract`/`shape`/
+    // `choice` keyword; the next `{` consumes it and opens
+    // the member body.
+    bool pendingDocBlock = false;
     bool unterminatedBlockComment = false;
     size_t unterminatedBlockCommentLine = 1;
     size_t unterminatedBlockCommentColumn = 1;
@@ -108,7 +111,8 @@ private:
     // recorded once for tokenize() to surface as an Error.
     void consumeCommentChar();
     // Whether a `///` here can attach to a declaration (top
-    // level) or a method (directly inside `implements`).
+    // level) or a member (directly inside a declaration
+    // body).
     bool documentationCommentAllowed() const;
     Token readDocComment();
 

@@ -1285,19 +1285,28 @@ std::optional<size_t> fixedArrayByteSize(
     size_t elementSizeBytes,
     const TargetSpec& target);
 
-// One exported inherent method's documentation, carried on
-// the owning type's binding in source order so `claw doc`
-// renders the method under its owner with the identical
-// signature line, `///`, and dating metadata written at the
-// origin -- including through a library gate re-export. The
-// signature is the AST spelling (parameter names and the
-// receiver form included), which the resolved
-// FunctionSignature alone no longer knows.
+// One exported member's documentation, carried on the
+// owning item's binding in source order so `claw doc`
+// renders the member under its owner with the identical
+// signature, `///`, and dating metadata written at the
+// origin -- including through a library gate re-export.
+// Members are inherent `share fn` methods, contract methods,
+// contract-implementation methods, `share` shape fields, and
+// choice variants. The signature is the AST spelling
+// (parameter names, the receiver form, an `implements`
+// header with its bound clause, or an owner header above a
+// field/variant), which the resolved FunctionSignature alone
+// no longer knows.
 struct ExportedMethodDocumentation {
     std::string name;
     std::string signature;
     std::optional<std::string> documentation;
     compat::CompatMetadata compat;
+    // Heading after `Owner.`: the member name, or
+    // `method (Contract)` for a contract implementation, so
+    // it never reads as an inherent callable. Empty means
+    // the plain name.
+    std::string heading;
 };
 
 struct ImportedBinding {
@@ -1316,9 +1325,11 @@ struct ImportedBinding {
     // when the contract itself is shared (or builtin): a private
     // contract must not leak through a shared shape.
     std::unordered_map<std::string, FunctionSignature> exportedMethods;
-    // The same inherent `share fn` methods' documentation, in
-    // declaration order (the map above is keyed for lookup and
-    // loses both order and the `///`).
+    // The exported members' documentation (inherent share
+    // methods, contract methods, contract-implementation
+    // methods, share fields, variants), in declaration
+    // order; the lookup maps above lose both order and the
+    // `///`.
     std::vector<ExportedMethodDocumentation> exportedMethodDocs;
     std::optional<ChoiceInfo> choiceInfo;
     std::optional<ContractInfo> contractInfo;

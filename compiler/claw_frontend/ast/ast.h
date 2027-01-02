@@ -521,6 +521,32 @@ inline std::string documentationTypeSpelling(const TypeNode& type) {
     return text;
 }
 
+// The bound clause `claw doc` spells after a signature or an
+// `implements` header: ` with T: Show, T: Default`, the one
+// spelling the parser accepts (comma list, a parameter may
+// repeat). Empty when there are no bounds.
+inline std::string documentationBoundsSpelling(
+    const std::vector<TypeBound>& bounds) {
+    std::string text;
+    for (size_t i = 0; i < bounds.size(); ++i) {
+        text += i == 0 ? " with " : ", ";
+        text += bounds[i].param + ": " + bounds[i].contract;
+        if (!bounds[i].contractArgs.empty()) {
+            text += "[";
+            for (size_t j = 0; j < bounds[i].contractArgs.size();
+                 ++j) {
+                if (j != 0) {
+                    text += ", ";
+                }
+                text += documentationTypeSpelling(
+                    *bounds[i].contractArgs[j]);
+            }
+            text += "]";
+        }
+    }
+    return text;
+}
+
 // The one-line signature `claw doc` renders for a method:
 // `share fn name(self: ref mut, x: T) -> R`. The receiver
 // keeps its written form (`self`, `self: ref`, `self: ref
@@ -566,6 +592,7 @@ inline std::string documentationMethodSignature(const FnDecl& fn) {
     if (fn.returnType) {
         text += " -> " + documentationTypeSpelling(*fn.returnType);
     }
+    text += documentationBoundsSpelling(fn.bounds);
     return text;
 }
 
@@ -574,6 +601,11 @@ struct ShapeField {
     bool isShared = false;
     std::string name;
     std::unique_ptr<TypeNode> type;
+    // `///` directly above the field inside the shape body;
+    // renders under a share shape when the field itself is
+    // `share` (a private field is not public surface).
+    std::optional<std::string> documentation;
+    SourceSpan documentationSpan;
 };
 
 struct ShapeDecl : public Decl {
@@ -588,6 +620,11 @@ struct ChoiceVariant {
     SourceSpan span;
     std::string tag;
     std::vector<FnParam> payloads;
+    // `///` directly above the variant inside the choice
+    // body; renders under a share choice (every variant of a
+    // share choice is public surface).
+    std::optional<std::string> documentation;
+    SourceSpan documentationSpan;
 };
 
 struct ChoiceDecl : public Decl {
@@ -625,6 +662,105 @@ struct ContractDecl : public Decl {
     std::vector<std::string> typeParams;
     std::vector<std::unique_ptr<FnDecl>> methods;
 };
+
+// The owner header line `claw doc` spells above a member
+// signature so generic parameters are never unexplained:
+// `shape Box[T]`, `choice Mode`, `contract Greeter[T]`
+// (with the `share` the reader must write to name it).
+inline std::string documentationOwnerHeader(
+    const std::string& kind, const std::string& name,
+    const std::vector<std::string>& typeParams, bool isShared) {
+    std::string text = isShared ? "share " : "";
+    text += kind + " " + name;
+    if (!typeParams.empty()) {
+        text += "[";
+        for (size_t i = 0; i < typeParams.size(); ++i) {
+            if (i != 0) {
+                text += ", ";
+            }
+            text += typeParams[i];
+        }
+        text += "]";
+    }
+    return text;
+}
+
+// The `implements` header `claw doc` spells above a method
+// whose block carries context the method line alone cannot
+// say: a contract (`implements Widget with Greeter`), target
+// arguments (`implements Box[T]`, `implements Box[Int32]`),
+// and the generic bound clause (`with T: Greeter`).
+inline std::string documentationImplementsHeader(
+    const ImplementsDecl& impl) {
+    std::string text = "implements " + impl.typeName;
+    if (!impl.targetArgs.empty()) {
+        text += "[";
+        for (size_t i = 0; i < impl.targetArgs.size(); ++i) {
+            if (i != 0) {
+                text += ", ";
+            }
+            text += documentationTypeSpelling(*impl.targetArgs[i]);
+        }
+        text += "]";
+    }
+    if (impl.contractName.has_value()) {
+        text += " with " + *impl.contractName;
+        if (!impl.contractArgs.empty()) {
+            text += "[";
+            for (size_t i = 0; i < impl.contractArgs.size(); ++i) {
+                if (i != 0) {
+                    text += ", ";
+                }
+                text +=
+                    documentationTypeSpelling(*impl.contractArgs[i]);
+            }
+            text += "]";
+        }
+    }
+    text += documentationBoundsSpelling(impl.bounds);
+    return text;
+}
+
+// Whether an inherent method's block needs its header spelled
+// (generic target, concrete instantiation, or bounds); a
+// plain `implements Widget` header says nothing the owner
+// heading does not.
+inline bool documentationImplementsHeaderNeeded(
+    const ImplementsDecl& impl) {
+    return impl.contractName.has_value() ||
+           !impl.targetArgs.empty() || !impl.bounds.empty();
+}
+
+// The field line `claw doc` renders: `share size: Int32`.
+inline std::string documentationFieldSignature(
+    const ShapeField& field) {
+    std::string text = field.isShared ? "share " : "";
+    text += field.name + ": " +
+            (field.type ? documentationTypeSpelling(*field.type)
+                        : std::string{"Unit"});
+    return text;
+}
+
+// The variant line `claw doc` renders: `off(Int32)`, or the
+// bare tag for a payload-less variant.
+inline std::string documentationVariantSignature(
+    const ChoiceVariant& variant) {
+    std::string text = variant.tag;
+    if (!variant.payloads.empty()) {
+        text += "(";
+        for (size_t i = 0; i < variant.payloads.size(); ++i) {
+            if (i != 0) {
+                text += ", ";
+            }
+            const FnParam& payload = variant.payloads[i];
+            text += payload.type
+                        ? documentationTypeSpelling(*payload.type)
+                        : std::string{"Unit"};
+        }
+        text += ")";
+    }
+    return text;
+}
 
 struct StaticDecl : public Decl {
     std::string name;

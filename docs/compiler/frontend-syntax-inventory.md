@@ -317,7 +317,7 @@ the field `owner.map` stays allowed).
 | ID | Form (source) | Parser | Sema+Own | HIR | MIR→LIR | Dead | Diag | Evidence / notes |
 |---|---|---|---|---|---|---|---|---|
 | F-LEX-01 | comments `//`, nested block `/* */` | ● | — | — | — | — | CAT0001 | `lexer_nested_valid.cat`, `lexer_unterminated_*.cat`, `compiler/claw_tests/semantic/run_lexer_comment_tests.py` |
-| F-LEX-02 | doc comment `///` attached to the following declaration (PRD §12) | ● | ◐ | ○ | ○ | — | CAT0007 | `revise_doc_comments.cat`; non-share/no-declaration warnings; HIR/MIR carry no documentation (claw doc is single-file parse-only, STATUS) |
+| F-LEX-02 | doc comment `///` attached to the following declaration or member (PRD §12) | ● | ◐ | ○ | ○ | — | CAT0007 | `revise_doc_comments.cat`; non-share/private-member/no-declaration warnings; HIR/MIR carry no documentation (claw doc renders share members incl. contract/field/variant, STATUS) |
 | F-LEX-03 | identifiers + case rules (PRD §4): types capital, others lowercase, user variants lowercase, Ok/Fail/Some/None capital | ● | ● | — | — | — | CAT01xx | `revise_name_case.cat`, `revise_bad_case_*.cat`, `revise_bad_binding_true.cat`, `revise_bad_binding_false.cat`, `revise_bad_variant_true.cat` |
 | F-LEX-04 | closed-list case-insensitive scalars + Int/UInt/Float aliases (PRD §4) | ● | ● | ◐ | ● | — | CAT01xx | `revise_builtin_type_name_case.cat`, `revise_bad_builtin_*_case.cat`; HIR prints the canonical sema type |
 | F-LEX-05 | integer literals decimal/0x/0b/0o, `_` separators, `_Type` suffix (PRD §11) | ● | ● | ● | ● | — | CAT0001/CAT01xx | `revise_integer_radix_literals.cat`, `revise_numeric_literals.cat`, `revise_bad_integer_*.cat` (radix digits, separators, unknown suffix, per-width overflow) |

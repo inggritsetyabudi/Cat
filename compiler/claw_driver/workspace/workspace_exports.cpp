@@ -571,6 +571,26 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
                     info.sharedFields.insert(field.name);
                 }
             }
+            // Share fields are public surface: their
+            // documentation travels with the shape, in
+            // declaration order, ahead of its methods.
+            const std::string shapeHeader =
+                documentationOwnerHeader("shape", shape->name,
+                                         shape->typeParams,
+                                         shape->isShared);
+            for (const auto& field : shape->fields) {
+                if (!field.isShared) {
+                    continue;
+                }
+                binding.exportedMethodDocs.push_back(
+                    ExportedMethodDocumentation{
+                        field.name,
+                        shapeHeader + "\n" +
+                            documentationFieldSignature(field),
+                        field.documentation,
+                        compat::CompatMetadata{},
+                        ""});
+            }
             binding.shapeInfo = std::move(info);
             summary.sharedItems[shape->name] = std::move(binding);
             continue;
@@ -602,6 +622,23 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
                 }
                 info.variants[variant.tag] = std::move(variantInfo);
                 info.variantOrder.push_back(variant.tag);
+            }
+            // Every variant of a share choice is public
+            // surface: documentation travels with the choice,
+            // in declaration order, ahead of its methods.
+            const std::string choiceHeader =
+                documentationOwnerHeader("choice", choice->name,
+                                         choice->typeParams,
+                                         choice->isShared);
+            for (const auto& variant : choice->variants) {
+                binding.exportedMethodDocs.push_back(
+                    ExportedMethodDocumentation{
+                        variant.tag,
+                        choiceHeader + "\n" +
+                            documentationVariantSignature(variant),
+                        variant.documentation,
+                        compat::CompatMetadata{},
+                        ""});
             }
             binding.choiceInfo = std::move(info);
             summary.sharedItems[choice->name] = std::move(binding);
@@ -678,6 +715,22 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
                 signature.compat = method->compatMetadata();
                 info.methods[method->name] = signature;
                 info.methodOrder.push_back(method->name);
+                // Contract methods are the contract's public
+                // surface: documentation travels with it, in
+                // declaration order, ahead of any
+                // implementation methods attached below.
+                binding.exportedMethodDocs.push_back(
+                    ExportedMethodDocumentation{
+                        method->name,
+                        documentationOwnerHeader(
+                            "contract", contract->name,
+                            contract->typeParams,
+                            contract->isShared) +
+                            "\n" +
+                            documentationMethodSignature(*method),
+                        method->documentation,
+                        method->compatMetadata(),
+                        ""});
             }
             binding.contractInfo = std::move(info);
             summary.sharedItems[contract->name] = std::move(binding);
@@ -865,23 +918,52 @@ ProjectLoader::ExportSummary ProjectLoader::buildExportSummary(const LoadedUnit&
             signature.compat = method->compatMetadata();
             signature.identity =
                 moduleName + "::" + impl->typeName + "." + method->name;
+            // The method's documentation travels with its
+            // owner(s), in declaration order, so `claw doc`
+            // on an importer or a library gate renders it
+            // exactly as the defining module does. A generic
+            // or contract block spells its `implements`
+            // header (target arguments and bound clause)
+            // above the method line.
+            std::string docSignature =
+                documentationMethodSignature(*method);
+            if (documentationImplementsHeaderNeeded(*impl)) {
+                docSignature =
+                    documentationImplementsHeader(*impl) + "\n" +
+                    docSignature;
+            }
             if (isContractImpl) {
                 exported.methods[method->name] = std::move(signature);
+                // A contract implementation's documentation
+                // attaches to its shared type, or to its
+                // shared contract when the type is not a
+                // shared item -- the same primary owner the
+                // defining module renders under, so a gate
+                // re-exporting both shows it once, identically.
+                const std::string docOwner =
+                    targetIsSharedType
+                        ? impl->typeName
+                        : attachItems.front();
+                summary.sharedItems[docOwner]
+                    .exportedMethodDocs.push_back(
+                        ExportedMethodDocumentation{
+                            method->name,
+                            docSignature,
+                            method->documentation,
+                            method->compatMetadata(),
+                            method->name + " (" +
+                                *impl->contractName + ")"});
             } else {
                 auto& owner = summary.sharedItems[impl->typeName];
                 owner.exportedMethods[method->name] =
                     std::move(signature);
-                // The method's documentation travels with the
-                // type, in declaration order, so `claw doc` on
-                // an importer or a library gate renders it
-                // under its owner exactly as the defining
-                // module does.
                 owner.exportedMethodDocs.push_back(
                     ExportedMethodDocumentation{
                         method->name,
-                        documentationMethodSignature(*method),
+                        docSignature,
                         method->documentation,
-                        method->compatMetadata()});
+                        method->compatMetadata(),
+                        ""});
             }
         }
 
