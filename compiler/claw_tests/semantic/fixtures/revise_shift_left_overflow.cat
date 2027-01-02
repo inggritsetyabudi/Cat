@@ -8,3 +8,7 @@ fn main() -> Int32 {
     println(compound)
     return 0
 }
+
+share fn shift_unknown(value: UInt8, count: UInt8) -> UInt8 {
+    return value << count
+}
