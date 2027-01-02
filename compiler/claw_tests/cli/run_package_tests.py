@@ -187,6 +187,8 @@ def main():  # run_package_tests.py fixture+runner in one
         r = run(claw, "doc", str(base / "gate"))
         req(r.returncode == 0 and r.stderr == "" and r.stdout ==
             "Re-exported point.\n\n# Point\n\nA point.\n\n"
+            "## Point.x\n\n```cat\nshare shape Point\n"
+            "share x: Int32\n```\n\n"
             "# make\n\nMakes one.\n",
             "doc re-export-only gate exact, entry=lib.cat wins over main.cat", r)
         # Application entry: lib.cat beside main.cat is not the entry.

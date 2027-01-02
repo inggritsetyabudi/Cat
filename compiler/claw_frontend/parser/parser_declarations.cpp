@@ -914,6 +914,21 @@ std::unique_ptr<Decl> Parser::parseDeclaration() {
         auto shape = parseShapeDeclaration(isViewShape);
         shape->isShared = isShared;
         shape->annotations = annotations;
+        if (activeDocWarnings) {
+            for (const auto& field : shape->fields) {
+                if (field.documentation.has_value() &&
+                    !(shape->isShared && field.isShared)) {
+                    Diagnostic warning{
+                        "doc",
+                        "Documentation comment on non-share field '" +
+                            field.name +
+                            "' will not be included by `claw doc`.",
+                        field.documentationSpan};
+                    warning.severity = DiagnosticSeverity::Warning;
+                    activeDocWarnings->push_back(std::move(warning));
+                }
+            }
+        }
         if (shape->hasAnnotation("constructor")) {
             if (shape->isViewShape || !shape->typeParams.empty()) {
                 throw DiagnosticError(
@@ -1010,6 +1025,21 @@ std::unique_ptr<Decl> Parser::parseDeclaration() {
         auto choice = parseChoiceDeclaration();
         choice->isShared = isShared;
         choice->annotations = std::move(annotations);
+        if (!choice->isShared && activeDocWarnings) {
+            for (const auto& variant : choice->variants) {
+                if (variant.documentation.has_value()) {
+                    Diagnostic warning{
+                        "doc",
+                        "Documentation comment on variant '" +
+                            variant.tag + "' of non-share choice '" +
+                            choice->name +
+                            "' will not be included by `claw doc`.",
+                        variant.documentationSpan};
+                    warning.severity = DiagnosticSeverity::Warning;
+                    activeDocWarnings->push_back(std::move(warning));
+                }
+            }
+        }
         return choice;
     }
     if (isViewShape) {
@@ -1038,6 +1068,22 @@ std::unique_ptr<Decl> Parser::parseDeclaration() {
         auto contract = parseContractDeclaration();
         contract->isShared = isShared;
         contract->annotations = std::move(annotations);
+        if (!contract->isShared && activeDocWarnings) {
+            for (const auto& method : contract->methods) {
+                if (method->documentation.has_value()) {
+                    Diagnostic warning{
+                        "doc",
+                        "Documentation comment on method '" +
+                            method->name +
+                            "' of non-share contract '" +
+                            contract->name +
+                            "' will not be included by `claw doc`.",
+                        method->documentationSpan};
+                    warning.severity = DiagnosticSeverity::Warning;
+                    activeDocWarnings->push_back(std::move(warning));
+                }
+            }
+        }
         return contract;
     }
     if (match(TokenKind::KwStatic)) {
@@ -1220,7 +1266,27 @@ std::unique_ptr<ShapeDecl> Parser::parseShapeDeclaration(bool isViewShape) {
 
     consume(TokenKind::LBrace, "Expected '{' to start shape body");
     while (!check(TokenKind::RBrace) && !isAtEnd()) {
+        // A `///` directly above a field documents that field
+        // (the lexer only produces the token at top level and
+        // directly inside a declaration body).
+        std::optional<std::string> documentation;
+        SourceSpan documentationSpan;
+        collectDocumentation(documentation, documentationSpan);
+        if (check(TokenKind::RBrace) || isAtEnd()) {
+            if (documentation.has_value() && activeDocWarnings) {
+                Diagnostic warning{
+                    "doc",
+                    "Documentation comment has no following "
+                    "field declaration.",
+                    documentationSpan};
+                warning.severity = DiagnosticSeverity::Warning;
+                activeDocWarnings->push_back(std::move(warning));
+            }
+            break;
+        }
         ShapeField field;
+        field.documentation = documentation;
+        field.documentationSpan = documentationSpan;
         field.isShared = match(TokenKind::KwShare);
         consumeNameToken("Expected field name");
         field.span = spanFromToken(previous());
@@ -1331,13 +1397,14 @@ std::unique_ptr<ImplementsDecl> Parser::parseImplementsDeclaration() {
         fn->documentation = documentation;
         fn->documentationSpan = documentationSpan;
         if (documentation.has_value() && !methodShared &&
+            !impl->contractName.has_value() &&
             activeDocWarnings) {
             // Same rule as a top-level non-share declaration:
             // the comment would silently never render, so warn.
             // A contract implementation's methods are non-share
-            // by construction (the unit exports with its shape
-            // and contract), so a `///` there warns too; the
-            // contract's own documentation is the surface.
+            // by construction but render under their type (or
+            // contract) when that surface is shared, so a `///`
+            // there is documentation, not an orphan.
             Diagnostic warning{
                 "doc",
                 "Documentation comment on non-share method '" +
@@ -1364,13 +1431,46 @@ std::unique_ptr<ContractDecl> Parser::parseContractDeclaration() {
 
     consume(TokenKind::LBrace, "Expected '{' to start contract body");
     while (!check(TokenKind::RBrace) && !isAtEnd()) {
-        std::vector<Annotation> annotations = parseAnnotations();
+        // A `///` directly above a contract method documents
+        // that method; annotations may sit between the
+        // comment and the method, as in `implements`.
+        std::optional<std::string> documentation;
+        SourceSpan documentationSpan;
+        std::vector<Annotation> annotations;
+        while (true) {
+            if (collectDocumentation(documentation,
+                                     documentationSpan)) {
+                continue;
+            }
+            if (check(TokenKind::At)) {
+                auto more = parseAnnotations();
+                annotations.insert(annotations.end(),
+                                   std::make_move_iterator(more.begin()),
+                                   std::make_move_iterator(more.end()));
+                continue;
+            }
+            break;
+        }
+        if (check(TokenKind::RBrace) || isAtEnd()) {
+            if (documentation.has_value() && activeDocWarnings) {
+                Diagnostic warning{
+                    "doc",
+                    "Documentation comment has no following "
+                    "method declaration.",
+                    documentationSpan};
+                warning.severity = DiagnosticSeverity::Warning;
+                activeDocWarnings->push_back(std::move(warning));
+            }
+            break;
+        }
         if (!match(TokenKind::KwFn)) {
             failAtCurrent("Expected 'fn' inside 'contract' block");
         }
         validateAnnotations(annotations, "method");
         auto fn = parseFnDeclaration(false);
         fn->annotations = std::move(annotations);
+        fn->documentation = documentation;
+        fn->documentationSpan = documentationSpan;
         if (fn->body) {
             throw DiagnosticError(
                 "Parsing failed.",
@@ -1400,7 +1500,26 @@ std::unique_ptr<ChoiceDecl> Parser::parseChoiceDeclaration() {
 
     consume(TokenKind::LBrace, "Expected '{' to start choice body");
     while (!check(TokenKind::RBrace) && !isAtEnd()) {
+        // A `///` directly above a variant documents that
+        // variant.
+        std::optional<std::string> documentation;
+        SourceSpan documentationSpan;
+        collectDocumentation(documentation, documentationSpan);
+        if (check(TokenKind::RBrace) || isAtEnd()) {
+            if (documentation.has_value() && activeDocWarnings) {
+                Diagnostic warning{
+                    "doc",
+                    "Documentation comment has no following "
+                    "variant declaration.",
+                    documentationSpan};
+                warning.severity = DiagnosticSeverity::Warning;
+                activeDocWarnings->push_back(std::move(warning));
+            }
+            break;
+        }
         ChoiceVariant variant;
+        variant.documentation = documentation;
+        variant.documentationSpan = documentationSpan;
         if (!matchNameOrKeyword()) {
             failAtCurrent("Expected variant tag");
         }
