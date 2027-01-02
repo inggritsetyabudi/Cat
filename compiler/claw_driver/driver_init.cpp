@@ -604,6 +604,7 @@ int runInitCommand(int argc, char** argv) {
             fs::remove(manifest, removeEc);
         }
         if (wroteEntry) {
+            std::error_code removeEc;
             fs::remove(entry, removeEc);
         }
         rollbackDirs();

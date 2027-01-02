@@ -18,8 +18,18 @@
 namespace claw::native::runtime {
 namespace {
 
+// Host triple: the runtime IR is emitted for the host the
+// compiler runs on (GNU/Linux x86_64 proven; Windows x86_64
+// MSVC/UCRT the expanding second target). The manifest names
+// the host, and validateRuntimeTarget refuses any other
+// triple -- no silent cross-target runtime.
+#if defined(_WIN32)
+constexpr std::string_view kTargetTriple = "x86_64-pc-windows-msvc";
+constexpr std::string_view kAbi = "msvc";
+#else
 constexpr std::string_view kTargetTriple = "x86_64-unknown-linux-gnu";
 constexpr std::string_view kAbi = "gnu";
+#endif
 constexpr std::string_view kVersion = "native-runtime-ir-1";
 
 } // namespace
@@ -38,10 +48,11 @@ void validateRuntimeTarget(std::string_view expectedTargetTriple) {
             std::string(expectedTargetTriple) +
             "'. No fallback was attempted; rebuild Claw for this target.");
     }
-    if (manifest.abi != "gnu") {
+    if (manifest.abi != "gnu" && manifest.abi != "msvc") {
         throw std::runtime_error(
             "Cat runtime IR ABI '" + std::string(manifest.abi) +
-            "' is not the validated glibc (gnu) ABI. No fallback was attempted.");
+            "' is not a validated ABI (glibc gnu or MSVC/UCRT). "
+            "No fallback was attempted.");
     }
 }
 

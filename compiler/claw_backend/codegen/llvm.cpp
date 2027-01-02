@@ -20,9 +20,9 @@ std::string_view nativeTargetTriple() noexcept {
 #endif
 #elif defined(_WIN32)
 #if defined(__aarch64__) || defined(_M_ARM64)
-    return "aarch64-w64-windows-gnu";
+    return "aarch64-pc-windows-msvc";
 #else
-    return "x86_64-w64-windows-gnu";
+    return "x86_64-pc-windows-msvc";
 #endif
 #elif defined(__linux__)
 #if defined(__aarch64__)

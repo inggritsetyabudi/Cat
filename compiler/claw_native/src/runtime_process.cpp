@@ -47,8 +47,10 @@ void addProcessDefinitions(RuntimeIr& rt) {
 
     auto* strlenFn = rt.declareLibc("strlen", rt.i64Ty, {rt.ptrTy});
     auto* getenvFn = rt.declareLibc("getenv", rt.ptrTy, {rt.ptrTy});
-    auto* getcwdFn = rt.declareLibc("getcwd", rt.ptrTy, {rt.ptrTy, rt.i64Ty});
-    auto* errnoLocationFn = rt.declareLibc("__errno_location", rt.ptrTy, {});
+    auto* getcwdFn = rt.declareLibc(
+        rt.windows ? "_getcwd" : "getcwd", rt.ptrTy, {rt.ptrTy, rt.i64Ty});
+    auto* errnoLocationFn = rt.declareLibc(
+        rt.windows ? "_errno" : "__errno_location", rt.ptrTy, {});
     auto* exitFn = rt.declareLibc("exit", rt.voidTy, {rt.i32Ty});
 
     // copy_out(src, buf, cap) -> i64: the shared copy contract.
@@ -89,6 +91,14 @@ void addProcessDefinitions(RuntimeIr& rt) {
     // claw_process_capture(argc, argv): called once by the
     // native entry wrapper before the stack guard's user code.
     // A negative argc or null argv records "unavailable" (-1).
+    // Windows UCRT text mode would translate \n to \r\n on
+    // stdout/stderr, corrupting exact print and write_binary
+    // bytes. Cat output is bytes: capture switches fds 1/2 to
+    // _O_BINARY explicitly, once, before user code.
+    llvm::Function* setmodeFn = nullptr;
+    if (rt.windows) {
+        setmodeFn = rt.declareLibc("_setmode", rt.i32Ty, {rt.i32Ty, rt.i32Ty});
+    }
     auto* capture = rt.defineRuntime(
         "claw_process_capture", rt.voidTy, {rt.i32Ty, rt.ptrTy});
     {
@@ -97,6 +107,12 @@ void addProcessDefinitions(RuntimeIr& rt) {
         auto* unavailable =
             llvm::BasicBlock::Create(rt.context, "unavailable", capture);
         rt.builder.SetInsertPoint(entry);
+        if (setmodeFn != nullptr) {
+            rt.builder.CreateCall(setmodeFn, {llvm::ConstantInt::get(rt.i32Ty, 1),
+                                              llvm::ConstantInt::get(rt.i32Ty, 0x8000)});
+            rt.builder.CreateCall(setmodeFn, {llvm::ConstantInt::get(rt.i32Ty, 2),
+                                              llvm::ConstantInt::get(rt.i32Ty, 0x8000)});
+        }
         auto* argc = capture->getArg(0);
         auto* argv = capture->getArg(1);
         auto* usable = rt.builder.CreateAnd(

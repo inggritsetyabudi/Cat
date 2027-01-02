@@ -5,6 +5,7 @@
 #include <llvm/IR/Function.h>
 #include <llvm/IR/GlobalVariable.h>
 #include <llvm/IR/Type.h>
+#include <llvm/TargetParser/Triple.h>
 
 namespace claw::native::runtime::detail {
 namespace {
@@ -55,10 +56,15 @@ RuntimeIr::RuntimeIr(llvm::Module& moduleRef)
     abortFn = declareLibc("abort", voidTy, {});
     abortFn->addFnAttr(llvm::Attribute::NoReturn);
 
-    stdoutVar = new llvm::GlobalVariable(
-        module, ptrTy, false, llvm::GlobalValue::ExternalLinkage, nullptr, "stdout");
-    stderrVar = new llvm::GlobalVariable(
-        module, ptrTy, false, llvm::GlobalValue::ExternalLinkage, nullptr, "stderr");
+    windows = module.getTargetTriple().isOSWindows();
+    if (windows) {
+        iobFn = declareLibc("__acrt_iob_func", ptrTy, {i32Ty});
+    } else {
+        stdoutVar = new llvm::GlobalVariable(
+            module, ptrTy, false, llvm::GlobalValue::ExternalLinkage, nullptr, "stdout");
+        stderrVar = new llvm::GlobalVariable(
+            module, ptrTy, false, llvm::GlobalValue::ExternalLinkage, nullptr, "stderr");
+    }
 
     // Private helpers first so family definitions can call them.
     writeBytesFn = defineInternal("claw.runtime.internal.write_bytes", voidTy, {ptrTy, i64Ty});
@@ -167,12 +173,16 @@ RuntimeIr::RuntimeIr(llvm::Module& moduleRef)
         builder.CreateCall(fflushFn, {loadStdout()});
         builder.CreateRetVoid();
     }
-    { // fatal(message): fputs(message, stderr); fflush(stderr); abort().
+    { // fatal(message): fputs(message, stderr); fflush(stderr);
+      // abort(). On Windows UCRT abort() fast-fails with
+      // 0xC0000409 instead of a plain exit code, so the fatal
+      // path exits 134 (128+SIGABRT, the Linux form) through
+      // ExitProcess for one exact contract on both targets.
         auto* entry = llvm::BasicBlock::Create(context, "entry", fatalFn);
         builder.SetInsertPoint(entry);
         builder.CreateCall(fputsFn, {fatalFn->getArg(0), loadStderr()});
         builder.CreateCall(fflushFn, {loadStderr()});
-        builder.CreateCall(abortFn, {});
+        emitAbort();
         builder.CreateUnreachable();
     }
 }
@@ -187,16 +197,31 @@ llvm::Value* RuntimeIr::cstr(const std::string& text) {
 }
 
 llvm::Value* RuntimeIr::loadStdout() {
+    if (windows) {
+        return builder.CreateCall(
+            iobFn, {llvm::ConstantInt::get(i32Ty, 1)}, "stdout");
+    }
     return builder.CreateLoad(ptrTy, stdoutVar, "stdout");
 }
 
 llvm::Value* RuntimeIr::loadStderr() {
+    if (windows) {
+        return builder.CreateCall(
+            iobFn, {llvm::ConstantInt::get(i32Ty, 2)}, "stderr");
+    }
     return builder.CreateLoad(ptrTy, stderrVar, "stderr");
 }
 
 llvm::Function* RuntimeIr::declareLibc(const char* name, llvm::Type* result,
                                        std::vector<llvm::Type*> params,
                                        bool variadic) {
+    // Reuse an existing declaration of the same name: a second
+    // Function::Create would be renamed by LLVM (ExitProcess.68
+    // on Windows, where both the fatal path and the stack
+    // guard declare ExitProcess) and fail the link.
+    if (auto* existing = module.getFunction(name)) {
+        return existing;
+    }
     return makeFunction(module, name, result, params,
                         llvm::GlobalValue::ExternalLinkage, variadic);
 }
@@ -213,6 +238,17 @@ llvm::Function* RuntimeIr::defineInternal(const char* name, llvm::Type* result,
                             llvm::GlobalValue::PrivateLinkage);
     fn->setUnnamedAddr(llvm::GlobalValue::UnnamedAddr::Global);
     return fn;
+}
+
+void RuntimeIr::emitAbort() {
+    if (windows) {
+        auto* exitProcessFn = declareLibc("ExitProcess", voidTy, {i32Ty});
+        exitProcessFn->addFnAttr(llvm::Attribute::NoReturn);
+        builder.CreateCall(exitProcessFn,
+                           {llvm::ConstantInt::get(i32Ty, 134)});
+    } else {
+        builder.CreateCall(abortFn, {});
+    }
 }
 
 void RuntimeIr::emitFatal(const std::string& message) {
