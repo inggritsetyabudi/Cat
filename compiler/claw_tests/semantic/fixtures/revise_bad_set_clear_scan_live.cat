@@ -1,0 +1,9 @@
+// clear needs the exclusive owner (D5): mutating a Set
+// while a scan borrow is live is rejected.
+fn main() {
+    var seen = set(1, 2, 3)
+    scan item over seen {
+        seen.clear()
+        println(item)
+    }
+}

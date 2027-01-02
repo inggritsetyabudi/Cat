@@ -1,0 +1,8 @@
+// clear needs the exclusive owner (D5): a live Span over
+// the Vec blocks it through the ordinary borrow rules.
+fn main() {
+    var values = vec[1, 2, 3]
+    val view = values.span()
+    values.clear()
+    println(view.len())
+}

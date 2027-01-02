@@ -1,0 +1,23 @@
+// Allocation-failure evidence for Vec.try_reserve (D5). The
+// runner fails the first 32-byte realloc: this Vec[Int32]
+// starts at len == cap == 4, so reserving room for 4 more
+// grows to cap 8 (8 * 4 bytes). The failed try_reserve must
+// return None and leave len/capacity/contents unchanged; the
+// retry then reserves and a push stores without reallocating.
+fn main() -> Int32 {
+    var values = vec[10, 20, 30, 40]
+    pick values.try_reserve(4) {
+        Some(_) { println("reserved") }
+        None { println("refused") }
+    }
+    println(values.len())
+    println(values.capacity())
+    pick values.try_reserve(4) {
+        Some(_) { println("reserved") }
+        None { println("refused") }
+    }
+    println(values.capacity() >= 8)
+    values.push(50)
+    println(values.len())
+    return 0
+}

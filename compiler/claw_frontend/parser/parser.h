@@ -102,6 +102,19 @@ private:
     // `@constructor` generated `implements` block); parseFile drains
     // them right after the declaration that produced them.
     std::vector<std::unique_ptr<Decl>> pendingDecls;
+    // The module's warning list while parseFile runs, so a
+    // `///` inside an `implements` block can warn in source
+    // order (non-share method, orphan) exactly like a top-level
+    // documentation comment does.
+    std::vector<Diagnostic>* activeDocWarnings = nullptr;
+    // Consume a run of `///` lines into `documentation`
+    // (appending with a newline when a run was already
+    // collected, e.g. annotations between two runs above one
+    // method). Returns whether any line was consumed; `span`
+    // keeps the first line's span.
+    bool collectDocumentation(
+        std::optional<std::string>& documentation,
+        SourceSpan& span);
     // `allowGeneric` is true only for a top-level `fn`: generic
     // methods are not part of the decided surface, so a method
     // `fn m[T](...)` is rejected by name instead of misparsed.

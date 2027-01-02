@@ -1360,6 +1360,7 @@ void OwnershipChecker::updateAtMostOneProofForCall(
                         name == "sort_by" ||
                         name == "reverse" ||
                         name == "reserve" ||
+                        name == "try_reserve" ||
                         name == "shrink_to_fit";
                     if (!keepsProof) {
                         applyProofUpdate(

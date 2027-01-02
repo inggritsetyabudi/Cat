@@ -157,6 +157,16 @@ MirValue lowerCallExpr(
                  methodSignature->name == "get_mut" ||
                  methodSignature->name == "try_get_mut" ||
                  methodSignature->name == "reset");
+            const bool capacityFamily = methodSignature->isBuiltin &&
+                (methodSignature->receiverType.name == "Vec" ||
+                 methodSignature->receiverType.name == "Set" ||
+                 methodSignature->receiverType.name == "Map" ||
+                 methodSignature->receiverType.name == "Queue") &&
+                (methodSignature->name == "clear" ||
+                 methodSignature->name == "reserve" ||
+                 methodSignature->name == "try_reserve" ||
+                 methodSignature->name == "shrink_to_fit" ||
+                 methodSignature->name == "truncate");
             const bool ownerPlaceReceiver = methodSignature->isBuiltin &&
                 ((methodSignature->receiverType.name == "Vec" &&
                   (methodSignature->name == "push" ||
@@ -172,6 +182,10 @@ MirValue lowerCallExpr(
                   (methodSignature->name == "push" ||
                    methodSignature->name == "try_push" ||
                    methodSignature->name == "pop")) ||
+                 // The capacity family (D5) writes the header
+                 // back too (len/live, cap, head, index), so a
+                 // projection receiver needs its place address.
+                 capacityFamily ||
                  poolReceiver);
             std::optional<MirValue> placeReceiver;
             if (ownerPlaceReceiver &&

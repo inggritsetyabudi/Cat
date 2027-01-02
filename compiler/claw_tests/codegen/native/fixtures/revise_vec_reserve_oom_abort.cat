@@ -1,0 +1,10 @@
+// Allocation-failure evidence for Vec.reserve (D5): the
+// infallible form aborts with the collection OOM diagnostic
+// like push. The runner fails the 32-byte realloc growing
+// this Vec[Int32] from cap 4 to cap 8.
+fn main() -> Int32 {
+    var values = vec[10, 20, 30, 40]
+    values.reserve(4)
+    println(values.capacity())
+    return 0
+}

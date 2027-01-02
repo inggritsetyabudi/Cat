@@ -4,6 +4,8 @@ This folder holds the compiler and documentation change log by topic/date. The c
 
 This index is generated from file names (newest first; titles are taken from each file's first heading). Update it by regenerating, do not edit the list manually.
 ## 2027-01
+- [`2027-01-02-claw-doc-methods.md`](./2027-01-02-claw-doc-methods.md) — `claw doc` renders share methods with signatures
+- [`2027-01-02-collection-capacity.md`](./2027-01-02-collection-capacity.md) — Collection capacity family: `clear`/`reserve`/`try_reserve`/`shrink_to_fit`/`truncate` (D5)
 - [`2027-01-01-i75-stdlib-package.md`](./2027-01-01-i75-stdlib-package.md) — i75: the standard library is the first official package — 2027-01-01
 - [`2027-01-01-i74-release-warnings-dce.md`](./2027-01-01-i74-release-warnings-dce.md) — i74: warnings stay warnings in release, LLVM DCE owns dead code — 2027-01-01
 - [`2027-01-01-readme-fast-safe.md`](./2027-01-01-readme-fast-safe.md) — README: fast compile, safety without lifetimes, measured speed — 2027-01-01

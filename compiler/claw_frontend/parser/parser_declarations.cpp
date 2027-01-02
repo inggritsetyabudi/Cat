@@ -1,5 +1,6 @@
 #include "claw_frontend/parser/parser_internal.h"
 
+#include <iterator>
 #include <utility>
 
 namespace claw::frontend {
@@ -108,6 +109,27 @@ std::vector<std::unique_ptr<TypeNode>> Parser::parseBracketTypeArguments(bool al
     return params;
 }
 
+bool Parser::collectDocumentation(
+    std::optional<std::string>& documentation, SourceSpan& span) {
+    bool collected = false;
+    while (match(TokenKind::DocComment)) {
+        const Token& token = previous();
+        if (!documentation.has_value()) {
+            span = spanFromToken(token);
+            documentation = std::string{};
+        } else {
+            *documentation += '\n';
+        }
+        std::string line = token.text;
+        if (!line.empty() && line.front() == ' ') {
+            line.erase(line.begin());
+        }
+        *documentation += line;
+        collected = true;
+    }
+    return collected;
+}
+
 std::unique_ptr<ModuleDecl> Parser::parseFile() {
     // A block comment can consume the rest of a declaration or expression.
     // Diagnose its opening delimiter before parser recovery can hide the error.
@@ -121,24 +143,16 @@ std::unique_ptr<ModuleDecl> Parser::parseFile() {
     }
     auto module = std::make_unique<ModuleDecl>();
     module->span = spanFromToken(peek());
-    bool hasPendingDocumentation = false;
-    std::string pendingDocumentation;
+    activeDocWarnings = &module->warnings;
+    std::optional<std::string> pendingDocumentation;
     SourceSpan pendingDocumentationSpan;
+    const auto hasPendingDocumentation = [&] {
+        return pendingDocumentation.has_value();
+    };
 
     while (!isAtEnd()) {
-        if (match(TokenKind::DocComment)) {
-            const Token& token = previous();
-            if (!hasPendingDocumentation) {
-                pendingDocumentationSpan = spanFromToken(token);
-                hasPendingDocumentation = true;
-            } else {
-                pendingDocumentation += '\n';
-            }
-            std::string line = token.text;
-            if (!line.empty() && line.front() == ' ') {
-                line.erase(line.begin());
-            }
-            pendingDocumentation += line;
+        if (collectDocumentation(pendingDocumentation,
+                                 pendingDocumentationSpan)) {
             continue;
         }
 
@@ -154,7 +168,7 @@ std::unique_ptr<ModuleDecl> Parser::parseFile() {
                 }
                 auto imp = parseImportDeclaration();
                 imp.isShared = shared;
-                if (hasPendingDocumentation) {
+                if (hasPendingDocumentation()) {
                     // A `///` above an import belongs to that
                     // import: it must not jump over it onto the
                     // next declaration, and above a `share
@@ -176,9 +190,8 @@ std::unique_ptr<ModuleDecl> Parser::parseFile() {
                         module->warnings.push_back(
                             std::move(warning));
                     }
-                    pendingDocumentation.clear();
+                    pendingDocumentation.reset();
                     pendingDocumentationSpan = {};
-                    hasPendingDocumentation = false;
                 }
                 module->imports.push_back(std::move(imp));
                 continue;
@@ -186,7 +199,7 @@ std::unique_ptr<ModuleDecl> Parser::parseFile() {
 
             auto decl = parseDeclaration();
             if (decl) {
-                if (hasPendingDocumentation) {
+                if (hasPendingDocumentation()) {
                     decl->documentation = pendingDocumentation;
                     decl->documentationSpan = pendingDocumentationSpan;
                     if (!decl->isShared) {
@@ -212,9 +225,8 @@ std::unique_ptr<ModuleDecl> Parser::parseFile() {
                         warning.severity = DiagnosticSeverity::Warning;
                         module->warnings.push_back(std::move(warning));
                     }
-                    pendingDocumentation.clear();
+                    pendingDocumentation.reset();
                     pendingDocumentationSpan = {};
-                    hasPendingDocumentation = false;
                 }
                 module->declarations.push_back(std::move(decl));
                 for (auto& pending : pendingDecls) {
@@ -235,7 +247,7 @@ std::unique_ptr<ModuleDecl> Parser::parseFile() {
         }
     }
 
-    if (hasPendingDocumentation) {
+    if (hasPendingDocumentation()) {
         Diagnostic warning{
             "doc",
             "Documentation comment has no following top-level declaration.",
@@ -1270,7 +1282,40 @@ std::unique_ptr<ImplementsDecl> Parser::parseImplementsDeclaration() {
 
     consume(TokenKind::LBrace, "Expected '{' to start implements body");
     while (!check(TokenKind::RBrace) && !isAtEnd()) {
-        std::vector<Annotation> annotations = parseAnnotations();
+        // A `///` directly above a method documents that method
+        // (the lexer only produces the token at top level and
+        // directly inside this block, so a `///` in a method
+        // body stays an ordinary comment). Annotations may sit
+        // between the comment and the method, as at top level.
+        std::optional<std::string> documentation;
+        SourceSpan documentationSpan;
+        std::vector<Annotation> annotations;
+        while (true) {
+            if (collectDocumentation(documentation,
+                                     documentationSpan)) {
+                continue;
+            }
+            if (check(TokenKind::At)) {
+                auto more = parseAnnotations();
+                annotations.insert(annotations.end(),
+                                   std::make_move_iterator(more.begin()),
+                                   std::make_move_iterator(more.end()));
+                continue;
+            }
+            break;
+        }
+        if (check(TokenKind::RBrace) || isAtEnd()) {
+            if (documentation.has_value() && activeDocWarnings) {
+                Diagnostic warning{
+                    "doc",
+                    "Documentation comment has no following "
+                    "method declaration.",
+                    documentationSpan};
+                warning.severity = DiagnosticSeverity::Warning;
+                activeDocWarnings->push_back(std::move(warning));
+            }
+            break;
+        }
         // `share fn` inside an implements block exports that one
         // method with its shape (PRD section 1: from another module
         // construction is `Point.new(...)`, so `new` itself must be
@@ -1283,6 +1328,25 @@ std::unique_ptr<ImplementsDecl> Parser::parseImplementsDeclaration() {
         auto fn = parseFnDeclaration(false);
         fn->isShared = methodShared;
         fn->annotations = std::move(annotations);
+        fn->documentation = documentation;
+        fn->documentationSpan = documentationSpan;
+        if (documentation.has_value() && !methodShared &&
+            activeDocWarnings) {
+            // Same rule as a top-level non-share declaration:
+            // the comment would silently never render, so warn.
+            // A contract implementation's methods are non-share
+            // by construction (the unit exports with its shape
+            // and contract), so a `///` there warns too; the
+            // contract's own documentation is the surface.
+            Diagnostic warning{
+                "doc",
+                "Documentation comment on non-share method '" +
+                    fn->name +
+                    "' will not be included by `claw doc`.",
+                documentationSpan};
+            warning.severity = DiagnosticSeverity::Warning;
+            activeDocWarnings->push_back(std::move(warning));
+        }
         impl->methods.push_back(std::move(fn));
     }
     consume(TokenKind::RBrace, "Expected '}' to end implements body");

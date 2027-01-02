@@ -328,7 +328,14 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         tag == "Map.contains" ||
         tag == "Map.remove" ||
         tag == "Queue.push" || tag == "Queue.try_push" ||
-        tag == "Queue.pop") {
+        tag == "Queue.pop" ||
+        tag == "Set.clear" || tag == "Set.reserve" ||
+        tag == "Set.try_reserve" || tag == "Set.shrink_to_fit" ||
+        tag == "Map.clear" || tag == "Map.reserve" ||
+        tag == "Map.try_reserve" || tag == "Map.shrink_to_fit" ||
+        tag == "Queue.clear" || tag == "Queue.reserve" ||
+        tag == "Queue.try_reserve" || tag == "Queue.shrink_to_fit" ||
+        tag == "Queue.truncate") {
         // Set/Map operations and Queue push/pop; Set/Map/Queue
         // len/is_empty and *.default keep the shared sized/
         // Default paths below/above.
@@ -712,6 +719,127 @@ void FunctionBuilder::build_builtin(const LirCallInst& call) {
         builder.SetInsertPoint(join_block);
         addresses_by_identity[*call.result] = result_slot;
         values_by_identity.erase(*call.result);
+        return;
+    }
+    if (tag == "Vec.clear" || tag == "Vec.truncate" ||
+        tag == "Vec.reserve" || tag == "Vec.try_reserve" ||
+        tag == "Vec.shrink_to_fit") {
+        // Capacity family (D5 ratified 2027-01-01), Vec side.
+        // clear/truncate publish the new len before dropping
+        // the removed tail exactly once in reverse order, so
+        // element Drop code observes the post-operation Vec
+        // and capacity is kept for reuse; truncate at or past
+        // len is a no-op. reserve(additional) is additive and
+        // aborts on allocation failure like push; try_reserve
+        // is the failure channel mirroring try_push, returning
+        // must-use Maybe[Unit] (Some(()) reserved, None failed
+        // with the Vec unchanged). shrink_to_fit may
+        // reallocate and promises no exact capacity.
+        const LirValue& vec_receiver = *call.builtinReceiver;
+        const DirectTypeInfo vec = type_info(
+            strip_direct_ref(normalize_direct_type(vec_receiver.type)));
+        const DirectTypeInfo element = type_info(vec.element_type);
+        llvm::Value* buffer = materialize_address(vec_receiver, vec_receiver.type);
+        const auto field_ptr = [&](unsigned index, const char* name) {
+            return builder.CreateInBoundsGEP(
+                module_builder.buffer_type, buffer,
+                {builder.getInt32(0), builder.getInt32(index)},
+                temp_name(name));
+        };
+        const auto load_field = [&](unsigned index, llvm::Type* type,
+                                    const char* name) {
+            llvm::LoadInst* load = builder.CreateLoad(
+                type, field_ptr(index, name), temp_name(name));
+            load->setAlignment(llvm::Align(8));
+            return load;
+        };
+        if (tag == "Vec.clear" || tag == "Vec.truncate") {
+            llvm::Value* data = load_field(0, pointer_type, "vec.capacity.data");
+            llvm::Value* length = load_field(1, i64_type, "vec.capacity.len");
+            llvm::Value* keep = builder.getInt64(0);
+            if (tag == "Vec.truncate") {
+                llvm::Value* wanted =
+                    materialize_value(call.args.front(), "USize");
+                // USize compares unsigned: a request past len
+                // (USize maximum included) keeps everything.
+                keep = builder.CreateSelect(
+                    builder.CreateICmpULT(
+                        wanted, length, temp_name("vec.truncate.shrinks")),
+                    wanted, length, temp_name("vec.truncate.keep"));
+            }
+            llvm::StoreInst* store = builder.CreateStore(
+                keep, field_ptr(1, "vec.capacity.len.ptr"));
+            store->setAlignment(llvm::Align(8));
+            if (element.owned_drop) {
+                emit_collection_drop_range(
+                    data, keep, length, vec.element_type, false);
+            }
+            return;
+        }
+        if (tag == "Vec.shrink_to_fit") {
+            builder.CreateCall(
+                module_builder.runtime_function(
+                    "claw.runtime.vec.shrink", void_type,
+                    {pointer_type, i64_type}),
+                {buffer,
+                 builder.getInt64(direct_slot_stride(element))});
+            return;
+        }
+        llvm::Value* additional =
+            materialize_value(call.args.front(), "USize");
+        llvm::Value* ok = builder.CreateCall(
+            module_builder.runtime_function(
+                "claw.runtime.vec.reserve_capacity",
+                llvm::Type::getInt1Ty(module_builder.context),
+                {pointer_type, i64_type, i64_type, i64_type}),
+            {buffer,
+             builder.getInt64(direct_slot_stride(element)),
+             builder.getInt64(element.align_bytes), additional},
+            temp_name("vec.reserve.ok"));
+        if (tag == "Vec.reserve") {
+            llvm::BasicBlock* done_block = inline_block("vec.reserve.done");
+            llvm::BasicBlock* oom_block = inline_block("vec.reserve.oom");
+            builder.CreateCondBr(ok, done_block, oom_block);
+            builder.SetInsertPoint(oom_block);
+            llvm::Function* oom = module_builder.runtime_function(
+                "claw.runtime.collection.oom", void_type, {});
+            oom->addFnAttr(llvm::Attribute::NoReturn);
+            builder.CreateCall(oom, {});
+            builder.CreateUnreachable();
+            builder.SetInsertPoint(done_block);
+            return;
+        }
+        // try_reserve: Some(()) when the room is reserved,
+        // None when allocation failed or the request was
+        // unreasonable; the Vec is unchanged on None.
+        const DirectTypeInfo maybe = type_info(call.type);
+        llvm::Value* result_slot = create_entry_alloca(
+            abi_type(call.type), maybe.align_bytes,
+            temp_name(call.result.has_value()
+                          ? sanitize_local_name(*call.result) +
+                                ".vec.try_reserve.addr"
+                          : "vec.try_reserve.unbound.addr"));
+        llvm::BasicBlock* some_block = inline_block("vec.try_reserve.some");
+        llvm::BasicBlock* none_block = inline_block("vec.try_reserve.none");
+        llvm::BasicBlock* join_block = inline_block("vec.try_reserve.join");
+        builder.CreateCondBr(ok, some_block, none_block);
+        builder.SetInsertPoint(some_block);
+        const std::string unit_name = temp_name("vec.try_reserve.unit");
+        values_by_identity[unit_name] =
+            llvm::Constant::getNullValue(abi_type("Unit"));
+        construct_choice(
+            result_slot, call.type, "Some",
+            {LirValue{unit_name, "Unit", false}});
+        values_by_identity.erase(unit_name);
+        builder.CreateBr(join_block);
+        builder.SetInsertPoint(none_block);
+        construct_choice(result_slot, call.type, "None", {});
+        builder.CreateBr(join_block);
+        builder.SetInsertPoint(join_block);
+        if (call.result.has_value()) {
+            addresses_by_identity[*call.result] = result_slot;
+            values_by_identity.erase(*call.result);
+        }
         return;
     }
     if (tag == "Array.replace" || tag == "Vec.replace") {

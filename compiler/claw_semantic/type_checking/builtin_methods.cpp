@@ -87,18 +87,37 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
         auto addCapacityRefMethod = [&](const std::string& receiverName) {
             entries.push_back(BuiltinMethodSpec{receiverName, "capacity", "ref", {}, makePlainType("USize"), std::nullopt, false, false});
         };
-        // clear/reserve/shrink_to_fit have no lowering and no ratified
-        // contract on any collection; staged on every receiver (Vec
-        // included). Vec push/try_push/pop are ratified and live in
-        // lookupMethodSignature with element-shaped signatures.
+        // Capacity family (D5 ratified 2027-01-01,
+        // spec/abstraction-surface.md): clear/reserve/
+        // try_reserve/shrink_to_fit on Vec/Map/Set/Queue, plus
+        // truncate on the ordered Vec/Queue only (a Map/Set
+        // has no tail to truncate; nearMissMethodHint tutors
+        // clear/remove there). clear keeps capacity and drops
+        // each live element exactly once; reserve(additional)
+        // is additive and aborts on allocation failure like
+        // push/insert; try_reserve is the failure channel
+        // mirroring try_push, returning must-use Maybe[Unit]
+        // (Some(()) reserved, None failed with the container
+        // unchanged); shrink_to_fit may reallocate and
+        // promises no exact capacity; truncate keeps the front
+        // n elements, drops the tail exactly once, and is a
+        // no-op at or past len. Builtin methods carry no
+        // @since stamp mechanism (chars_count has none either);
+        // the 0.4 dating lives in the spec and changelog.
         auto addClearRefMutMethod = [&](const std::string& receiverName) {
-            entries.push_back(BuiltinMethodSpec{receiverName, "clear", "ref mut", {}, makePlainType("Unit"), std::nullopt, false, true});
+            entries.push_back(BuiltinMethodSpec{receiverName, "clear", "ref mut", {}, makePlainType("Unit")});
         };
         auto addReserveRefMutMethod = [&](const std::string& receiverName) {
-            entries.push_back(BuiltinMethodSpec{receiverName, "reserve", "ref mut", {makePlainType("USize")}, makePlainType("Unit"), std::nullopt, false, true});
+            entries.push_back(BuiltinMethodSpec{receiverName, "reserve", "ref mut", {makePlainType("USize")}, makePlainType("Unit")});
+            ResolvedType maybeUnit = makeOwnedType("Maybe");
+            maybeUnit.params.push_back(makePlainType("Unit"));
+            entries.push_back(BuiltinMethodSpec{receiverName, "try_reserve", "ref mut", {makePlainType("USize")}, maybeUnit});
         };
         auto addShrinkToFitRefMutMethod = [&](const std::string& receiverName) {
-            entries.push_back(BuiltinMethodSpec{receiverName, "shrink_to_fit", "ref mut", {}, makePlainType("Unit"), std::nullopt, false, true});
+            entries.push_back(BuiltinMethodSpec{receiverName, "shrink_to_fit", "ref mut", {}, makePlainType("Unit")});
+        };
+        auto addTruncateRefMutMethod = [&](const std::string& receiverName) {
+            entries.push_back(BuiltinMethodSpec{receiverName, "truncate", "ref mut", {makePlainType("USize")}, makePlainType("Unit")});
         };
         // Explicit integer arithmetic (PRD section 22 point 13):
         // checked_* returns Maybe[T] (None on overflow or division by
@@ -235,6 +254,9 @@ const std::vector<BuiltinMethodSpec>& builtinMethodSpecs() {
         addShrinkToFitRefMutMethod("Map");
         addShrinkToFitRefMutMethod("Set");
         addShrinkToFitRefMutMethod("Queue");
+
+        addTruncateRefMutMethod("Vec");
+        addTruncateRefMutMethod("Queue");
         return entries;
     }();
     return specs;
@@ -254,27 +276,28 @@ std::string unratifiedBuiltinMethodMessage(
             "and Bool/Unit/text have no arithmetic; the ordinary operators "
             "panic on integer overflow in every mode.";
     }
-    if (receiverName == "Vec" &&
-               (methodName == "truncate" || methodName == "clear" ||
-                methodName == "reserve" || methodName == "shrink_to_fit")) {
-        hint = "Hint: grow and shrink a Vec with push, try_push and pop today; "
-               "truncate, clear, reserve and shrink_to_fit are still staged "
-               "until a real need ratifies them.";
-    } else if (receiverName == "Vec") {
+    if (receiverName == "Vec") {
         hint = "Hint: use vec[...] with len(), is_empty(), capacity(), span(), "
                "span(a, b), try_span(a, b), push(), try_push(), pop(), replace(), "
-               "indexing and scan today.";
+               "clear(), truncate(n), reserve(additional), "
+               "try_reserve(additional), shrink_to_fit(), indexing and scan.";
     } else if (receiverName == "Set") {
         hint = "Hint: a Set has insert(value), contains(ref value), "
-               "remove(ref value), len(), is_empty() and scan; capacity "
-               "policy is not part of the surface.";
+               "remove(ref value), clear(), reserve(additional), "
+               "try_reserve(additional), shrink_to_fit(), len(), "
+               "is_empty() and scan; capacity policy is not part of "
+               "the surface.";
     } else if (receiverName == "Map") {
         hint = "Hint: a Map has insert(key, value), get(ref key), "
                "get_mut(ref key), contains(ref key), "
-               "remove(ref key), len(), is_empty() and scan; "
-               "capacity policy is not part of the surface.";
+               "remove(ref key), clear(), reserve(additional), "
+               "try_reserve(additional), shrink_to_fit(), len(), "
+               "is_empty() and scan; capacity policy is not part of "
+               "the surface.";
     } else if (receiverName == "Queue") {
-        hint = "Hint: a Queue has push(value), pop(), len(), "
+        hint = "Hint: a Queue has push(value), try_push(value), pop(), "
+               "clear(), truncate(n), reserve(additional), "
+               "try_reserve(additional), shrink_to_fit(), len(), "
                "is_empty() and scan; capacity policy is not part of "
                "the surface.";
     } else {
@@ -291,7 +314,8 @@ std::string collectionUseHint(const std::string& receiverName) {
         return " Hint: a `Set` is not indexed; test membership with "
                "`values.contains(ref value)`, add with "
                "`values.insert(value)`, remove with "
-               "`values.remove(ref value)`, or walk it in insertion "
+               "`values.remove(ref value)`, empty it with "
+               "`values.clear()`, or walk it in insertion "
                "order with `scan item over values` (each item is "
                "`ref T`).";
     }
@@ -304,7 +328,8 @@ std::string collectionUseHint(const std::string& receiverName) {
                "read-only), test with "
                "`values.contains(ref key)`, write with "
                "`values.insert(key, value)`, remove with "
-               "`values.remove(ref key)`, or walk it in insertion "
+               "`values.remove(ref key)`, empty it with "
+               "`values.clear()`, or walk it in insertion "
                "order with `scan entry over values` (`entry.0` is "
                "`ref K`, `entry.1` is `ref V`).";
     }
@@ -312,8 +337,9 @@ std::string collectionUseHint(const std::string& receiverName) {
         return " Hint: a `Queue` is not indexed; add with "
                "`values.push(value)`, take the front with "
                "`values.pop()` (a `Maybe[T]`, first in first out), "
-               "or walk it front to back with "
-               "`scan item over values` (each item is `ref T`).";
+               "empty it with `values.clear()`, or walk it front "
+               "to back with `scan item over values` (each item "
+               "is `ref T`).";
     }
     return "";
 }
@@ -478,6 +504,19 @@ std::string nearMissMethodHint(
                "` is a `Str` method; borrow the text first with "
                "`text.as_str()." +
                methodName + "(...)`.";
+    }
+    // truncate keeps the front n of an ordered collection
+    // (Vec/Queue, D5); a Map/Set has no tail, so the tutor
+    // names the removal forms that exist instead of inventing
+    // an insertion-order truncation nobody ratified.
+    if (methodName == "truncate" &&
+        (receiverName == "Map" || receiverName == "Set")) {
+        return " Hint: a `" + receiverName +
+               "` has no `truncate`: it is not an ordered tail "
+               "to cut. Remove one entry with "
+               "`values.remove(ref key)`, or empty it with "
+               "`values.clear()` (capacity is kept for reuse); "
+               "`truncate(n)` exists on `Vec` and `Queue`.";
     }
     // Removed at 0.4 ratification, not staged: has_capacity
     // (ambiguous) and Map/Set/Queue capacity (internal policy).
