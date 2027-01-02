@@ -113,8 +113,8 @@ void Lexer::skipWhitespace() {
 
 bool Lexer::documentationCommentAllowed() const {
     return braceDepth == 0 ||
-           (braceDepth == 1 && !braceIsImplementsBlock.empty() &&
-            braceIsImplementsBlock.back());
+           (braceDepth == 1 && !braceIsDocBlock.empty() &&
+            braceIsDocBlock.back());
 }
 
 Token Lexer::readDocComment() {
@@ -520,24 +520,25 @@ std::vector<Token> Lexer::tokenize() {
             tokens.push_back(readIdentifierOrKeyword());
             // Keywords return through this branch, ahead of the
             // brace tracking at the loop foot, so the
-            // `implements`-block arming happens here: a
-            // top-level `implements` arms the next `{` as the
-            // method block; another declaration keyword disarms
-            // it, so a malformed header cannot claim the next
-            // declaration's brace during recovery.
+            // member-body arming happens here: a top-level
+            // `implements`/`contract`/`shape`/`choice` arms
+            // the next `{` as the member body; another
+            // declaration keyword disarms it, so a malformed
+            // header cannot claim the next declaration's brace
+            // during recovery.
             if (braceDepth == 0) {
                 switch (tokens.back().kind) {
                     case TokenKind::KwImplements:
-                        pendingImplementsBlock = true;
-                        break;
-                    case TokenKind::KwFn:
                     case TokenKind::KwShape:
                     case TokenKind::KwChoice:
                     case TokenKind::KwContract:
+                        pendingDocBlock = true;
+                        break;
+                    case TokenKind::KwFn:
                     case TokenKind::KwStatic:
                     case TokenKind::KwImport:
                     case TokenKind::KwForeign:
-                        pendingImplementsBlock = false;
+                        pendingDocBlock = false;
                         break;
                     default:
                         break;
@@ -755,13 +756,13 @@ std::vector<Token> Lexer::tokenize() {
         }
 
         if (!tokens.empty() && tokens.back().kind == TokenKind::LBrace) {
-            braceIsImplementsBlock.push_back(pendingImplementsBlock);
-            pendingImplementsBlock = false;
+            braceIsDocBlock.push_back(pendingDocBlock);
+            pendingDocBlock = false;
             ++braceDepth;
         } else if (!tokens.empty() && tokens.back().kind == TokenKind::RBrace && braceDepth > 0) {
             --braceDepth;
-            if (!braceIsImplementsBlock.empty()) {
-                braceIsImplementsBlock.pop_back();
+            if (!braceIsDocBlock.empty()) {
+                braceIsDocBlock.pop_back();
             }
         }
     }

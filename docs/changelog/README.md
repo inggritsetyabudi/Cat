@@ -4,6 +4,7 @@ This folder holds the compiler and documentation change log by topic/date. The c
 
 This index is generated from file names (newest first; titles are taken from each file's first heading). Update it by regenerating, do not edit the list manually.
 ## 2027-01
+- [`2027-01-02-claw-doc-members.md`](./2027-01-02-claw-doc-members.md) — `claw doc` renders contract, field, and variant members
 - [`2027-01-02-claw-doc-methods.md`](./2027-01-02-claw-doc-methods.md) — `claw doc` renders share methods with signatures
 - [`2027-01-02-collection-capacity.md`](./2027-01-02-collection-capacity.md) — Collection capacity family: `clear`/`reserve`/`try_reserve`/`shrink_to_fit`/`truncate` (D5)
 - [`2027-01-02-windows-package-paw.md`](./2027-01-02-windows-package-paw.md) — Windows package/Paw: path+git dependencies, homes, installer

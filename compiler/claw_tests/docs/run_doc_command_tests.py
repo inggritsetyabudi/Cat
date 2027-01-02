@@ -88,7 +88,17 @@ def main() -> int:
             "# PublicShape\n\n"
             "Shape docs\n\n"
             "# PublicChoice\n\n"
-            "Choice docs\n"
+            "Choice docs\n\n"
+            "## PublicChoice.ready\n\n"
+            "```cat\n"
+            "share choice PublicChoice\n"
+            "ready\n"
+            "```\n\n"
+            "## PublicChoice.busy\n\n"
+            "```cat\n"
+            "share choice PublicChoice\n"
+            "busy\n"
+            "```\n"
         )
         result = run(compiler, "doc", str(render_source))
         require(result.returncode == 0, "documented shared declarations should render successfully", result)
@@ -249,6 +259,11 @@ def main() -> int:
             "# Widget\n\n"
             "A widget.\n\n"
             "**Since** 0.4.0 (edition 0.4).\n\n"
+            "## Widget.size\n\n"
+            "```cat\n"
+            "share shape Widget\n"
+            "share size: Int32\n"
+            "```\n\n"
             "## Widget.make\n\n"
             "```cat\n"
             "share fn make(size: Int32) -> Widget\n"
@@ -272,6 +287,16 @@ def main() -> int:
             "**Deprecated** since 0.4.0, removed in 0.5.0. "
             "Use `size_of` instead.\n\n"
             "# Mode\n\n"
+            "## Mode.on\n\n"
+            "```cat\n"
+            "share choice Mode\n"
+            "on\n"
+            "```\n\n"
+            "## Mode.off\n\n"
+            "```cat\n"
+            "share choice Mode\n"
+            "off\n"
+            "```\n\n"
             "## Mode.is_on\n\n"
             "```cat\n"
             "share fn is_on(self: ref) -> Bool\n"
@@ -281,6 +306,7 @@ def main() -> int:
             "A box.\n\n"
             "## Box.get\n\n"
             "```cat\n"
+            "implements Box[T]\n"
             "share fn get(self: ref) -> ref T\n"
             "```\n\n"
             "Borrow the value.\n"
@@ -314,8 +340,15 @@ def main() -> int:
         )
         result = run(compiler, "doc", str(method_warning_source))
         require(result.returncode == 0, "method doc warnings must be non-fatal", result)
-        require(result.stdout == "# Widget\n\nA widget.\n",
-                "non-share and orphan method docs must not render", result)
+        require(result.stdout == (
+            "# Widget\n\nA widget.\n\n"
+            "## Widget.size\n\n"
+            "```cat\n"
+            "share shape Widget\n"
+            "share size: Int32\n"
+            "```\n"),
+            "non-share and orphan method docs must not render "
+            "(the share field still renders by signature)", result)
         require("warning[CAT0007]" in result.stderr
                 and "non-share method 'helper'" in result.stderr
                 and "no following method declaration" in result.stderr,
@@ -350,6 +383,11 @@ def main() -> int:
         require(result.returncode == 0, "gate doc should render re-exported methods", result)
         require(result.stdout == (
             "# Gadget\n\nA gadget.\n\n"
+            "## Gadget.size\n\n"
+            "```cat\n"
+            "share shape Gadget\n"
+            "share size: Int32\n"
+            "```\n\n"
             "## Gadget.size_of\n\n"
             "```cat\n"
             "share fn size_of(self: ref) -> Int32\n"
@@ -373,6 +411,16 @@ def main() -> int:
         result = run(compiler, "doc", str(constructor_source))
         require(result.returncode == 0 and result.stdout == (
             "# Point\n\nA point.\n\n"
+            "## Point.x\n\n"
+            "```cat\n"
+            "share shape Point\n"
+            "share x: Int32\n"
+            "```\n\n"
+            "## Point.y\n\n"
+            "```cat\n"
+            "share shape Point\n"
+            "share y: Int32\n"
+            "```\n\n"
             "## Point.new\n\n"
             "```cat\n"
             "share fn new(x: Int32, y: Int32) -> Point\n"
@@ -381,27 +429,255 @@ def main() -> int:
             "renders by signature", result)
         print("[doc-cli/pass] generated @constructor new renders by signature")
 
+        members_source = temp / "members.cat"
+        members_source.write_text(
+            "/// Greets.\n"
+            "share contract Greeter {\n"
+            "  /// Say hi.\n"
+            "  @since(version = \"0.4.0\", edition = \"0.4\")\n"
+            "  fn greet(self: ref) -> Int32\n"
+            "  fn loudness(self: ref) -> Int32\n"
+            "}\n"
+            "/// A widget.\n"
+            "share shape Widget {\n"
+            "  /// The size.\n"
+            "  share size: Int32\n"
+            "  secret: Int32\n"
+            "}\n"
+            "implements Widget with Greeter {\n"
+            "  /// Widget greeting.\n"
+            "  fn greet(self: ref) -> Int32 { return self.size }\n"
+            "  fn loudness(self: ref) -> Int32 { return 1 }\n"
+            "}\n"
+            "/// Mode.\n"
+            "share choice Mode {\n"
+            "  /// On.\n"
+            "  on\n"
+            "  off(Int32)\n"
+            "}\n"
+            "/// A box.\n"
+            "share shape Box[T] {\n"
+            "  /// The value.\n"
+            "  share value: T\n"
+            "}\n"
+            "implements Box[T] with Greeter with T: Greeter {\n"
+            "  fn greet(self: ref) -> Int32 {\n"
+            "    return self.value.greet()\n"
+            "  }\n"
+            "  fn loudness(self: ref) -> Int32 { return 2 }\n"
+            "}\n"
+            "implements Box[T] with T: Greeter {\n"
+            "  /// Inner greeting.\n"
+            "  share fn inner(self: ref) -> Int32 {\n"
+            "    return self.value.greet()\n"
+            "  }\n"
+            "}\n"
+            "contract Hidden {\n"
+            "  fn hide(self: ref) -> Int32\n"
+            "}\n"
+            "implements Widget with Hidden {\n"
+            "  fn hide(self: ref) -> Int32 { return 0 }\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        expected_members = (
+            "# Greeter\n\n"
+            "Greets.\n\n"
+            "## Greeter.greet\n\n"
+            "```cat\n"
+            "share contract Greeter\n"
+            "fn greet(self: ref) -> Int32\n"
+            "```\n\n"
+            "Say hi.\n\n"
+            "**Since** 0.4.0 (edition 0.4).\n\n"
+            "## Greeter.loudness\n\n"
+            "```cat\n"
+            "share contract Greeter\n"
+            "fn loudness(self: ref) -> Int32\n"
+            "```\n\n"
+            "# Widget\n\n"
+            "A widget.\n\n"
+            "## Widget.size\n\n"
+            "```cat\n"
+            "share shape Widget\n"
+            "share size: Int32\n"
+            "```\n\n"
+            "The size.\n\n"
+            "## Widget.greet (Greeter)\n\n"
+            "```cat\n"
+            "implements Widget with Greeter\n"
+            "fn greet(self: ref) -> Int32\n"
+            "```\n\n"
+            "Widget greeting.\n\n"
+            "## Widget.loudness (Greeter)\n\n"
+            "```cat\n"
+            "implements Widget with Greeter\n"
+            "fn loudness(self: ref) -> Int32\n"
+            "```\n\n"
+            "# Mode\n\n"
+            "Mode.\n\n"
+            "## Mode.on\n\n"
+            "```cat\n"
+            "share choice Mode\n"
+            "on\n"
+            "```\n\n"
+            "On.\n\n"
+            "## Mode.off\n\n"
+            "```cat\n"
+            "share choice Mode\n"
+            "off(Int32)\n"
+            "```\n\n"
+            "# Box\n\n"
+            "A box.\n\n"
+            "## Box.value\n\n"
+            "```cat\n"
+            "share shape Box[T]\n"
+            "share value: T\n"
+            "```\n\n"
+            "The value.\n\n"
+            "## Box.greet (Greeter)\n\n"
+            "```cat\n"
+            "implements Box[T] with Greeter with T: Greeter\n"
+            "fn greet(self: ref) -> Int32\n"
+            "```\n\n"
+            "## Box.loudness (Greeter)\n\n"
+            "```cat\n"
+            "implements Box[T] with Greeter with T: Greeter\n"
+            "fn loudness(self: ref) -> Int32\n"
+            "```\n\n"
+            "## Box.inner\n\n"
+            "```cat\n"
+            "implements Box[T] with T: Greeter\n"
+            "share fn inner(self: ref) -> Int32\n"
+            "```\n\n"
+            "Inner greeting.\n"
+        )
+        result = run(compiler, "doc", str(members_source))
+        require(result.returncode == 0,
+                "contract/field/variant members should render", result)
+        require(result.stdout == expected_members,
+                "member Markdown differs from the golden "
+                "(private field and private-contract impl omitted, "
+                "generic bounds spelled)", result)
+        require(result.stderr == "",
+                "documented members unexpectedly emitted diagnostics",
+                result)
+        check = run(compiler, "check", str(members_source))
+        require(check.returncode == 0,
+                "member fixture must pass `claw check`", check)
+        print("[doc-cli/pass] contract methods, contract impls, "
+              "share fields, variants render; bounds spelled; "
+              "private surface omitted")
+
+        member_warning_source = temp / "member-warning.cat"
+        member_warning_source.write_text(
+            "share shape Widget {\n"
+            "  /// Secret size\n"
+            "  size: Int32\n"
+            "  /// orphan field docs\n"
+            "}\n"
+            "choice Local {\n"
+            "  /// Local variant\n"
+            "  on\n"
+            "}\n"
+            "contract LocalContract {\n"
+            "  /// Local method\n"
+            "  fn go(self: ref) -> Int32\n"
+            "}\n",
+            encoding="utf-8",
+        )
+        result = run(compiler, "doc", str(member_warning_source))
+        require(result.returncode == 0,
+                "member doc warnings must be non-fatal", result)
+        require(result.stdout == "",
+                "private member docs must not render", result)
+        for fragment in (
+                "non-share field 'size'",
+                "no following field declaration",
+                "variant 'on' of non-share choice 'Local'",
+                "method 'go' of non-share contract 'LocalContract'"):
+            require(fragment in result.stderr,
+                    f"expected CAT0007 fragment: {fragment}", result)
+        require(result.stderr.count("warning[CAT0007]") == 4,
+                "expected exactly four member doc warnings", result)
+        print("[doc-cli/pass] private/orphan member docs warn "
+              "CAT0007, never render")
+
+        member_gate = temp / "member-gate"
+        (member_gate / "src").mkdir(parents=True)
+        (member_gate / "claw.toml").write_text(
+            '[project]\nname = "member-gate"\nversion = "0.1.0"\n'
+            'edition = "0.4"\nentry = "lib.cat"\n\n[dependencies]\n',
+            encoding="utf-8")
+        (member_gate / "src" / "api.cat").write_text(
+            "/// Greets.\n"
+            "share contract Greeter {\n"
+            "  /// Say hi.\n"
+            "  fn greet(self: ref) -> Int32\n"
+            "}\n"
+            "/// A widget.\n"
+            "share shape Widget {\n"
+            "  /// The size.\n"
+            "  share size: Int32\n"
+            "}\n"
+            "implements Widget with Greeter {\n"
+            "  /// Widget greeting.\n"
+            "  fn greet(self: ref) -> Int32 { return self.size }\n"
+            "}\n"
+            "/// Mode.\n"
+            "share choice Mode {\n"
+            "  /// On.\n"
+            "  on\n"
+            "  off(Int32)\n"
+            "}\n",
+            encoding="utf-8")
+        (member_gate / "lib.cat").write_text(
+            "share import src.api.{ Greeter, Widget, Mode }\n",
+            encoding="utf-8")
+        result = run(compiler, "doc", str(member_gate))
+        require(result.returncode == 0 and result.stderr == "",
+                "gate doc should render re-exported members", result)
+        for fragment in (
+                "## Greeter.greet", "Say hi.",
+                "## Widget.size", "The size.",
+                "## Widget.greet (Greeter)", "Widget greeting.",
+                "implements Widget with Greeter",
+                "## Mode.on", "## Mode.off", "off(Int32)"):
+            require(fragment in result.stdout,
+                    f"gate doc must contain: {fragment}", result)
+        require(result.stdout.count("Widget.greet (Greeter)") == 1,
+                "contract impl renders once through the gate, "
+                "under its type", result)
+        print("[doc-cli/pass] gate re-export keeps origin "
+              "contract/field/variant/impl documentation")
+
         # The ratified stdlib surface: all 33 inherent share
-        # methods render, through the lib.cat gate and per
-        # module file alike, with no doc warnings.
+        # methods render, plus every public member around
+        # them -- 28 choice variants and the two `Drop`
+        # contract implementations -- through the lib.cat
+        # gate and per module file alike, with no doc
+        # warnings. No stdlib shape has a share field.
         stdlib = repo_root / "stdlib"
         result = run(compiler, "doc", str(stdlib))
         require(result.returncode == 0 and result.stderr == "",
                 "claw doc on the stdlib gate should be clean", result)
         gate_methods = [line[3:] for line in result.stdout.splitlines()
                         if line.startswith("## ")]
-        require(len(gate_methods) == 33,
-                f"stdlib gate must render 33 methods, got {len(gate_methods)}: {gate_methods}",
+        require(len(gate_methods) == 63,
+                f"stdlib gate must render 63 members "
+                f"(33 methods + 28 variants + 2 Drop impls), "
+                f"got {len(gate_methods)}: {gate_methods}",
                 result)
         per_owner: dict[str, int] = {}
         for heading in gate_methods:
             owner = heading.split(".", 1)[0]
             per_owner[owner] = per_owner.get(owner, 0) + 1
         require(per_owner == {
-            "BufferedReader": 2, "BufferedWriter": 3,
-            "DirEntry": 2, "File": 9, "IoError": 2,
-            "Metadata": 5, "StringBuilder": 10,
-        }, f"stdlib methods per owner differ: {per_owner}", result)
+            "BufferedReader": 2, "BufferedWriter": 4,
+            "DirEntry": 2, "DirEntryKind": 5, "File": 10,
+            "IoError": 15, "IoErrorKind": 6, "Metadata": 5,
+            "ProcessError": 4, "StringBuilder": 10,
+        }, f"stdlib members per owner differ: {per_owner}", result)
         for signature in (
             "share fn code(self: ref) -> Maybe[Int32]",
             "share fn write_binary(self: ref, data: ref Span[UInt8])"
@@ -410,13 +686,18 @@ def main() -> int:
             "share fn flush(self: ref mut) -> Result[Unit, IoError]",
             "share fn append_str(self: ref mut, text: Str)",
             "share fn finish(self) -> String",
+            "## File.drop (Drop)",
+            "implements File with Drop",
+            "## IoError.seek_failed",
+            "seek_failed(Int32)",
+            "## ProcessError.current_dir_failed",
         ):
             require(signature in result.stdout,
-                    f"stdlib gate doc must contain signature: {signature}",
+                    f"stdlib gate doc must contain: {signature}",
                     result)
         for module, expected_count in (
-                ("fs", 18), ("io", 5), ("string", 10),
-                ("process", 0), ("path", 0)):
+                ("fs", 43), ("io", 6), ("string", 10),
+                ("process", 4), ("path", 0)):
             module_result = run(
                 compiler, "doc", str(stdlib / "std" / f"{module}.cat"))
             count = sum(1 for line in module_result.stdout.splitlines()
@@ -425,9 +706,11 @@ def main() -> int:
                     and module_result.stderr == ""
                     and count == expected_count,
                     f"claw doc std.{module} must render "
-                    f"{expected_count} methods, got {count}",
+                    f"{expected_count} members, got {count}",
                     module_result)
-        print("[doc-cli/pass] stdlib gate renders all 33 share methods, per module 18/5/10/0/0")
+        print("[doc-cli/pass] stdlib gate renders 63 members "
+              "(33 methods, 28 variants, 2 Drop impls), "
+              "per module 43/6/10/4/0")
 
         malformed_source = temp / "malformed.cat"
         malformed_source.write_text("/// malformed declaration\nshare fn broken( { }\n", encoding="utf-8")

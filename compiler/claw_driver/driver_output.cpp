@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 
 #if defined(_WIN32)
 #include <io.h>
@@ -181,17 +182,24 @@ DocumentationResult renderDocumentation(
     // the item still counts as undocumented for the empty-result
     // explanation.
     //
-    // A share shape/choice also renders its inherent `share fn`
-    // methods under its own heading, in declaration order:
-    // `## Owner.method`, the full signature in a `cat` fence,
-    // the method's `///`, and its dating line. Every share
-    // method renders at least its signature, documented or not
-    // -- a method is part of the owner's public surface, so
-    // omitting an undocumented one would silently hide API a
-    // reader can call (the owner block renders for the same
-    // reason even when the owner itself has no `///`).
-    // Contract-implementation methods are not share items and
-    // never render here.
+    // A share shape/choice/contract also renders its public
+    // members under its own heading, in declaration order:
+    // `## Owner.member`, the full signature in a `cat` fence
+    // (an `implements` header with its bound clause above a
+    // generic or contract method, an owner header above a
+    // field/variant/contract method), the member's `///`,
+    // and its dating line. Members are inherent `share fn`
+    // methods, contract methods, contract-implementation
+    // methods (`## Owner.method (Contract)`, so they never
+    // read as inherent callables), `share` shape fields, and
+    // choice variants. Every member renders at least its
+    // signature, documented or not -- a member is part of
+    // the owner's public surface, so omitting an undocumented
+    // one would silently hide API a reader can use (the
+    // owner block renders for the same reason even when the
+    // owner itself has no `///`). A private field and an
+    // implementation of a private contract never render:
+    // neither is nameable by a reader.
     struct Block {
         size_t line = 0;
         size_t column = 0;
@@ -211,17 +219,18 @@ DocumentationResult renderDocumentation(
                                  compat =
                                      claw::frontend::compat::CompatMetadata{},
                              const MethodDocs& methods = MethodDocs{}) {
+        const MethodDocs& members = methods;
         ++result.shareTotal;
         if (!docs.has_value()) {
             ++result.shareUndocumented;
         }
-        for (const auto& method : methods) {
+        for (const auto& method : members) {
             ++result.shareTotal;
             if (!method.documentation.has_value()) {
                 ++result.shareUndocumented;
             }
         }
-        if (!docs.has_value() && compat.empty() && methods.empty()) {
+        if (!docs.has_value() && compat.empty() && members.empty()) {
             return;
         }
         std::vector<std::string> sections;
@@ -232,8 +241,11 @@ DocumentationResult renderDocumentation(
         if (!dating.empty()) {
             sections.push_back(dating);
         }
-        for (const auto& method : methods) {
-            std::string section = "## " + name + "." + method.name +
+        for (const auto& method : members) {
+            std::string section =
+                "## " + name + "." +
+                (method.heading.empty() ? method.name
+                                        : method.heading) +
                                   "\n\n```cat\n" + method.signature +
                                   "\n```";
             if (method.documentation.has_value() &&
@@ -258,30 +270,160 @@ DocumentationResult renderDocumentation(
                                "# " + name + "\n\n" + body + "\n"});
     };
 
-    // This module's own share methods, keyed by owner, in
-    // declaration order across every inherent implements
-    // block. Only a share shape/choice owner renders them
-    // (sema rejects a `share fn` method on any other owner,
-    // CAT0110, so this is the exported surface exactly).
+    // This module's own public members, keyed by owner, in
+    // declaration order: fields/variants/contract methods
+    // from the owner declaration first, then inherent share
+    // methods and contract-implementation methods across
+    // every implements block. Only a share owner renders
+    // them (sema rejects a `share fn` method on any other
+    // owner, CAT0110, so this is the exported surface
+    // exactly). A contract implementation renders under its
+    // share type, or under its share contract when the type
+    // is not a local share item; a private contract's
+    // implementation never renders.
+    std::unordered_set<std::string> shareTypes;
+    std::unordered_set<std::string> shareContracts;
+    std::unordered_set<std::string> exportableContracts;
+    for (const auto& binding : importedBindings) {
+        if (binding.kind ==
+            claw::frontend::SymbolKind::Contract) {
+            exportableContracts.insert(binding.name);
+        }
+    }
+    for (const char* builtin :
+         {"Show", "Default", "Hash", "Equal", "Drop"}) {
+        exportableContracts.insert(builtin);
+    }
+    for (const auto& decl : module.declarations) {
+        if (!decl || !decl->isShared) {
+            continue;
+        }
+        if (const auto* shape =
+                dynamic_cast<const claw::frontend::ShapeDecl*>(
+                    decl.get())) {
+            shareTypes.insert(shape->name);
+        } else if (const auto* choice =
+                       dynamic_cast<const claw::frontend::ChoiceDecl*>(
+                           decl.get())) {
+            shareTypes.insert(choice->name);
+        } else if (const auto* contract =
+                       dynamic_cast<const claw::frontend::ContractDecl*>(
+                           decl.get())) {
+            shareContracts.insert(contract->name);
+            exportableContracts.insert(contract->name);
+        }
+    }
     std::unordered_map<std::string, MethodDocs> ownMethods;
+    for (const auto& decl : module.declarations) {
+        if (!decl || !decl->isShared) {
+            continue;
+        }
+        if (const auto* shape =
+                dynamic_cast<const claw::frontend::ShapeDecl*>(
+                    decl.get())) {
+            const std::string header =
+                claw::frontend::documentationOwnerHeader(
+                    "shape", shape->name, shape->typeParams, true);
+            for (const auto& field : shape->fields) {
+                if (!field.isShared) {
+                    continue;
+                }
+                ownMethods[shape->name].push_back(
+                    claw::frontend::ExportedMethodDocumentation{
+                        field.name,
+                        header + "\n" +
+                            claw::frontend::
+                                documentationFieldSignature(field),
+                        field.documentation,
+                        claw::frontend::compat::CompatMetadata{},
+                        ""});
+            }
+        } else if (const auto* choice =
+                       dynamic_cast<const claw::frontend::ChoiceDecl*>(
+                           decl.get())) {
+            const std::string header =
+                claw::frontend::documentationOwnerHeader(
+                    "choice", choice->name, choice->typeParams,
+                    true);
+            for (const auto& variant : choice->variants) {
+                ownMethods[choice->name].push_back(
+                    claw::frontend::ExportedMethodDocumentation{
+                        variant.tag,
+                        header + "\n" +
+                            claw::frontend::
+                                documentationVariantSignature(
+                                    variant),
+                        variant.documentation,
+                        claw::frontend::compat::CompatMetadata{},
+                        ""});
+            }
+        } else if (const auto* contract =
+                       dynamic_cast<const claw::frontend::ContractDecl*>(
+                           decl.get())) {
+            const std::string header =
+                claw::frontend::documentationOwnerHeader(
+                    "contract", contract->name,
+                    contract->typeParams, true);
+            for (const auto& method : contract->methods) {
+                ownMethods[contract->name].push_back(
+                    claw::frontend::ExportedMethodDocumentation{
+                        method->name,
+                        header + "\n" +
+                            claw::frontend::
+                                documentationMethodSignature(
+                                    *method),
+                        method->documentation,
+                        method->compatMetadata(),
+                        ""});
+            }
+        }
+    }
     for (const auto& decl : module.declarations) {
         const auto* impl =
             dynamic_cast<const claw::frontend::ImplementsDecl*>(
                 decl.get());
-        if (!impl || impl->contractName.has_value()) {
+        if (!impl) {
+            continue;
+        }
+        const bool isContractImpl =
+            impl->contractName.has_value();
+        if (isContractImpl &&
+            !exportableContracts.contains(*impl->contractName)) {
+            continue;
+        }
+        std::string owner;
+        if (shareTypes.contains(impl->typeName)) {
+            owner = impl->typeName;
+        } else if (isContractImpl &&
+                   shareContracts.contains(*impl->contractName)) {
+            owner = *impl->contractName;
+        } else {
             continue;
         }
         for (const auto& method : impl->methods) {
-            if (!method->isShared) {
+            if (!isContractImpl && !method->isShared) {
                 continue;
             }
-            ownMethods[impl->typeName].push_back(
+            std::string signature =
+                claw::frontend::documentationMethodSignature(
+                    *method);
+            if (claw::frontend::
+                    documentationImplementsHeaderNeeded(*impl)) {
+                signature =
+                    claw::frontend::
+                        documentationImplementsHeader(*impl) +
+                    "\n" + signature;
+            }
+            ownMethods[owner].push_back(
                 claw::frontend::ExportedMethodDocumentation{
                     method->name,
-                    claw::frontend::documentationMethodSignature(
-                        *method),
+                    signature,
                     method->documentation,
-                    method->compatMetadata()});
+                    method->compatMetadata(),
+                    isContractImpl
+                        ? method->name + " (" +
+                              *impl->contractName + ")"
+                        : std::string{}});
         }
     }
     const MethodDocs noMethods;
@@ -307,6 +449,7 @@ DocumentationResult renderDocumentation(
             isTypeOwner = true;
         } else if (const auto* contract = dynamic_cast<const claw::frontend::ContractDecl*>(decl.get())) {
             name = contract->name;
+            isTypeOwner = true;
         } else {
             continue;
         }
