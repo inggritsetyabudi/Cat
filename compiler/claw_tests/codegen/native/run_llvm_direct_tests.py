@@ -458,6 +458,32 @@ ADMITTED = {
     "foreign-c-link-m": (
         FIXTURES / "revise_foreign_c_link_m" / "main.cat",
         "2.5\n3.25\n1.5\n0.5\n4\nlibm\n5\n"),
+    # Windows foreign parity: the same source and claw.toml
+    # (libraries = ["m"]) on GNU/Linux and Windows MSVC/UCRT;
+    # "m" is -lm here and maps onto the already-linked UCRT
+    # there. abs/labs/llabs/fabs/isalpha/toupper, strlen/puts
+    # through as_c_str, errno() = ENOENT after a failing
+    # remove. The same bytes are the Windows laptop evidence.
+    "windows-foreign": (
+        FIXTURES / "revise_windows_foreign" / "main.cat",
+        "42\n123456789\n1234567890123\n2.5\ntrue\nfalse\n65\n"
+        "13\nhello foreign\ntrue\nremove-missing=-1 errno=2\n"),
+    # std.fs Windows parity residuals: rename onto an empty
+    # directory, FILETIME modified_nanoseconds in range, and
+    # a 387-char relative path beyond MAX_PATH, exact on
+    # GNU/Linux here and on the Windows laptop.
+    "std-fs-windows-parity-native": (
+        FIXTURES / "revise_std_fs_windows_parity_native.cat",
+        "mkdir-root=ok\nmkdir-src=ok\nmkdir-dst-empty=ok\n"
+        "rename-dir-onto-empty=ok\nsrc-exists=false\n"
+        "dst-is-dir=true\nmkdir-src2=ok\nmkdir-dst2=ok\n"
+        "rename-dir-onto-nonempty=rename_failed(39)\n"
+        "kept-exists=true\n"
+        "nanos-in-range=true secs-positive=true\n"
+        "mkdir-deep-all=true deep-path-len=391\n"
+        "deep-write=ok\ndeep-exists=true\ndeep-meta-size=9\n"
+        "deep-list-count=1\ndeep-remove-file=ok\n"
+        "deep-exists-after=false\nroot-exists-after=false\n"),
     # i65 file I/O probe (2026-12-30): an Int32 fd in a move-only
     # shape with consuming close writes/reads text exact through
     # the proven scalar + borrowed raw CStr boundary, errors
@@ -719,6 +745,51 @@ ADMITTED = {
         "many-first=file\nmany-last=file\n"
         "many-total-len-positive=true\n"
         "remove-many=ok\nremove-dir=ok\nexists-after=false\n"),
+    # std.fs/std.io/std.process parity: one program whose
+    # exact output bytes are the contract on GNU/Linux and
+    # Windows alike (non-ASCII file name, binary data,
+    # metadata, read_dir kinds, rename-replace, the shared
+    # IoError codes, binary standard streams, UTF-8
+    # args/env/cwd). Idle form here; the controlled form
+    # (non-ASCII argument/environment, CRLF stdin, exit
+    # status 7) runs in the dedicated section in main(),
+    # and the same controlled form is the Windows laptop
+    # evidence (byte-identical stdout/stderr, debug and
+    # release).
+    "std-parity-native": (
+        FIXTURES / "revise_std_parity_native.cat",
+        "argc=1\nenv=none\ncwd-nonempty=true\n"
+        "stdin-line=none\nstdin-rest-len=0 sum=0\n"
+        "create-dir=ok\n"
+        "create-dir-again=create_dir_failed(17) "
+        "kind=already_exists\n"
+        "create-sub=ok\nwrite-binary=6\nsize=6\nclose=ok\n"
+        "append-write=7\nappend-close=ok\n"
+        "read-binary-len=13 sum=1214 first=65 nul=0 ff=255\n"
+        "read-close=ok\n"
+        "meta-size=13 file=true dir=false "
+        "mtime-positive=true\n"
+        "meta-nanos-in-range=true\n"
+        "meta-dir-dir=true file=false\n"
+        "exists-file=true\nis-file=true\nis-dir-file=false\n"
+        "exists-through-file=false\n"
+        "list-count=2\nlist-cafe=file\nlist-sub=dir\n"
+        "list-dot=absent\n"
+        "rename=ok\ndest-size=13\nexists-old=false\n"
+        "missing=open_failed(2) kind=not_found\n"
+        "meta-missing=stat_failed(2) kind=not_found\n"
+        "meta-through=stat_failed(20) kind=other\n"
+        "list-file=read_dir_failed(20) kind=other\n"
+        "remove-dir-nonempty=remove_dir_failed(39) "
+        "kind=other\n"
+        "remove-file-dir=remove_failed(21) kind=other\n"
+        "remove-dir-file=remove_dir_failed(20) kind=other\n"
+        "rename-missing=rename_failed(2) kind=not_found\n"
+        "truncate-dir=open_failed(21) kind=other\n"
+        "read-dir-file=read_failed(21) kind=other\n"
+        "A\x00B\nstdout-binary=4\nstderr=idle\n"
+        "buffered-before-flush=9\nbuf-line\nflush=ok\n"
+        "exists-after=false\n"),
     # F-string native lowering (PRD section 22 point 11): builtin
     # Show interpolation (every integer width incl. MIN/MAX, Bool,
     # Char UTF-8, Float32 %.9g / Float64 %.17g as print renders,
@@ -3743,6 +3814,78 @@ def main() -> int:
             want = (7, b"exiting\n", b"")
             assert got == want, (
                 f"std-process-exit/{mode} mismatch: {got!r} "
+                f"expected {want!r}")
+
+        # std parity controlled form: non-ASCII argument and
+        # environment value, CRLF stdin through the buffered
+        # reader, binary stdout/stderr exact, and the exit
+        # form (status 7), in debug and release. This exact
+        # scenario is the Windows laptop evidence: stdout and
+        # stderr byte-identical to the Linux run.
+        parity_want_out = (
+            "argc=3\narg[1]=h\u00e9llo\narg[2]=\U0001f600\n"
+            "env=some:w\u00f6rld\ncwd-nonempty=true\n"
+            "stdin-line=some:l\u00edne\n"
+            "stdin-rest-len=3 sum=267\n"
+            "create-dir=ok\n"
+            "create-dir-again=create_dir_failed(17) "
+            "kind=already_exists\n"
+            "create-sub=ok\nwrite-binary=6\nsize=6\n"
+            "close=ok\nappend-write=7\nappend-close=ok\n"
+            "read-binary-len=13 sum=1214 first=65 nul=0 "
+            "ff=255\nread-close=ok\n"
+            "meta-size=13 file=true dir=false "
+            "mtime-positive=true\n"
+            "meta-nanos-in-range=true\n"
+            "meta-dir-dir=true file=false\n"
+            "exists-file=true\nis-file=true\n"
+            "is-dir-file=false\nexists-through-file=false\n"
+            "list-count=2\nlist-cafe=file\nlist-sub=dir\n"
+            "list-dot=absent\n"
+            "rename=ok\ndest-size=13\nexists-old=false\n"
+            "missing=open_failed(2) kind=not_found\n"
+            "meta-missing=stat_failed(2) kind=not_found\n"
+            "meta-through=stat_failed(20) kind=other\n"
+            "list-file=read_dir_failed(20) kind=other\n"
+            "remove-dir-nonempty=remove_dir_failed(39) "
+            "kind=other\n"
+            "remove-file-dir=remove_failed(21) kind=other\n"
+            "remove-dir-file=remove_dir_failed(20) "
+            "kind=other\n"
+            "rename-missing=rename_failed(2) kind=not_found\n"
+            "truncate-dir=open_failed(21) kind=other\n"
+            "read-dir-file=read_failed(21) kind=other\n"
+        ).encode() + b"A\x00B\n" + (
+            "stdout-binary=4\nstderr=9\n"
+            "buffered-before-flush=9\nbuf-line\nflush=ok\n"
+            "exists-after=false\n"
+        ).encode()
+        for mode in ("debug", "release"):
+            exe = artifacts / f"default-{mode}-std-parity-native.exe"
+            assert exe.is_file(), f"std-parity {mode} binary missing"
+            proc = subprocess.run(
+                [os.fsencode(exe), "h\u00e9llo".encode(),
+                 "\U0001f600".encode()],
+                input="l\u00edne\r\nXYZ".encode(),
+                env={b"PATH": os.fsencode(os.environ.get("PATH", "")),
+                     b"CAT_PARITY_NAME": "w\u00f6rld".encode()},
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                cwd=str(artifacts), timeout=60)
+            got = (proc.returncode, proc.stdout, proc.stderr)
+            want = (0, parity_want_out, b"err-line\n")
+            assert got == want, (
+                f"std-parity controlled/{mode} mismatch: {got!r} "
+                f"expected {want!r}")
+            proc = subprocess.run(
+                [os.fsencode(exe)],
+                env={b"PATH": os.fsencode(os.environ.get("PATH", "")),
+                     b"CAT_PARITY_MODE": b"exit"},
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                cwd=str(artifacts), timeout=60)
+            got = (proc.returncode, proc.stdout, proc.stderr)
+            want = (7, b"exiting\n", b"")
+            assert got == want, (
+                f"std-parity exit/{mode} mismatch: {got!r} "
                 f"expected {want!r}")
 
         # std.fs read_dir/metadata (i74) controlled trees:

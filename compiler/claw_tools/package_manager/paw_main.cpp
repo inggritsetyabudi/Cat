@@ -7,6 +7,7 @@
 // `claw build` stays offline.
 
 #include "claw_tools/package_manager/paw_fetch.h"
+#include "claw_driver/windows_utf8.h"
 #include "claw_tools/package_manager/paw_manifest.h"
 
 #include <cstdlib>
@@ -14,6 +15,7 @@
 #include <iostream>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #ifndef _WIN32
 #include <unistd.h>
@@ -88,6 +90,26 @@ int fail(const std::string& message) {
 } // namespace
 
 int main(int argc, char** argv) {
+    // Windows: exact UTF-8 arguments from the wide command
+    // line (the narrow argv is ANSI-codepage text, so a
+    // non-ASCII project folder arrived mangled), and binary
+    // standard streams so printed paths are exact bytes.
+    bool argvFailed = false;
+    const auto utf8 = claw::driver::windowsUtf8Argv(&argvFailed);
+    if (argvFailed) {
+        std::cerr << "error: the command line is not valid "
+                     "UTF-8 text (an unpaired surrogate in an "
+                     "argument); rename the folder it names.\n";
+        return 1;
+    }
+    std::vector<std::string> owned;
+    if (utf8.has_value()) owned = *utf8;
+    std::vector<char*> pointers;
+    if (utf8.has_value()) {
+        for (auto& arg : owned) pointers.push_back(arg.data());
+        argc = static_cast<int>(pointers.size());
+        argv = pointers.data();
+    }
     const std::string command = argc > 1 ? argv[1] : "";
     if (command == "--help" || command == "-h" || command == "help") {
         return printHelp(false);
@@ -112,8 +134,10 @@ int main(int argc, char** argv) {
                     "paw fetch [folder].");
     }
     const std::filesystem::path root =
-        argc == 3 ? std::filesystem::path(argv[2])
-                  : std::filesystem::current_path();
+        argc == 3
+            ? std::filesystem::path(std::u8string(
+                  argv[2], argv[2] + std::strlen(argv[2])))
+            : std::filesystem::current_path();
     const bool color = colorEnabled(false);
     try {
         const paw::FetchReport report = paw::fetchProject(

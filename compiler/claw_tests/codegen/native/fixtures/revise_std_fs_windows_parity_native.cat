@@ -1,0 +1,157 @@
+// std.fs Windows parity residuals, one program whose
+// exact output is the contract on GNU/Linux x86_64 and
+// Windows x86_64 alike: rename replaces an existing
+// empty destination directory (and refuses a non-empty
+// one with 39), modified_nanoseconds() is the sub-second
+// part of the modification time on both (FILETIME ticks
+// on Windows, not a stated 0), and a path far beyond the
+// Windows MAX_PATH limit creates, writes, lists, stats
+// and removes through the extended-length form. The
+// deep path is 387 chars relative, so its absolute form
+// exceeds 260 on any realistic checkout or smoke folder.
+import std.fs.{ File, IoError, Metadata, remove_file, exists, is_dir, create_dir, remove_dir, rename, read_dir, metadata }
+
+fn report(label: ref str, result: result[unit, IoError]) {
+    pick result {
+        Ok(_) { println(f"{label}=ok") }
+        Fail(e) { println(f"{label}={e.show()}") }
+    }
+}
+
+fn ignore(result: result[unit, IoError]) {
+    pick result {
+        Ok(_) { }
+        Fail(_) { }
+    }
+}
+
+fn show_exists(label: ref str, path: ref str) {
+    pick exists(path) {
+        Ok(v) { println(f"{label}={v}") }
+        Fail(e) { println(f"{label}={e.show()}") }
+    }
+}
+
+fn deep_path() -> string {
+    var path = "cat-winparity-probe".to_string()
+    var depth = 0
+    loop depth < 12 {
+        path = f"{path}/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        depth += 1
+    }
+    return path
+}
+
+fn cleanup_deep() {
+    var path = deep_path()
+    val file_path = f"{path}/deep.txt"
+    ignore(remove_file(file_path.as_str()))
+    var depth = 0
+    loop depth < 12 {
+        ignore(remove_dir(path.as_str()))
+        path = path.as_str()[0..path.len() - 31].to_string()
+        depth += 1
+    }
+}
+
+fn cleanup() {
+    cleanup_deep()
+    ignore(remove_file("cat-winparity-probe/dst2/kept.txt"))
+    ignore(remove_dir("cat-winparity-probe/src"))
+    ignore(remove_dir("cat-winparity-probe/dst"))
+    ignore(remove_dir("cat-winparity-probe/src2"))
+    ignore(remove_dir("cat-winparity-probe/dst2"))
+    ignore(remove_file("cat-winparity-probe/timed.txt"))
+    ignore(remove_dir("cat-winparity-probe"))
+}
+
+fn main() {
+    cleanup()
+    report("mkdir-root", create_dir("cat-winparity-probe"))
+    report("mkdir-src", create_dir("cat-winparity-probe/src"))
+    report("mkdir-dst-empty", create_dir("cat-winparity-probe/dst"))
+    report("rename-dir-onto-empty", rename("cat-winparity-probe/src", "cat-winparity-probe/dst"))
+    show_exists("src-exists", "cat-winparity-probe/src")
+    pick is_dir("cat-winparity-probe/dst") {
+        Ok(v) { println(f"dst-is-dir={v}") }
+        Fail(e) { println(e.show()) }
+    }
+    report("mkdir-src2", create_dir("cat-winparity-probe/src2"))
+    report("mkdir-dst2", create_dir("cat-winparity-probe/dst2"))
+    val kept = File.create_truncate("cat-winparity-probe/dst2/kept.txt")
+    pick kept {
+        Fail(e) { println(f"kept-create={e.show()}") }
+        Ok(file) {
+            pick file.write_text("kept") {
+                Ok(_) { }
+                Fail(e) { println(e.show()) }
+            }
+            ignore(file.close())
+        }
+    }
+    report("rename-dir-onto-nonempty", rename("cat-winparity-probe/src2", "cat-winparity-probe/dst2"))
+    show_exists("kept-exists", "cat-winparity-probe/dst2/kept.txt")
+
+    val created = File.create_truncate("cat-winparity-probe/timed.txt")
+    pick created {
+        Fail(e) { println(f"create={e.show()}") }
+        Ok(file) {
+            pick file.write_text("timed") {
+                Ok(_) { }
+                Fail(e) { println(e.show()) }
+            }
+            ignore(file.close())
+        }
+    }
+    val timed_meta = metadata("cat-winparity-probe/timed.txt")
+    pick timed_meta {
+        Ok(m) {
+            val nanos = m.modified_nanoseconds()
+            println(f"nanos-in-range={nanos >= 0 and nanos < 1000000000} secs-positive={m.modified_seconds() > 0}")
+        }
+        Fail(e) { println(e.show()) }
+    }
+
+    var path = "cat-winparity-probe".to_string()
+    var depth = 0
+    var deep_ok = true
+    loop depth < 12 {
+        path = f"{path}/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        pick create_dir(path.as_str()) {
+            Ok(_) { }
+            Fail(e) {
+                deep_ok = false
+                println(f"mkdir-deep-{depth}={e.show()}")
+            }
+        }
+        depth += 1
+    }
+    println(f"mkdir-deep-all={deep_ok} deep-path-len={path.len()}")
+    val file_path = f"{path}/deep.txt"
+    val deep = File.create_truncate(file_path.as_str())
+    pick deep {
+        Fail(e) { println(f"deep-create={e.show()}") }
+        Ok(file) {
+            pick file.write_text("deep-data") {
+                Ok(_) { println("deep-write=ok") }
+                Fail(e) { println(f"deep-write={e.show()}") }
+            }
+            ignore(file.close())
+        }
+    }
+    show_exists("deep-exists", file_path.as_str())
+    val deep_meta = metadata(file_path.as_str())
+    pick deep_meta {
+        Ok(m) { println(f"deep-meta-size={m.size()}") }
+        Fail(e) { println(f"deep-meta={e.show()}") }
+    }
+    val listing = read_dir(path.as_str())
+    pick listing {
+        Ok(entries) { println(f"deep-list-count={entries.len()}") }
+        Fail(e) { println(f"deep-list={e.show()}") }
+    }
+    report("deep-remove-file", remove_file(file_path.as_str()))
+    show_exists("deep-exists-after", file_path.as_str())
+    cleanup()
+    show_exists("root-exists-after", "cat-winparity-probe")
+}

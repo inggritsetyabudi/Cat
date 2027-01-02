@@ -549,6 +549,20 @@ bool parseTomlDependencyInlineSpec(
         return false;
     }
 
+    // A manifest is portable text: the Windows spelling of
+    // a path dependency (..\lib) or a local git source
+    // (D:\repos\lib) names the same folder as the POSIX
+    // spelling, so both canonicalize to '/' here -- the
+    // form paw.lock records and every OS resolves. A
+    // backslash is never a filename character in a package
+    // path (Paw's extraction rule), so nothing else can be
+    // meant. Paw's manifest reader applies the same rule.
+    for (char& ch : parsed.path) {
+        if (ch == '\\') ch = '/';
+    }
+    for (char& ch : parsed.git) {
+        if (ch == '\\') ch = '/';
+    }
     if (parsed.version.empty() && parsed.path.empty() &&
         parsed.git.empty()) {
         return fail("Dependency '" + dependencyName +

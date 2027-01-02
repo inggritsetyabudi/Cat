@@ -10,13 +10,21 @@
 // this module is tested against.
 //
 // The operating system hands arguments and environment
-// values over as bytes with no UTF-8 promise, so every text
-// form here comes in a strict and a lossy spelling and the
-// caller picks: strict reports `invalid_utf8` and never
-// builds a `String` with a broken invariant; lossy replaces
-// each invalid byte with one U+FFFD and drops nothing (the
-// `std.string` decode policy). There is no silent third
-// behavior.
+// values over with no UTF-8 promise (bytes on Linux,
+// UTF-16 on Windows), so every text form here comes in a
+// strict and a lossy spelling and the caller picks:
+// strict reports `invalid_utf8` and never builds a
+// `String` with a broken invariant; lossy replaces each
+// invalid byte (Linux) or unpaired surrogate (Windows)
+// with one U+FFFD and drops nothing (the `std.string`
+// decode policy). There is no silent third behavior. On
+// Windows the runtime captures the wide command line
+// (`GetCommandLineW`/`CommandLineToArgvW`) and reads the
+// environment and current directory through the wide UCRT
+// calls, converting to UTF-8 on copy-out, so non-ASCII
+// arguments, values, and directory names are exact text,
+// never ANSI-codepage bytes; environment names are
+// matched case-insensitively by Windows itself.
 //
 // Nothing here launders a pointer. A foreign `raw CStr`
 // return is rejected by the compiler, so `getenv` and the
@@ -32,8 +40,8 @@
 // capture entry point itself is never declared in Cat.
 foreign c {
     fn cat_process_arg_count() -> int64
-    fn cat_process_arg_copy(index: int64, buf: raw mutbytes) -> int64
-    fn cat_process_env_copy(name: raw cstr, buf: raw mutbytes) -> int64
+    fn cat_process_arg_copy(index: int64, buf: raw mutbytes, lossy: int32) -> int64
+    fn cat_process_env_copy(name: raw cstr, buf: raw mutbytes, lossy: int32) -> int64
     fn cat_process_current_dir_copy(buf: raw mutbytes) -> int64
     fn cat_process_exit(code: int32) -> unit
 }
@@ -81,38 +89,45 @@ fn resize_to_reported(buffer: ref mut vec[uint8], n: int64) -> bool {
     return true
 }
 
-// Copy argument `index` out as owned bytes; `None` when the
-// runtime has no such argument.
-fn fetch_arg(index: int64) -> maybe[vec[uint8]] {
+// Copy argument `index` out as owned bytes: `Ok(None)`
+// when the runtime has no such argument, `invalid_utf8`
+// when a strict copy meets a Windows unpaired surrogate
+// (the runtime sentinel; Linux invalid bytes arrive as
+// bytes and fail the decoder in the caller). The lossy
+// form converts a surrogate to U+FFFD in the runtime.
+fn fetch_arg(index: int64, lossy: int32) -> result[maybe[vec[uint8]], ProcessError] {
     var buffer: vec[uint8] = vec[uint8].default()
     var done = false
     loop not done {
         var n: int64 = 0 - 1
-        raw { n = cat_process_arg_copy(index, buffer.as_mut_bytes()) }
-        if n < 0 { return None }
+        raw { n = cat_process_arg_copy(index, buffer.as_mut_bytes(), lossy) }
+        if n == 0 - ((1 as int64) << 62) { return Fail(invalid_utf8) }
+        if n < 0 { return Ok(None) }
         done = resize_to_reported(ref mut buffer, n)
     }
-    return Some(buffer)
+    return Ok(Some(buffer))
 }
 
-// Copy the environment value for `name` out as owned bytes;
-// `None` when the name is absent. The caller validates the
-// name first; an interior NUL still fails `as_c_str` here
-// and is reported the same as absence by this helper, so
-// public entry points check it before calling.
-fn fetch_env(name: ref str) -> maybe[vec[uint8]] {
+// Copy the environment value for `name` out as owned
+// bytes; `Ok(None)` when the name is absent,
+// `invalid_utf8` like `fetch_arg`. The caller validates
+// the name first; an interior NUL still fails `as_c_str`
+// here and is reported the same as absence by this
+// helper, so public entry points check it before calling.
+fn fetch_env(name: ref str, lossy: int32) -> result[maybe[vec[uint8]], ProcessError] {
     var buffer: vec[uint8] = vec[uint8].default()
     var done = false
     loop not done {
         var n: int64 = 0 - 1
         pick name.as_c_str() {
-            Fail(_) { return None }
-            Ok(p) { raw { n = cat_process_env_copy(p, buffer.as_mut_bytes()) } }
+            Fail(_) { return Ok(None) }
+            Ok(p) { raw { n = cat_process_env_copy(p, buffer.as_mut_bytes(), lossy) } }
         }
-        if n < 0 { return None }
+        if n == 0 - ((1 as int64) << 62) { return Fail(invalid_utf8) }
+        if n < 0 { return Ok(None) }
         done = resize_to_reported(ref mut buffer, n)
     }
-    return Some(buffer)
+    return Ok(Some(buffer))
 }
 
 fn arg_count() -> int64 {
@@ -136,15 +151,20 @@ share fn args() -> result[vec[string], ProcessError] {
     var out: vec[string] = vec[string].default()
     var i: int64 = 0
     loop i < count {
-        val bytes = fetch_arg(i)
-        pick bytes {
-            None { return Fail(unavailable) }
-            Some(data) {
-                val view = data.span()
-                val decoded = text_from_utf8(view)
-                pick decoded {
-                    Some(text) { out.push(text) }
-                    None { return Fail(invalid_utf8) }
+        val fetched = fetch_arg(i, 0)
+        pick fetched {
+            Fail(e) { return Fail(e) }
+            Ok(bytes) {
+                pick bytes {
+                    None { return Fail(unavailable) }
+                    Some(data) {
+                        val view = data.span()
+                        val decoded = text_from_utf8(view)
+                        pick decoded {
+                            Some(text) { out.push(text) }
+                            None { return Fail(invalid_utf8) }
+                        }
+                    }
                 }
             }
         }
@@ -166,12 +186,17 @@ share fn args_lossy() -> result[vec[string], ProcessError] {
     var out: vec[string] = vec[string].default()
     var i: int64 = 0
     loop i < count {
-        val bytes = fetch_arg(i)
-        pick bytes {
-            None { return Fail(unavailable) }
-            Some(data) {
-                val view = data.span()
-                out.push(text_from_utf8_lossy(view))
+        val fetched = fetch_arg(i, 1)
+        pick fetched {
+            Fail(e) { return Fail(e) }
+            Ok(bytes) {
+                pick bytes {
+                    None { return Fail(unavailable) }
+                    Some(data) {
+                        val view = data.span()
+                        out.push(text_from_utf8_lossy(view))
+                    }
+                }
             }
         }
         i += 1
@@ -197,15 +222,20 @@ fn check_name(name: ref str) -> bool {
 @since(version = "0.4.0", edition = "0.4")
 share fn env_get(name: ref str) -> result[maybe[string], ProcessError] {
     if not check_name(name) { return Fail(bad_name) }
-    val bytes = fetch_env(name)
-    pick bytes {
-        None { return Ok(None) }
-        Some(data) {
-            val view = data.span()
-            val decoded = text_from_utf8(view)
-            pick decoded {
-                Some(text) { return Ok(Some(text)) }
-                None { return Fail(invalid_utf8) }
+    val fetched = fetch_env(name, 0)
+    pick fetched {
+        Fail(e) { return Fail(e) }
+        Ok(bytes) {
+            pick bytes {
+                None { return Ok(None) }
+                Some(data) {
+                    val view = data.span()
+                    val decoded = text_from_utf8(view)
+                    pick decoded {
+                        Some(text) { return Ok(Some(text)) }
+                        None { return Fail(invalid_utf8) }
+                    }
+                }
             }
         }
     }
@@ -219,20 +249,27 @@ share fn env_get(name: ref str) -> result[maybe[string], ProcessError] {
 @since(version = "0.4.0", edition = "0.4")
 share fn env_get_lossy(name: ref str) -> result[maybe[string], ProcessError] {
     if not check_name(name) { return Fail(bad_name) }
-    val bytes = fetch_env(name)
-    pick bytes {
-        None { return Ok(None) }
-        Some(data) {
-            val view = data.span()
-            return Ok(Some(text_from_utf8_lossy(view)))
+    val fetched = fetch_env(name, 1)
+    pick fetched {
+        Fail(e) { return Fail(e) }
+        Ok(bytes) {
+            pick bytes {
+                None { return Ok(None) }
+                Some(data) {
+                    val view = data.span()
+                    return Ok(Some(text_from_utf8_lossy(view)))
+                }
+            }
         }
     }
 }
 
 // The process current working directory as strict UTF-8
 // text, copied out of the runtime boundary like the
-// argument and environment bytes above: `getcwd` and its
-// allocated buffer stay inside the runtime helper, which
+// argument and environment bytes above: `getcwd` (Linux)
+// or `_wgetcwd` (Windows, converted to UTF-8 strictly)
+// and its allocated buffer stay inside the runtime
+// helper, which
 // returns only the scalar length (or, on failure, the OS
 // error code encoded below zero), so no C pointer crosses
 // into Cat. A directory name that is not valid UTF-8 is
@@ -250,6 +287,7 @@ share fn current_dir() -> result[string, ProcessError] {
     loop not done {
         var n: int64 = 0 - 1
         raw { n = cat_process_current_dir_copy(buffer.as_mut_bytes()) }
+        if n == 0 - ((1 as int64) << 62) { return Fail(invalid_utf8) }
         if n < 0 {
             // The helper encodes the errno as -1 - code, so
             // every failure is below zero and code 0 (the OS

@@ -1,0 +1,9 @@
+[project]
+name = "revise_windows_foreign"
+version = "0.1.0"
+edition = "0.3"
+
+[link]
+libraries = ["m"]
+
+[dependencies]

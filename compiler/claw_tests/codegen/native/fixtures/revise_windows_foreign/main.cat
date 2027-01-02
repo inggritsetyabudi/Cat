@@ -1,0 +1,62 @@
+// foreign c + [link] libraries, one program on GNU/Linux
+// x86_64 and Windows x86_64 (MSVC/UCRT) alike: the same
+// source and the same claw.toml (libraries = ["m"]) build
+// and print byte-identical output on both. On Linux "m"
+// is -lm; on Windows there is no m.lib, the libm functions
+// live in the UCRT that is already linked, so the entry
+// maps onto it. abs/labs/llabs/fabs/isalpha/toupper are
+// the scalar libc boundary, strlen/puts take the borrowed
+// as_c_str() payload, and errno() reads the UCRT errno
+// (_errno) after the failing remove, exactly the Linux
+// ENOENT. puts returns a non-negative value on success on
+// both libcs, so the contract prints that, not the raw
+// return (glibc and UCRT number it differently). labs is
+// C long: 64-bit on Linux, 32-bit on Windows, so its
+// argument stays in 32-bit range and llabs carries the
+// 64-bit case. fabsf is deliberately absent: MSVC keeps
+// it inline-only, no fabsf symbol exists in the static
+// UCRT to link against (a named Windows limit).
+foreign c {
+    fn abs(value: Int32) -> Int32
+    fn labs(value: Int64) -> Int64
+    fn llabs(value: Int64) -> Int64
+    fn strlen(s: raw CStr) -> USize
+    fn puts(s: raw CStr) -> Int32
+    fn fabs(value: Float64) -> Float64
+    fn isalpha(value: Int32) -> Int32
+    fn toupper(value: Int32) -> Int32
+    fn remove(path: raw CStr) -> Int32
+}
+
+fn main() {
+    raw {
+        println(abs(0 - 42))
+        println(labs(0 - 123456789))
+        println(llabs(0 - 1234567890123))
+        println(fabs(0.0 - 2.5))
+        println(isalpha(65) != 0)
+        println(isalpha(48) != 0)
+        println(toupper(97))
+    }
+    pick "hello foreign".as_c_str() {
+        Ok(c) {
+            raw {
+                println(strlen(c))
+                println(puts(c) >= 0)
+            }
+        }
+        Fail(e) { println(e.show()) }
+    }
+    var removed: Int32 = 0
+    var code: Int32 = 0
+    pick "cat-foreign-missing-probe.bin".as_c_str() {
+        Ok(p) {
+            raw {
+                removed = remove(p)
+                code = errno()
+            }
+        }
+        Fail(e) { println(e.show()) }
+    }
+    println(f"remove-missing={removed} errno={code}")
+}

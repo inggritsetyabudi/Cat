@@ -183,11 +183,23 @@ std::optional<std::filesystem::path> executableDir() {
 // created here; ~/.claw folders are lazy and installer-owned.
 std::vector<std::filesystem::path> ProjectLoader::stdlibSearchRoots() const {
     std::vector<std::filesystem::path> roots;
-    if (const char* env = std::getenv("CLAW_STDLIB_DIR");
-        env != nullptr && *env != '\0') {
-        roots.push_back(normalizePath(std::filesystem::path(env)));
+#if defined(_WIN32)
+    // Wide environment: getenv is ANSI-codepage text, so a
+    // stdlib override under a non-ASCII folder named a path
+    // that does not exist.
+    if (const wchar_t* env = _wgetenv(L"CLAW_STDLIB_DIR");
+        env != nullptr && *env != L'\0') {
+        roots.push_back(
+            normalizePath(std::filesystem::path(env)));
         return roots;
     }
+#else
+    if (const char* env = std::getenv("CLAW_STDLIB_DIR");
+        env != nullptr && *env != '\0') {
+        roots.push_back(normalizePath(pathFromUtf8(env)));
+        return roots;
+    }
+#endif
     if (const auto exeDir = executableDir()) {
         roots.push_back(normalizePath(*exeDir / "stdlib"));
         roots.push_back(normalizePath(*exeDir / ".." / "stdlib"));
@@ -367,7 +379,7 @@ size_t ProjectLoader::ensureStdlibPackage(
             "stdlib package shipped with the compiler.",
             span);
     }
-    if (const auto byRoot = packageIndexByRoot.find(root.string());
+    if (const auto byRoot = packageIndexByRoot.find(pathText(root));
         byRoot != packageIndexByRoot.end()) {
         throwDiagnostic(importerPath, "module",
             "The stdlib package at '" + root.string() +
@@ -422,7 +434,7 @@ size_t ProjectLoader::ensureStdlibPackage(
     const size_t index = project.packages.size();
     project.packages.push_back(std::move(package));
     packageIndexByName["std"] = index;
-    packageIndexByRoot[root.string()] = index;
+    packageIndexByRoot[pathText(root)] = index;
     stdlibPackageIndex = index;
     return index;
 }

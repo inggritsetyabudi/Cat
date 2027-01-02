@@ -1398,29 +1398,6 @@ NativeBuildResult buildNativeExecutable(
         "(the CMake default, via CLAW_LLVM_CONFIG) to use the only "
         "backend, 'llvm-direct-lld'. No fallback was attempted.");
 #endif
-#if defined(_WIN32)
-    // std.fs/std.io are still POSIX-shaped (Linux open flags,
-    // struct stat layout, getdents64; see stdlib/std/fs.cat).
-    // On Windows they are refused by name at build time
-    // instead of failing as undefined symbols at link or,
-    // worse, running with wrong flag values. The Windows
-    // stdlib slice (FindFirstFileW listing, _stat64, UCRT
-    // flags) is staged separately; check/fmt/doc of such a
-    // program still work, only native build/run refuse.
-    for (const auto& unit : project.units) {
-        if (unit.logicalPath == "std/fs.cat" ||
-            unit.logicalPath == "std/io.cat") {
-            throw std::runtime_error(
-                "std.fs/std.io are not yet supported on Windows "
-                "x86_64: their foreign surface is POSIX-shaped "
-                "(Linux flags, struct stat, getdents64) and the "
-                "Windows stdlib slice is staged. Programs using "
-                "only std.string/std.path/std.process and the "
-                "core language build and run on Windows today; "
-                "no fallback was attempted.");
-        }
-    }
-#endif
     // The one backend uses the runtime object Claw emits from IR;
     // no runtime C source is located or compiled at user build time.
     // A build writes the executable and its implicit <output>.cat.o

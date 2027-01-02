@@ -508,6 +508,14 @@ check_ok "std-io-buffered" \
 # definite findings.
 check_ok "std-path-fs-process" \
   "$SCRIPT_DIR/../codegen/native/fixtures/revise_std_path_fs_process_native.cat"
+# std parity fixture (fs/io/process) lowers through the
+# MIR gate with no definite findings.
+check_ok "std-parity" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_std_parity_native.cat"
+check_ok "windows-foreign" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_windows_foreign/main.cat"
+check_ok "std-fs-windows-parity" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_std_fs_windows_parity_native.cat"
 # Integrasi70: imported field-only helpers handed
 # the whole `ref mut self` in `drop` lower through
 # the MIR gate with no definite findings.

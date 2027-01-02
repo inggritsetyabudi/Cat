@@ -168,6 +168,34 @@ bool patternMayHoldFn(const ResolvedType& pattern,
 std::filesystem::path clawHomeDir();
 std::filesystem::path pawHomeDir();
 
+// A path as UTF-8 text on every OS: map keys and
+// package diagnostics alike.
+// path::string() is the native encoding -- the ANSI
+// codepage on Windows -- so two roots differing only
+// outside that codepage would share one key and read as
+// one package. Identity keys are exact or they are wrong.
+inline std::string pathText(const std::filesystem::path& path) {
+    const std::u8string utf8 = path.u8string();
+    return std::string(utf8.begin(), utf8.end());
+}
+
+// A manifest path spelling (UTF-8 text from claw.toml) as a
+// filesystem path. Constructing path from the narrow string
+// decodes it through the ANSI codepage on Windows; the
+// u8string form is exact on every OS.
+// A relative path in POSIX '/' form, UTF-8: the canonical
+// checksum spelling. generic_string() is ANSI-encoded on
+// Windows, which would hash one package two ways.
+inline std::string genericUtf8(const std::filesystem::path& path) {
+    const std::u8string utf8 = path.generic_u8string();
+    return std::string(utf8.begin(), utf8.end());
+}
+
+inline std::filesystem::path pathFromUtf8(const std::string& text) {
+    return std::filesystem::path(
+        std::u8string(text.begin(), text.end()));
+}
+
 } // namespace workspace_detail
 
 } // namespace claw::workspace
