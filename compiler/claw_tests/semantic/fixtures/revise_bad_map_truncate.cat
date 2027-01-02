@@ -1,0 +1,6 @@
+// A Map has no truncate (D5): it is not an ordered tail.
+// The tutor names remove/clear and the Vec/Queue form.
+fn main() {
+    var table = map{1: 10, 2: 20}
+    table.truncate(1)
+}

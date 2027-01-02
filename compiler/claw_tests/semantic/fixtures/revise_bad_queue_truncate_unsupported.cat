@@ -1,5 +1,6 @@
-fn trim(values: ref mut Queue[Int32]) {
-    values.truncate(2)
+// Queue.truncate is live (D5) on a ref mut receiver; a val
+// queue cannot be truncated through a shared binding.
+fn main() {
+    val queue: Queue[Int32] = Queue[Int32].default()
+    queue.truncate(1)
 }
-
-fn main() {}

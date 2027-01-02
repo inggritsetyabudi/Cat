@@ -18,3 +18,12 @@ share choice DocumentedChoice {
     ready
     pending
 }
+
+implements DocumentedShape {
+    /// Public method summary
+    share fn value_of(self: ref) -> Int32 {
+        /// Inside a method body this remains an ordinary
+        /// line comment, not method documentation.
+        return self.value
+    }
+}

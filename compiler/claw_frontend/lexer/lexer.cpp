@@ -98,7 +98,7 @@ void Lexer::skipWhitespace() {
             continue;
         }
         if (peek() == '/' && peekAhead(1) == '/' &&
-            !(braceDepth == 0 && peekAhead(2) == '/')) {
+            !(documentationCommentAllowed() && peekAhead(2) == '/')) {
             while (!isAtEnd() && peek() != '\n') {
                 consumeCommentChar();
             }
@@ -109,6 +109,12 @@ void Lexer::skipWhitespace() {
         }
         break;
     }
+}
+
+bool Lexer::documentationCommentAllowed() const {
+    return braceDepth == 0 ||
+           (braceDepth == 1 && !braceIsImplementsBlock.empty() &&
+            braceIsImplementsBlock.back());
 }
 
 Token Lexer::readDocComment() {
@@ -484,7 +490,7 @@ std::vector<Token> Lexer::tokenize() {
             break;
         }
 
-        if (braceDepth == 0 && peek() == '/' && peekAhead(1) == '/' && peekAhead(2) == '/') {
+        if (documentationCommentAllowed() && peek() == '/' && peekAhead(1) == '/' && peekAhead(2) == '/') {
             tokens.push_back(readDocComment());
             if (invalidUtf8InComment) {
                 tokens.back() = makeToken(TokenKind::Error,
@@ -512,6 +518,31 @@ std::vector<Token> Lexer::tokenize() {
         }
         if (std::isalpha(static_cast<unsigned char>(c)) || c == '_') {
             tokens.push_back(readIdentifierOrKeyword());
+            // Keywords return through this branch, ahead of the
+            // brace tracking at the loop foot, so the
+            // `implements`-block arming happens here: a
+            // top-level `implements` arms the next `{` as the
+            // method block; another declaration keyword disarms
+            // it, so a malformed header cannot claim the next
+            // declaration's brace during recovery.
+            if (braceDepth == 0) {
+                switch (tokens.back().kind) {
+                    case TokenKind::KwImplements:
+                        pendingImplementsBlock = true;
+                        break;
+                    case TokenKind::KwFn:
+                    case TokenKind::KwShape:
+                    case TokenKind::KwChoice:
+                    case TokenKind::KwContract:
+                    case TokenKind::KwStatic:
+                    case TokenKind::KwImport:
+                    case TokenKind::KwForeign:
+                        pendingImplementsBlock = false;
+                        break;
+                    default:
+                        break;
+                }
+            }
             continue;
         }
         if (std::isdigit(static_cast<unsigned char>(c))) {
@@ -724,9 +755,14 @@ std::vector<Token> Lexer::tokenize() {
         }
 
         if (!tokens.empty() && tokens.back().kind == TokenKind::LBrace) {
+            braceIsImplementsBlock.push_back(pendingImplementsBlock);
+            pendingImplementsBlock = false;
             ++braceDepth;
         } else if (!tokens.empty() && tokens.back().kind == TokenKind::RBrace && braceDepth > 0) {
             --braceDepth;
+            if (!braceIsImplementsBlock.empty()) {
+                braceIsImplementsBlock.pop_back();
+            }
         }
     }
 

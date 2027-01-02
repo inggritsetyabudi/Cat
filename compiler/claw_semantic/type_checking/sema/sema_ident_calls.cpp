@@ -442,7 +442,22 @@ std::optional<bool> SemanticAnalyzer::analyzeIdentCall(
                         (receiverType.name == "Queue" &&
                          (member->member == "push" ||
                           member->member == "try_push" ||
-                          member->member == "pop"))) {
+                          member->member == "pop")) ||
+                        // Capacity family (D5): every form needs
+                        // the exclusive owner, so a val/ref/
+                        // temporary receiver gets the same
+                        // mutable-receiver tutor as push.
+                        ((receiverType.name == "Vec" ||
+                          receiverType.name == "Set" ||
+                          receiverType.name == "Map" ||
+                          receiverType.name == "Queue") &&
+                         (member->member == "clear" ||
+                          member->member == "reserve" ||
+                          member->member == "try_reserve" ||
+                          member->member == "shrink_to_fit" ||
+                          ((receiverType.name == "Vec" ||
+                            receiverType.name == "Queue") &&
+                           member->member == "truncate")))) {
                         vecMethodName = member->member;
                         vecReceiverType = receiverType;
                     }

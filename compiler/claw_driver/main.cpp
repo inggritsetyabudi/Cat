@@ -535,9 +535,11 @@ int runClawMain(int argc, char** argv) {
                           << rendered.shareUndocumented
                           << " without a /// comment). Hint: put a /// "
                              "comment directly above a share fn/shape/"
-                             "choice/contract, or above the item where "
-                             "it is defined when lib.cat re-exports it "
-                             "with `share import`, for example:\n"
+                             "choice/contract or a share method inside "
+                             "its `implements` block, or above the "
+                             "item where it is defined when lib.cat "
+                             "re-exports it with `share import`, for "
+                             "example:\n"
                           << "  /// Adds two numbers.\n"
                           << "  share fn add(a: Int32, b: Int32) -> Int32 "
                              "{ return a + b }\n";

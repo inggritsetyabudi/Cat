@@ -455,7 +455,7 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
             signature.function.returnType = maybeOf(valueType);
             return signature;
         }
-        // len/is_empty and the staged capacity family fall
+        // len/is_empty and the capacity family (D5) fall
         // through to the builtin method table below.
     }
 
@@ -569,12 +569,12 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
     // hands the element back); pop returns Maybe[T], None when empty,
     // and moves the element out. The exclusive receiver borrow is
     // what keeps a live Span from observing a reallocation.
-    // truncate stays staged: register it with an element-shaped
-    // signature only so `check` rejects it by name with a tutor hint
-    // (like clear/reserve/shrink_to_fit); no backend lowers it.
+    // The capacity family (clear/truncate/reserve/try_reserve/
+    // shrink_to_fit, D5) has no element-shaped signature, so it
+    // resolves through the builtin method table below.
     if (receiverType.name == "Vec" && receiverType.params.size() == 1 &&
         (methodName == "push" || methodName == "try_push" ||
-         methodName == "pop" || methodName == "truncate")) {
+         methodName == "pop")) {
         MethodSignature signature;
         signature.name = methodName;
         signature.receiverType = asViewType(receiverType, "ref mut");
@@ -583,14 +583,10 @@ std::optional<MethodSignature> SemanticAnalyzer::lookupMethodSignature(
         }
         if (methodName == "push") {
             signature.function.returnType = makePlainType("Unit");
-        } else if (methodName == "try_push" || methodName == "pop") {
+        } else {
             ResolvedType maybeType = makeOwnedType("Maybe");
             maybeType.params.push_back(receiverType.params.front());
             signature.function.returnType = std::move(maybeType);
-        } else {
-            signature.function.paramTypes.push_back(makePlainType("USize"));
-            signature.function.returnType = makePlainType("Unit");
-            signature.isUnratifiedBuiltin = true;
         }
         signature.function.isExternal = true;
         signature.isBuiltin = true;

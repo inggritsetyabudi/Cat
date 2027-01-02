@@ -682,7 +682,6 @@ void FunctionBuilder::emit_vec_drop_loop(
     llvm::Value* address, std::string_view element_type, bool hashed_slots,
     bool queue_slots) {
     auto* pointer_type = llvm::PointerType::getUnqual(module_builder.context);
-    auto* i64_type = llvm::Type::getInt64Ty(module_builder.context);
     auto* void_type = llvm::Type::getVoidTy(module_builder.context);
     llvm::Value* data = nullptr;
     llvm::Value* count = nullptr;
@@ -727,10 +726,24 @@ void FunctionBuilder::emit_vec_drop_loop(
         count = builder.CreateExtractValue(
             value, {1}, temp_name("vec.drop.len"));
     }
-    // Remaining live elements drop exactly once in reverse
-    // order (PRD section 22 point 5); an element moved out by
-    // pop/remove/replace is no longer live (Vec len, or a
-    // Set/Map hole), so it is never dropped here.
+    emit_collection_drop_range(data, floor, count, element_type,
+                               hashed_slots);
+    builder.CreateCall(
+        module_builder.runtime_function("claw.runtime.string.free", void_type, {pointer_type}),
+        {data});
+}
+
+void FunctionBuilder::emit_collection_drop_range(
+    llvm::Value* data, llvm::Value* floor, llvm::Value* count,
+    std::string_view element_type, bool hashed_slots) {
+    auto* i64_type = llvm::Type::getInt64Ty(module_builder.context);
+    // Live elements in [floor, count) drop exactly once in
+    // reverse order (PRD section 22 point 5); an element moved
+    // out by pop/remove/replace is no longer live (Vec len, or
+    // a Set/Map hole), so it is never dropped here. The caller
+    // has already published the container's new length, so
+    // element Drop code observes the post-operation container
+    // and no element can drop twice.
     llvm::Value* index_slot = create_entry_alloca(
         i64_type, 8, temp_name("vec.drop.index.addr"));
     builder.CreateStore(count, index_slot);
@@ -784,9 +797,6 @@ void FunctionBuilder::emit_vec_drop_loop(
     emit_owned_drop(element_type, slot);
     builder.CreateBr(cond_block);
     builder.SetInsertPoint(done_block);
-    builder.CreateCall(
-        module_builder.runtime_function("claw.runtime.string.free", void_type, {pointer_type}),
-        {data});
 }
 
 void FunctionBuilder::set_drop_flag(const std::string& identity, bool value) {

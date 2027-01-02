@@ -18,8 +18,11 @@ code-reviewed claims:
   (zero-size elements, ratified design decision 2026-12-25): the failed growth
   returns the element exactly once, and the 8-byte buffer
   allocation/free report balances in both runs.
-- Infallible Vec.push, Set.insert, Map.insert, Queue.push and
-  Arena.alloc abort with their fatal diagnostics.
+- Vec.try_reserve returns None, leaves the Vec unchanged, and
+  a retry reserves (D5 capacity family).
+- Infallible Vec.push, Vec.reserve, Set.insert, Map.insert,
+  Queue.push and Arena.alloc abort with their fatal
+  diagnostics.
 
 Linux/glibc only: LD_PRELOAD allocator interposition is the mechanism.
 Every case runs on the no-flag default backend (llvm-direct-lld).
@@ -48,6 +51,11 @@ ARENA_TRY = (
     FIXTURES / "revise_arena_try_alloc_oom.cat",
     "42\n1\ncat\n2\n",
     "out of memory\n0\ncat\n1\n",
+)
+VEC_TRY_RESERVE = (
+    FIXTURES / "revise_vec_try_reserve_oom.cat",
+    "reserved\n4\n8\nreserved\ntrue\n5\n",
+    "refused\n4\n4\nreserved\ntrue\n5\n",
 )
 VEC_OWNED_TRY = (
     FIXTURES / "revise_vec_owned_try_push_oom.cat",
@@ -83,6 +91,12 @@ ABORT_CASES = (
     (
         "vec-push",
         FIXTURES / "revise_vec_push_oom_abort.cat",
+        "realloc:32",
+        "fatal: collection allocation failed.\n",
+    ),
+    (
+        "vec-reserve",
+        FIXTURES / "revise_vec_reserve_oom_abort.cat",
         "realloc:32",
         "fatal: collection allocation failed.\n",
     ),
@@ -275,6 +289,22 @@ def main() -> int:
     )
     executions += 1
 
+    reserve_source, reserve_control, reserve_failed = VEC_TRY_RESERVE
+    reserve_output = artifacts / "default-vec-try-reserve-oom.exe"
+    build(claw, reserve_source, reserve_output, artifacts)
+    expect_exact(
+        "default vec try_reserve control",
+        execute(reserve_output, artifacts, interposer),
+        reserve_control,
+    )
+    executions += 1
+    expect_exact(
+        "default vec try_reserve OOM",
+        execute(reserve_output, artifacts, interposer, "realloc:32"),
+        reserve_failed,
+    )
+    executions += 1
+
     owned_source, owned_control, owned_failed = VEC_OWNED_TRY
     owned_output = artifacts / "default-vec-owned-try-push-oom.exe"
     build(claw, owned_source, owned_output, artifacts)
@@ -370,7 +400,7 @@ def main() -> int:
 
     print(
         f"[alloc-fault/pass] {executions} exact executions (default backend): "
-        "try_push/try_alloc OOM executed, owned payload dropped once, "
+        "try_push/try_reserve/try_alloc OOM executed, owned payload dropped once, "
         "push/alloc abort pinned"
     )
     return 0

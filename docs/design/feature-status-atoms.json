@@ -3695,6 +3695,48 @@
       }
     ]
   },
+  "G2-PRD-2-COLLECTION-CAPACITY": {
+    "source_anchor": "docs/design/prd/PRD.md#2-collection-literals-and-array-length",
+    "fixtures": [
+      "compiler/claw_tests/codegen/native/fixtures/revise_collection_capacity_native.cat",
+      "compiler/claw_tests/codegen/native/fixtures/revise_vec_try_reserve_oom.cat",
+      "compiler/claw_tests/codegen/native/fixtures/revise_vec_reserve_oom_abort.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_bad_map_truncate.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_bad_try_reserve_unused.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_bad_vec_clear_span_live.cat",
+      "compiler/claw_tests/semantic/fixtures/revise_bad_set_clear_scan_live.cat"
+    ],
+    "assertions": [
+      {
+        "path": "compiler/claw_tests/codegen/native/run_llvm_direct_tests.py",
+        "text": "\"collection-capacity\": ("
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_pass \"collection capacity family checks\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"Map.truncate tutors remove/clear\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"unused try_reserve result is rejected\""
+      },
+      {
+        "path": "compiler/claw_tests/codegen/native/run_alloc_fault_tests.py",
+        "text": "VEC_TRY_RESERVE"
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"clear while a span is live is rejected\""
+      },
+      {
+        "path": "compiler/claw_tests/semantic/run_frontend_tests.sh",
+        "text": "run_check_fail \"clear while a scan borrow is live is rejected\""
+      }
+    ]
+  },
   "G2-PRD-22-GENERIC-FN": {
     "source_anchor": "docs/design/prd/PRD.md#22-final-decisions-of-19-december-2026-13-decisions-and-the-arena-revision",
     "fixtures": [

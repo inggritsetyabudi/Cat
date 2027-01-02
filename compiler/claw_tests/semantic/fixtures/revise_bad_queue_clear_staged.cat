@@ -1,5 +1,6 @@
-fn drain(values: ref mut Queue[Int32]) {
-    values.clear()
+// Queue.clear is live (D5) on a ref mut receiver; a val
+// queue cannot be cleared through a shared binding.
+fn main() {
+    val queue: Queue[Int32] = Queue[Int32].default()
+    queue.clear()
 }
-
-fn main() {}

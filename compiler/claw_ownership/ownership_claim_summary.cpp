@@ -624,7 +624,7 @@ Summary OwnershipChecker::claimSummaryIn(const Expr* expr,
                     (method == "insert" && receiver == "Set") ||
                     (method == "remove" && receiver == "Set") ||
                     method == "truncate" || method == "clear" ||
-                    method == "reserve" ||
+                    method == "reserve" || method == "try_reserve" ||
                     method == "shrink_to_fit" ||
                     method == "take") {
                     return Summary{};

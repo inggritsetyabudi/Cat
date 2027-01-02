@@ -222,8 +222,11 @@ namespace admission_detail {
 // reset/len, owned payloads dropped in reverse order) with the
 // identical Pool[T, N] inline-storage surface, and the
 // integer checked_*/wrapping_*/saturating_* families.
-// Registered-but-unlowered methods (Vec
-// truncate/clear/reserve/shrink_to_fit, ...) stay rejected.
+// The collection capacity family (clear/reserve/try_reserve/
+// shrink_to_fit on Vec/Set/Map/Queue, truncate on Vec/Queue;
+// D5 ratified 2027-01-01) lowers through the same receiver-
+// place rules as push/insert. Registered-but-unlowered
+// methods stay rejected.
 // Unknown methods on text never reach admission: sema reports
 // them with the generic text tutor.
 void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
@@ -752,7 +755,14 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         tag == "Map.get" || tag == "Map.get_mut" ||
         tag == "Map.contains" ||
         tag == "Map.remove" || tag == "Queue.push" ||
-        tag == "Queue.try_push" || tag == "Queue.pop") {
+        tag == "Queue.try_push" || tag == "Queue.pop" ||
+        tag == "Set.clear" || tag == "Set.reserve" ||
+        tag == "Set.try_reserve" || tag == "Set.shrink_to_fit" ||
+        tag == "Map.clear" || tag == "Map.reserve" ||
+        tag == "Map.try_reserve" || tag == "Map.shrink_to_fit" ||
+        tag == "Queue.clear" || tag == "Queue.reserve" ||
+        tag == "Queue.try_reserve" || tag == "Queue.shrink_to_fit" ||
+        tag == "Queue.truncate") {
         // Buffer containers (insertion order, hash-filtered
         // search with equality deciding): Set[T] stores T,
         // Map[K, V] stores Tuple[K, V] pairs, Queue[T] stores
@@ -875,7 +885,9 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         }
         const bool mutating = method == "insert" || method == "remove" ||
             method == "push" || method == "try_push" ||
-            method == "pop";
+            method == "pop" || method == "clear" ||
+            method == "truncate" || method == "reserve" ||
+            method == "try_reserve" || method == "shrink_to_fit";
         // `Map.get_mut` writes no header (the value slot lives
         // in the owner's buffer), so an owned `var` receiver
         // (plain Map type, like insert) and a projection
@@ -993,6 +1005,28 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
             require_result_type("Maybe[" + container->value_type + "]");
             return;
         }
+        if (method == "clear" || method == "shrink_to_fit") {
+            if (!call.args.empty()) {
+                reject_admission(context.where() + ": builtin '" + tag +
+                    "' takes no arguments, got " +
+                    std::to_string(call.args.size()) + ".");
+            }
+            require_result_type("Unit");
+            return;
+        }
+        if (method == "reserve" || method == "try_reserve" ||
+            method == "truncate") {
+            if (call.args.size() != 1) {
+                reject_admission(context.where() + ": builtin '" + tag +
+                    "' takes 1 argument, got " +
+                    std::to_string(call.args.size()) + ".");
+            }
+            validate_value(
+                context, call.args.front(), "USize", tag + " argument");
+            require_result_type(
+                method == "try_reserve" ? "Maybe[Unit]" : "Unit");
+            return;
+        }
         // Searching reads/removals borrow the key: contains and
         // remove on Set/Map, get/get_mut on Map.
         if (call.args.size() != 1) {
@@ -1032,7 +1066,10 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         }
         return;
     }
-    if (tag == "Vec.push" || tag == "Vec.try_push" || tag == "Vec.pop") {
+    if (tag == "Vec.push" || tag == "Vec.try_push" || tag == "Vec.pop" ||
+        tag == "Vec.clear" || tag == "Vec.truncate" ||
+        tag == "Vec.reserve" || tag == "Vec.try_reserve" ||
+        tag == "Vec.shrink_to_fit") {
         if (!call.builtinReceiver.has_value()) {
             reject_admission(context.where() + ": builtin '" + tag +
                 "' has no explicit receiver value.");
@@ -1063,7 +1100,11 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
                 " does not resolve to a mutable Vec place; bind the Vec to a "
                 "`var` or pass `ref mut` so growth reaches the owner.");
         }
-        const std::size_t expected_args = tag == "Vec.pop" ? 0 : 1;
+        const std::size_t expected_args =
+            (tag == "Vec.pop" || tag == "Vec.clear" ||
+             tag == "Vec.shrink_to_fit")
+                ? 0
+                : 1;
         if (call.args.size() != expected_args) {
             reject_admission(context.where() + ": builtin '" + tag + "' takes " +
                 std::to_string(expected_args) +
@@ -1073,6 +1114,13 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
         if (tag == "Vec.push") {
             validate_value(context, call.args.front(), vec->element_type, tag + " argument");
             require_result_type("Unit");
+        } else if (tag == "Vec.clear" || tag == "Vec.shrink_to_fit") {
+            require_result_type("Unit");
+        } else if (tag == "Vec.truncate" || tag == "Vec.reserve" ||
+                   tag == "Vec.try_reserve") {
+            validate_value(context, call.args.front(), "USize", tag + " argument");
+            require_result_type(
+                tag == "Vec.try_reserve" ? "Maybe[Unit]" : "Unit");
         } else {
             if (tag == "Vec.try_push") {
                 validate_value(context, call.args.front(), vec->element_type, tag + " argument");
@@ -1265,11 +1313,17 @@ void validate_builtin_call(FunctionContext& context, const LirCallInst& call) {
             "Span.as_bytes, Array.as_bytes, Array.as_mut_bytes, "
             "String.len, String.chars_count, String.is_empty, String.capacity, "
             "Vec.literal, Vec.len, Vec.is_empty, Vec.capacity, Vec.span, Vec.try_span, "
-            "Vec.push, Vec.try_push, Vec.pop, Array.len, Array.is_empty, "
+            "Vec.push, Vec.try_push, Vec.pop, Vec.clear, Vec.truncate, "
+            "Vec.reserve, Vec.try_reserve, Vec.shrink_to_fit, "
+            "Array.len, Array.is_empty, "
             "Set.literal, Set.insert, Set.contains, Set.remove, Set.len, "
             "Set.is_empty, Map.literal, Map.insert, Map.get, Map.get_mut, "
             "Map.contains, "
-            "Map.remove, Map.len, Map.is_empty, Queue.push, Queue.try_push, Queue.pop, "
+            "Map.remove, Map.len, Map.is_empty, Map.clear, Map.reserve, "
+            "Map.try_reserve, Map.shrink_to_fit, Set.clear, Set.reserve, "
+            "Set.try_reserve, Set.shrink_to_fit, Queue.push, Queue.try_push, "
+            "Queue.pop, Queue.clear, Queue.truncate, Queue.reserve, "
+            "Queue.try_reserve, Queue.shrink_to_fit, "
             "Queue.len, Queue.is_empty, Hash.hash, Equal.equal, "
             "Array.replace, Vec.replace, "
             "Arena.new, Arena.alloc, Arena.try_alloc, Arena.get, Arena.get_mut, "

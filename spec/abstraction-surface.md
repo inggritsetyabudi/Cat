@@ -126,6 +126,43 @@ This is how the three slogans apply:
   explicit byte-addressed form; whole-text comparison is
   `starts_with`/`ends_with`/`contains`, and there are no
   byte-position methods on text.
+- `Vec.clear()` / `Set.clear()` / `Map.clear()` / `Queue.clear()` —
+  drop every live element/entry exactly once, in reverse insertion
+  order (a Map pair drops key then value), keep the allocated
+  capacity for reuse, and leave `len() == 0`. The empty state is
+  published before element `Drop` code runs, so a drop observes the
+  cleared container and nothing can drop twice. `ref mut` receiver:
+  a live borrow (span, scan, `get`) blocks it like any mutation.
+- `Vec.reserve(additional)` / `Set.reserve(additional)` /
+  `Map.reserve(additional)` / `Queue.reserve(additional)` — additive:
+  after the call, `additional` more elements/entries can be added
+  without reallocating (on `Vec`, `capacity() >= len() + additional`;
+  `Set`/`Map`/`Queue` capacity itself stays internal policy and is
+  not queryable). Contents, length, and order are unchanged.
+  Allocation failure aborts with the collection OOM diagnostic,
+  exactly like `push`/`insert`; an unreasonable request (for example
+  `USize` maximum) fails the same way, deterministically and
+  immediately, with no hang and no wild allocation. This is a
+  promise of room, not the bounded hint `StringBuilder.reserve`
+  makes, so it never silently reserves less.
+- `try_reserve(additional) -> Maybe[Unit]` on the same four
+  receivers — the failure channel mirroring `try_push`: `Some(())`
+  when the room is reserved, `None` when allocation failed or the
+  request was unreasonable, with the container unchanged. The result
+  is must-use like every `Maybe`.
+- `shrink_to_fit()` on the same four receivers — release spare
+  capacity; it may reallocate (contents, length, and order are
+  unchanged) and promises no exact capacity afterwards. A failed
+  shrink allocation keeps the old capacity and is never fatal.
+- `Vec.truncate(n)` / `Queue.truncate(n)` — keep the front `n`
+  elements, drop the tail exactly once in reverse order, keep
+  capacity; `n >= len()` is a no-op. There is no `Map`/`Set`
+  `truncate`: neither is an ordered tail to cut, so removal is
+  `remove(ref key)` per entry or `clear()` for all of them.
+- Builtin methods carry no `@since` stamp mechanism (the stdlib
+  items above do; `chars_count` has none either), so the capacity
+  family is dated by this ratified contract and its changelog:
+  available from 0.4.0 / edition `"0.4"`.
 - `scan byte over text` — iterates the UTF-8 bytes of a `Str` as
   `UInt8`. This is the explicit byte-level iteration; the abstraction
   for characters is `chars(text)` plus `scan` over the result, or
@@ -325,17 +362,21 @@ lossy spelling and the caller picks. There is no silent third behavior.
   `starts_with`/`ends_with`/`contains`/`get` through `as_str()`.
   Delegating methods on `String` are a future additive `@since`
   candidate, not part of 0.4.
-- **Collection capacity names.** `clear`/`reserve`/`shrink_to_fit`
-  (and `truncate`) names and semantics are ratified for
-  `Vec`/`Map`/`Set`/`Queue` — `clear` keeps capacity and drops each
-  element once, `reserve(additional)` is additive with a
-  `try_reserve` failure channel mirroring `try_push`,
-  `shrink_to_fit` may reallocate and promises no exact capacity —
-  but they remain staged (rejected by name) until implemented.
-  `has_capacity` and `capacity()` on `Map`/`Set`/`Queue` are removed
-  from the planned surface permanently: the first is ambiguous, the
-  second is internal hash-table policy. `capacity()` stays a
-  representation fact on `String`/`Vec` only.
+- **Collection capacity names.** `clear`/`reserve`/`try_reserve`/
+  `shrink_to_fit` names and semantics are ratified for
+  `Vec`/`Map`/`Set`/`Queue`, with `truncate` on the ordered
+  `Vec`/`Queue` only — `clear` keeps capacity and drops each
+  element once, `reserve(additional)` is additive (aborting on
+  allocation failure like `push`/`insert`) with a
+  `try_reserve(additional) -> Maybe[Unit]` failure channel
+  mirroring `try_push`, `shrink_to_fit` may reallocate and promises
+  no exact capacity, `truncate(n)` drops the tail once and is a
+  no-op at or past `len()` — and implemented end to end (D5,
+  2027-01-02; explicit contracts under Builtin type methods
+  above). `has_capacity` and `capacity()` on `Map`/`Set`/`Queue`
+  are removed from the planned surface permanently: the first is
+  ambiguous, the second is internal hash-table policy.
+  `capacity()` stays a representation fact on `String`/`Vec` only.
 - **Paths are text.** Path arguments are `ref str`; non-UTF-8
   filenames are unreachable from safe Cat. That is a conscious
   Safe/Simple bound; a byte-path API can be additive later.

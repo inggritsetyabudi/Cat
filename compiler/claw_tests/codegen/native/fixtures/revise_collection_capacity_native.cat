@@ -1,0 +1,276 @@
+// Collection capacity family (D5 ratified 2027-01-01):
+// clear/reserve/try_reserve/shrink_to_fit on Vec/Set/Map/Queue
+// plus Vec/Queue truncate, exact debug+release.
+shape Guard {
+    id: Int32
+}
+
+implements Guard with Drop {
+    fn drop(self: ref mut) {
+        println(f"drop {self.id}")
+    }
+}
+
+implements Guard with Hash {
+    fn hash(self: ref) -> UInt64 {
+        return self.id as UInt64
+    }
+}
+
+implements Guard with Equal {
+    fn equal(self: ref, other: ref Guard) -> Bool {
+        return self.id == other.id
+    }
+}
+
+shape Bag {
+    items: Vec[Int32]
+}
+
+fn clear_through_param(values: ref mut Vec[Int32]) {
+    values.clear()
+}
+
+fn clear_generic[T](values: ref mut Vec[T]) {
+    values.clear()
+}
+
+fn reserve_generic[T](values: ref mut Vec[T], additional: USize) -> Bool {
+    pick values.try_reserve(additional) {
+        Some(_) { return true }
+        None { return false }
+    }
+}
+
+fn main() {
+    // Vec clear drops in reverse order, keeps capacity, reuse.
+    var guards = vec[Guard { id: 1 }, Guard { id: 2 }, Guard { id: 3 }]
+    val cap_before = guards.capacity()
+    guards.clear()
+    println(guards.len())
+    println(guards.is_empty())
+    println(guards.capacity() == cap_before)
+    guards.push(Guard { id: 4 })
+    println(guards.len())
+    println(guards[0].id)
+    guards.clear()
+    println("vec-clear-done")
+
+    // Vec truncate drops the tail in reverse, >= len is a no-op.
+    var tail = vec[Guard { id: 10 }, Guard { id: 11 }, Guard { id: 12 }, Guard { id: 13 }]
+    tail.truncate(2)
+    println(tail.len())
+    println(tail[0].id + tail[1].id)
+    tail.truncate(99)
+    println(tail.len())
+    tail.truncate(0)
+    println(tail.is_empty())
+    tail.push(Guard { id: 14 })
+    println(tail[0].id)
+    tail.clear()
+
+    // Vec reserve/try_reserve/shrink_to_fit.
+    var nums: Vec[Int32] = vec[]
+    nums.reserve(10)
+    println(nums.capacity() >= 10)
+    println(nums.len())
+    scan i over 0..10 {
+        nums.push(i)
+    }
+    println(nums.len())
+    println(nums[9])
+    pick nums.try_reserve(5) {
+        Some(_) { println("reserved") }
+        None { println("reserve-failed") }
+    }
+    println(nums.capacity() >= 15)
+    nums.truncate(3)
+    nums.shrink_to_fit()
+    println(nums.len())
+    println(nums.capacity() >= nums.len())
+    println(nums[0] + nums[1] + nums[2])
+    nums.push(77)
+    println(nums[3])
+    nums.clear()
+    nums.shrink_to_fit()
+    println(nums.capacity() >= nums.len())
+    nums.push(5)
+    println(nums[0])
+
+    // Unreasonable reserve fails cleanly and fast, unchanged.
+    pick nums.try_reserve(18446744073709551615) {
+        Some(_) { println("huge-reserved") }
+        None { println("huge-refused") }
+    }
+    println(nums.len())
+    println(nums[0])
+
+    // Field receiver and ref mut parameter receiver.
+    var bag = Bag { items: vec[1, 2, 3] }
+    bag.items.reserve(8)
+    println(bag.items.capacity() >= 11)
+    bag.items.truncate(1)
+    println(bag.items.len())
+    clear_through_param(ref mut bag.items)
+    println(bag.items.is_empty())
+    bag.items.push(9)
+    println(bag.items[0])
+
+    // Queue clear/truncate/reserve/shrink with head offset live.
+    var queue: Queue[Guard] = Queue[Guard].default()
+    queue.push(Guard { id: 20 })
+    queue.push(Guard { id: 21 })
+    queue.push(Guard { id: 22 })
+    queue.push(Guard { id: 23 })
+    val popped_front = queue.pop()
+    pick popped_front {
+        Some(guard) { println(f"popped {guard.id}") }
+        None { println("popped none") }
+    }
+    queue.truncate(2)
+    println(queue.len())
+    queue.reserve(6)
+    pick queue.try_reserve(18446744073709551615) {
+        Some(_) { println("queue-huge-reserved") }
+        None { println("queue-huge-refused") }
+    }
+    println(queue.len())
+    queue.clear()
+    println(queue.is_empty())
+    queue.push(Guard { id: 24 })
+    queue.shrink_to_fit()
+    val popped_last = queue.pop()
+    pick popped_last {
+        Some(guard) { println(f"popped {guard.id}") }
+        None { println("popped none") }
+    }
+    println(queue.is_empty())
+
+    // Set clear drops live elements once (holes skipped), reuse.
+    var seen = set(Guard { id: 30 }, Guard { id: 31 }, Guard { id: 32 })
+    val probe = Guard { id: 31 }
+    println(seen.remove(ref probe))
+    println("after-remove")
+    seen.reserve(8)
+    pick seen.try_reserve(18446744073709551615) {
+        Some(_) { println("set-huge-reserved") }
+        None { println("set-huge-refused") }
+    }
+    println(seen.len())
+    seen.clear()
+    println(seen.is_empty())
+    println(seen.contains(ref probe))
+    println(seen.insert(Guard { id: 33 }))
+    println(seen.len())
+    seen.shrink_to_fit()
+    println(seen.len())
+    seen.clear()
+    println("set-done")
+
+    // Map clear drops pairs once, reserve/try_reserve/shrink, reuse.
+    var table = map{Guard { id: 40 }: Guard { id: 41 }, Guard { id: 42 }: Guard { id: 43 }}
+    table.reserve(8)
+    println(table.len())
+    pick table.try_reserve(18446744073709551615) {
+        Some(_) { println("map-huge-reserved") }
+        None { println("map-huge-refused") }
+    }
+    println(table.len())
+    table.clear()
+    println(table.is_empty())
+    val inserted_pair = table.insert(Guard { id: 44 }, Guard { id: 45 })
+    pick inserted_pair {
+        Some(_) { println("replaced") }
+        None { println("inserted") }
+    }
+    println(table.len())
+    table.shrink_to_fit()
+    println(table.len())
+    table.clear()
+    println("map-done")
+
+    // Generic receivers monomorphize the same builtin tags.
+    var generic = vec[Guard { id: 50 }, Guard { id: 51 }]
+    println(reserve_generic(ref mut generic, 4))
+    clear_generic(ref mut generic)
+    println(generic.is_empty())
+    generic.push(Guard { id: 52 })
+    println(generic[0].id)
+    generic.clear()
+
+    // Nested containers drop innermost-first through clear.
+    var nested = vec[vec[Guard { id: 60 }], vec[Guard { id: 61 }, Guard { id: 62 }]]
+    nested.clear()
+    println(nested.is_empty())
+    nested.push(vec[Guard { id: 63 }])
+    println(nested[0][0].id)
+    nested.truncate(0)
+    println(nested.is_empty())
+
+    // Owned String elements and zero-size elements.
+    var words = vec["alpha".to_string(), "beta".to_string()]
+    words.reserve(4)
+    words.clear()
+    words.push("gamma".to_string())
+    println(words[0])
+    words.shrink_to_fit()
+    println(words.len())
+
+    var units: Vec[Unit] = vec[]
+    units.reserve(3)
+    units.push(())
+    units.push(())
+    println(units.len())
+    units.truncate(1)
+    println(units.len())
+    units.clear()
+    println(units.is_empty())
+
+    // Set/Map growth, clear, and reuse keep insertion order.
+    var many = Set[Int32].default()
+    var inserted: Int32 = 0
+    scan i over 0..100 {
+        if many.insert(i) {
+            inserted += 1
+        }
+    }
+    println(inserted)
+    println(many.len())
+    many.clear()
+    println(many.is_empty())
+    println(many.insert(7))
+    println(many.insert(8))
+    var many_total: Int32 = 0
+    scan item over many {
+        many_total += item
+    }
+    println(many_total)
+    many.shrink_to_fit()
+    println(many.len())
+    many.clear()
+
+    var pairs = Map[Int32, Int32].default()
+    pairs.reserve(64)
+    scan i over 0..50 {
+        pick pairs.insert(i, i * 2) {
+            Some(_) { println("replaced") }
+            None {}
+        }
+    }
+    println(pairs.len())
+    pairs.clear()
+    println(pairs.is_empty())
+    pick pairs.insert(3, 30) {
+        Some(_) { println("replaced") }
+        None { println("inserted") }
+    }
+    val three: Int32 = 3
+    pick pairs.get(ref three) {
+        Some(value) { println(value) }
+        None { println("missing") }
+    }
+    pairs.shrink_to_fit()
+    println(pairs.len())
+    pairs.clear()
+    println("capacity-done")
+}

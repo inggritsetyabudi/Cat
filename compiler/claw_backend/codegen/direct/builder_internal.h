@@ -496,6 +496,15 @@ struct FunctionBuilder {
     void emit_vec_drop_loop(
         llvm::Value* address, std::string_view element_type,
         bool hashed_slots = false, bool queue_slots = false);
+    // Drop the live elements in [floor, count) of a collection
+    // buffer exactly once in reverse order, skipping Set/Map
+    // holes when hashed_slots; the buffer itself is kept
+    // (clear/truncate, D5). The caller publishes the new
+    // length before calling, so Drop code observes the
+    // post-operation container.
+    void emit_collection_drop_range(
+        llvm::Value* data, llvm::Value* floor, llvm::Value* count,
+        std::string_view element_type, bool hashed_slots);
     void build_drop(const LirDropInst& drop);
     void set_drop_flag(const std::string& identity, bool value);
     void build_str_range_view(const LirStrRangeViewInst& view);

@@ -1,0 +1,7 @@
+// try_reserve returns a must-use Maybe[Unit] (D5): the
+// failure channel may not be dropped silently.
+fn bad() {
+    var values = vec[1, 2, 3]
+    values.try_reserve(4)
+    println(values.len())
+}

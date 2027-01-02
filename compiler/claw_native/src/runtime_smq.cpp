@@ -723,6 +723,226 @@ void addSmqDefinitions(RuntimeIr& rt) {
         rt.builder.SetInsertPoint(failed);
         rt.emitFatal("fatal: collection allocation failed.\n");
     }
+
+    // Capacity family (D5 ratified 2027-01-01), hashed side:
+    // reserve(additional) promises room for `additional` more
+    // appends without reallocation, try_reserve is the failure
+    // channel mirroring try_push, clear keeps the allocation,
+    // and shrink_to_fit may reallocate with no exact capacity
+    // promised. Capacity itself is not a program surface on
+    // Set/Map (ratified: hash-table policy is internal), so
+    // these helpers only maintain the representation invariant.
+    // Every size is checked before realloc: an absurd request
+    // (USize maximum arrives as a negative i64) fails
+    // deterministically and immediately, header unchanged.
+    //
+    // claw.runtime.smq.reserve_capacity(buffer, stride, align,
+    // hash_offset, additional) -> i1. Appends land at the used
+    // index, so the need is used + additional (holes included:
+    // reserving never compacts, and a failed try_reserve
+    // leaves the container exactly as it was). Growth keeps
+    // cap a power of two, at most 2^31 (dense indices fit the
+    // index entry's low 32 bits), and rebuilds the index from
+    // the stored hashes like smq.reserve growth.
+    {
+        auto* fn = rt.defineRuntime(
+            "claw.runtime.smq.reserve_capacity", rt.i1Ty,
+            {rt.ptrTy, rt.i64Ty, rt.i64Ty, rt.i64Ty, rt.i64Ty});
+        auto* buffer = fn->getArg(0);
+        auto* stride = fn->getArg(1);
+        auto* align = fn->getArg(2);
+        auto* hashOffset = fn->getArg(3);
+        auto* additional = fn->getArg(4);
+        auto* entry = llvm::BasicBlock::Create(rt.context, "entry", fn);
+        auto* sized = llvm::BasicBlock::Create(rt.context, "sized", fn);
+        auto* targetCond =
+            llvm::BasicBlock::Create(rt.context, "target.cond", fn);
+        auto* targetBody =
+            llvm::BasicBlock::Create(rt.context, "target.body", fn);
+        auto* checked = llvm::BasicBlock::Create(rt.context, "checked", fn);
+        auto* grown = llvm::BasicBlock::Create(rt.context, "grown", fn);
+        auto* done = llvm::BasicBlock::Create(rt.context, "done", fn);
+        auto* failed = llvm::BasicBlock::Create(rt.context, "failed", fn);
+        rt.builder.SetInsertPoint(entry);
+        auto* cap = loadField(rt, buffer, 2);
+        auto* used = loadField(rt, buffer, 3);
+        auto* badShape = rt.builder.CreateOr(
+            rt.builder.CreateICmpSLT(stride, i64(rt, 1)),
+            rt.builder.CreateOr(
+                rt.builder.CreateICmpSLT(align, i64(rt, 1)),
+                rt.builder.CreateICmpSGT(align, i64(rt, 16))));
+        auto* badAdditional = rt.builder.CreateOr(
+            rt.builder.CreateICmpSLT(additional, i64(rt, 0)),
+            rt.builder.CreateICmpSGT(
+                additional,
+                rt.builder.CreateSub(i64(rt, INT64_MAX), used)));
+        rt.builder.CreateCondBr(
+            rt.builder.CreateOr(badShape, badAdditional), failed, sized);
+        rt.builder.SetInsertPoint(sized);
+        auto* need = rt.builder.CreateAdd(used, additional);
+        auto* targetSlot = rt.builder.CreateAlloca(rt.i64Ty);
+        rt.builder.CreateStore(i64(rt, 4), targetSlot);
+        rt.builder.CreateCondBr(
+            rt.builder.CreateICmpSLE(need, cap), done, targetCond);
+        rt.builder.SetInsertPoint(targetCond);
+        auto* target = rt.builder.CreateLoad(rt.i64Ty, targetSlot);
+        rt.builder.CreateCondBr(
+            rt.builder.CreateICmpSLT(target, need), targetBody, checked);
+        rt.builder.SetInsertPoint(targetBody);
+        rt.builder.CreateStore(
+            rt.builder.CreateMul(target, i64(rt, 2)), targetSlot);
+        rt.builder.CreateBr(targetCond);
+        rt.builder.SetInsertPoint(checked);
+        auto* nextCap = rt.builder.CreateLoad(rt.i64Ty, targetSlot);
+        auto* unit = rt.builder.CreateAdd(stride, i64(rt, 16));
+        auto* tooBig = rt.builder.CreateOr(
+            rt.builder.CreateICmpSGT(nextCap, i64(rt, INT64_C(1) << 31)),
+            rt.builder.CreateICmpSGT(
+                nextCap,
+                rt.builder.CreateSDiv(i64(rt, INT64_MAX), unit)));
+        auto* grow = llvm::BasicBlock::Create(rt.context, "grow", fn);
+        rt.builder.CreateCondBr(tooBig, failed, grow);
+        rt.builder.SetInsertPoint(grow);
+        auto* moved = rt.builder.CreateCall(
+            rt.reallocFn,
+            {loadData(rt, buffer),
+             rt.builder.CreateMul(nextCap, unit)});
+        rt.builder.CreateCondBr(
+            rt.builder.CreateICmpEQ(moved, nullPtr(rt)), failed, grown);
+        rt.builder.SetInsertPoint(grown);
+        rt.builder.CreateStore(moved, fieldPtr(rt, buffer, 0));
+        storeField(rt, buffer, 2, nextCap);
+        rt.builder.CreateCall(reindexFn, {buffer, stride, hashOffset});
+        rt.builder.CreateBr(done);
+        rt.builder.SetInsertPoint(done);
+        rt.builder.CreateRet(rt.builder.getTrue());
+        rt.builder.SetInsertPoint(failed);
+        rt.builder.CreateRet(rt.builder.getFalse());
+    }
+
+    // claw.runtime.smq.shrink(buffer, stride, hash_offset):
+    // shrink_to_fit. Compaction first (live slots to the
+    // front, used = live, holes gone, the compact shrink may
+    // already lower cap), then realloc down to the smallest
+    // power of two >= max(4, live) -- or the one-byte empty
+    // allocation with cap 0 when live is 0 -- and rebuild the
+    // index. A failed realloc keeps the old allocation and
+    // cap (still correct, index already rebuilt by the
+    // compaction): shrink failure is never fatal.
+    {
+        auto* fn = rt.defineRuntime(
+            "claw.runtime.smq.shrink", rt.voidTy,
+            {rt.ptrTy, rt.i64Ty, rt.i64Ty});
+        auto* buffer = fn->getArg(0);
+        auto* stride = fn->getArg(1);
+        auto* hashOffset = fn->getArg(2);
+        auto* entry = llvm::BasicBlock::Create(rt.context, "entry", fn);
+        auto* targetCond =
+            llvm::BasicBlock::Create(rt.context, "target.cond", fn);
+        auto* targetBody =
+            llvm::BasicBlock::Create(rt.context, "target.body", fn);
+        auto* shrinkCheck =
+            llvm::BasicBlock::Create(rt.context, "shrink.check", fn);
+        auto* shrink = llvm::BasicBlock::Create(rt.context, "shrink", fn);
+        auto* shrunk = llvm::BasicBlock::Create(rt.context, "shrunk", fn);
+        auto* done = llvm::BasicBlock::Create(rt.context, "done", fn);
+        rt.builder.SetInsertPoint(entry);
+        rt.builder.CreateCall(compactFn, {buffer, stride, hashOffset});
+        auto* live = loadField(rt, buffer, 1);
+        auto* cap = loadField(rt, buffer, 2);
+        auto* targetSlot = rt.builder.CreateAlloca(rt.i64Ty);
+        rt.builder.CreateStore(
+            rt.builder.CreateSelect(
+                rt.builder.CreateICmpEQ(live, i64(rt, 0)), i64(rt, 0),
+                i64(rt, 4)),
+            targetSlot);
+        rt.builder.CreateBr(targetCond);
+        rt.builder.SetInsertPoint(targetCond);
+        auto* target = rt.builder.CreateLoad(rt.i64Ty, targetSlot);
+        rt.builder.CreateCondBr(
+            rt.builder.CreateAnd(
+                rt.builder.CreateICmpSGT(target, i64(rt, 0)),
+                rt.builder.CreateICmpSLT(target, live)),
+            targetBody, shrinkCheck);
+        rt.builder.SetInsertPoint(targetBody);
+        rt.builder.CreateStore(
+            rt.builder.CreateMul(target, i64(rt, 2)), targetSlot);
+        rt.builder.CreateBr(targetCond);
+        rt.builder.SetInsertPoint(shrinkCheck);
+        auto* nextCap = rt.builder.CreateLoad(rt.i64Ty, targetSlot);
+        rt.builder.CreateCondBr(
+            rt.builder.CreateICmpSGT(cap, nextCap), shrink, done);
+        rt.builder.SetInsertPoint(shrink);
+        auto* unit = rt.builder.CreateAdd(stride, i64(rt, 16));
+        auto* bytes = rt.builder.CreateSelect(
+            rt.builder.CreateICmpEQ(nextCap, i64(rt, 0)), i64(rt, 1),
+            rt.builder.CreateMul(nextCap, unit));
+        auto* data = loadData(rt, buffer);
+        auto* moved = rt.builder.CreateCall(rt.reallocFn, {data, bytes});
+        auto* ok = rt.builder.CreateICmpNE(moved, nullPtr(rt));
+        rt.builder.CreateStore(
+            rt.builder.CreateSelect(ok, moved, data),
+            fieldPtr(rt, buffer, 0));
+        storeField(
+            rt, buffer, 2,
+            rt.builder.CreateSelect(ok, nextCap, cap));
+        rt.builder.CreateCondBr(
+            rt.builder.CreateAnd(
+                ok, rt.builder.CreateICmpSGT(nextCap, i64(rt, 0))),
+            shrunk, done);
+        rt.builder.SetInsertPoint(shrunk);
+        rt.builder.CreateCall(reindexFn, {buffer, stride, hashOffset});
+        rt.builder.CreateBr(done);
+        rt.builder.SetInsertPoint(done);
+        rt.builder.CreateRetVoid();
+    }
+
+    // claw.runtime.smq.clear_header(buffer, stride): publish
+    // the empty state for clear -- live = used = first_live =
+    // 0 and every index entry zeroed, allocation and cap
+    // kept for reuse. Codegen saves the live range first,
+    // publishes this empty header, and only then drops the
+    // saved elements exactly once, so the container is
+    // observably empty while element Drop code runs and no
+    // stale index entry can name a cleared slot.
+    {
+        auto* fn = rt.defineRuntime(
+            "claw.runtime.smq.clear_header", rt.voidTy,
+            {rt.ptrTy, rt.i64Ty});
+        auto* buffer = fn->getArg(0);
+        auto* stride = fn->getArg(1);
+        auto* entry = llvm::BasicBlock::Create(rt.context, "entry", fn);
+        auto* zeroCond =
+            llvm::BasicBlock::Create(rt.context, "zero.cond", fn);
+        auto* zeroBody =
+            llvm::BasicBlock::Create(rt.context, "zero.body", fn);
+        auto* done = llvm::BasicBlock::Create(rt.context, "done", fn);
+        rt.builder.SetInsertPoint(entry);
+        auto* cap = loadField(rt, buffer, 2);
+        auto* data = loadData(rt, buffer);
+        auto* base = indexBase(rt, data, cap, stride);
+        auto* indexCap = rt.builder.CreateMul(cap, i64(rt, 2));
+        auto* cursorSlot = rt.builder.CreateAlloca(rt.i64Ty);
+        rt.builder.CreateStore(i64(rt, 0), cursorSlot);
+        storeField(rt, buffer, 1, i64(rt, 0));
+        storeField(rt, buffer, 3, i64(rt, 0));
+        storeField(rt, buffer, 4, i64(rt, 0));
+        rt.builder.CreateCondBr(
+            rt.builder.CreateICmpSGT(cap, i64(rt, 0)), zeroCond, done);
+        rt.builder.SetInsertPoint(zeroCond);
+        auto* cursor = rt.builder.CreateLoad(rt.i64Ty, cursorSlot);
+        rt.builder.CreateCondBr(
+            rt.builder.CreateICmpSLT(cursor, indexCap), zeroBody, done);
+        rt.builder.SetInsertPoint(zeroBody);
+        rt.builder.CreateStore(
+            i64(rt, 0),
+            rt.builder.CreateInBoundsGEP(rt.i64Ty, base, {cursor}));
+        rt.builder.CreateStore(
+            rt.builder.CreateAdd(cursor, i64(rt, 1)), cursorSlot);
+        rt.builder.CreateBr(zeroCond);
+        rt.builder.SetInsertPoint(done);
+        rt.builder.CreateRetVoid();
+    }
 }
 
 } // namespace claw::native::runtime::detail

@@ -1,9 +1,7 @@
+// Vec.truncate is live (D5); its argument is a USize count,
+// so a Bool is a type error, not a staged rejection.
 fn trim(values: ref mut Vec[Int32]) {
-    values.truncate(2)
-    if true {
-        val values = values
-        values.truncate(1)
-    }
+    values.truncate(true)
 }
 
 fn main() {}

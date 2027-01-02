@@ -1005,6 +1005,165 @@ void FunctionBuilder::build_smq_builtin(
         values_by_identity.erase(name);
     };
 
+    if (method == "clear" || method == "truncate" ||
+        method == "reserve" || method == "try_reserve" ||
+        method == "shrink_to_fit") {
+        // Capacity family (D5 ratified 2027-01-01), Set/Map/
+        // Queue side; Vec lives in builder_builtin.cpp. clear
+        // publishes the empty header before dropping each live
+        // element/pair exactly once in reverse insertion order
+        // (Set/Map holes drop nothing: their parts were dropped
+        // or moved out at remove), keeping the allocation for
+        // reuse. Queue truncate keeps the front `n` elements
+        // and drops the tail; at or past len it is a no-op.
+        // reserve(additional) is additive and aborts on
+        // allocation failure like push/insert; try_reserve
+        // returns must-use Maybe[Unit] (Some(()) reserved,
+        // None failed with the container unchanged), mirroring
+        // try_push. shrink_to_fit may reallocate and promises
+        // no exact capacity; Set/Map capacity stays internal
+        // policy, never a program surface.
+        const bool is_queue = !is_set && !is_map;
+        if (method == "clear" || method == "truncate") {
+            llvm::Value* data = buffer_data(*this, header);
+            if (is_queue) {
+                llvm::Value* length = buffer_len(*this, header);
+                llvm::Value* head = queue_head(*this, header);
+                llvm::Value* keep = builder.getInt64(0);
+                if (method == "truncate") {
+                    llvm::Value* wanted =
+                        materialize_value(call.args.front(), "USize");
+                    keep = builder.CreateSelect(
+                        builder.CreateICmpULT(
+                            wanted, length,
+                            temp_name("queue.truncate.shrinks")),
+                        wanted, length,
+                        temp_name("queue.truncate.keep"));
+                }
+                store_buffer_len(*this, header, keep);
+                if (method == "clear") {
+                    store_queue_head(*this, header, builder.getInt64(0));
+                }
+                if (slot.owned_drop) {
+                    emit_collection_drop_range(
+                        data,
+                        builder.CreateAdd(
+                            head, keep, temp_name("queue.capacity.floor")),
+                        builder.CreateAdd(
+                            head, length, temp_name("queue.capacity.end")),
+                        slot_type, false);
+                }
+            } else {
+                llvm::Value* used =
+                    hashed_header_field(*this, header, 3, "smq.clear.used");
+                llvm::Value* first = hashed_header_field(
+                    *this, header, 4, "smq.clear.first_live");
+                builder.CreateCall(
+                    module_builder.runtime_function(
+                        "claw.runtime.smq.clear_header",
+                        llvm::Type::getVoidTy(module_builder.context),
+                        {pointer_type, i64_type}),
+                    {header,
+                     builder.getInt64(static_cast<std::int64_t>(
+                         direct_hash_slot_stride(slot)))});
+                if (slot.owned_drop) {
+                    emit_collection_drop_range(
+                        data, first, used, slot_type, true);
+                }
+            }
+            return;
+        }
+        if (method == "shrink_to_fit") {
+            if (is_queue) {
+                builder.CreateCall(
+                    module_builder.runtime_function(
+                        "claw.runtime.queue.shrink",
+                        llvm::Type::getVoidTy(module_builder.context),
+                        {pointer_type, i64_type}),
+                    {header,
+                     builder.getInt64(static_cast<std::int64_t>(
+                         direct_slot_stride(slot)))});
+            } else {
+                builder.CreateCall(
+                    module_builder.runtime_function(
+                        "claw.runtime.smq.shrink",
+                        llvm::Type::getVoidTy(module_builder.context),
+                        {pointer_type, i64_type, i64_type}),
+                    {header,
+                     builder.getInt64(static_cast<std::int64_t>(
+                         direct_hash_slot_stride(slot))),
+                     builder.getInt64(static_cast<std::int64_t>(
+                         direct_hash_slot_offset(slot)))});
+            }
+            return;
+        }
+        llvm::Value* additional =
+            materialize_value(call.args.front(), "USize");
+        llvm::Value* ok = nullptr;
+        if (is_queue) {
+            ok = builder.CreateCall(
+                module_builder.runtime_function(
+                    "claw.runtime.queue.reserve_capacity", i1_type,
+                    {pointer_type, i64_type, i64_type, i64_type}),
+                {header,
+                 builder.getInt64(static_cast<std::int64_t>(
+                     direct_slot_stride(slot))),
+                 builder.getInt64(
+                     static_cast<std::int64_t>(slot.align_bytes)),
+                 additional},
+                temp_name("queue.reserve.ok"));
+        } else {
+            ok = builder.CreateCall(
+                module_builder.runtime_function(
+                    "claw.runtime.smq.reserve_capacity", i1_type,
+                    {pointer_type, i64_type, i64_type, i64_type,
+                     i64_type}),
+                {header,
+                 builder.getInt64(static_cast<std::int64_t>(
+                     direct_hash_slot_stride(slot))),
+                 builder.getInt64(static_cast<std::int64_t>(
+                     direct_hash_slot_align(slot))),
+                 builder.getInt64(static_cast<std::int64_t>(
+                     direct_hash_slot_offset(slot))),
+                 additional},
+                temp_name("smq.reserve.ok"));
+        }
+        if (method == "reserve") {
+            llvm::BasicBlock* done_block = inline_block("smq.reserve.done");
+            llvm::BasicBlock* oom_block = inline_block("smq.reserve.oom");
+            builder.CreateCondBr(ok, done_block, oom_block);
+            builder.SetInsertPoint(oom_block);
+            llvm::Function* oom = module_builder.runtime_function(
+                "claw.runtime.collection.oom",
+                llvm::Type::getVoidTy(module_builder.context), {});
+            oom->addFnAttr(llvm::Attribute::NoReturn);
+            builder.CreateCall(oom, {});
+            builder.CreateUnreachable();
+            builder.SetInsertPoint(done_block);
+            return;
+        }
+        llvm::Value* result_slot = maybe_slot();
+        llvm::BasicBlock* some_block = inline_block("smq.try_reserve.some");
+        llvm::BasicBlock* none_block = inline_block("smq.try_reserve.none");
+        llvm::BasicBlock* join_block = inline_block("smq.try_reserve.join");
+        builder.CreateCondBr(ok, some_block, none_block);
+        builder.SetInsertPoint(some_block);
+        const std::string unit_name = temp_name("smq.try_reserve.unit");
+        values_by_identity[unit_name] =
+            llvm::Constant::getNullValue(abi_type("Unit"));
+        construct_choice(
+            result_slot, call.type, "Some",
+            {LirValue{unit_name, "Unit", false}});
+        values_by_identity.erase(unit_name);
+        builder.CreateBr(join_block);
+        builder.SetInsertPoint(none_block);
+        construct_choice(result_slot, call.type, "None", {});
+        builder.CreateBr(join_block);
+        builder.SetInsertPoint(join_block);
+        finish_maybe(result_slot);
+        return;
+    }
+
     if (tag == "Queue.try_push") {
         // Cermin Vec.try_push: fallible reserve; None when the
         // element is stored, Some(value) back when allocation

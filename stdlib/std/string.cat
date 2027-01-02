@@ -107,28 +107,13 @@ implements StringBuilder {
         if extra_chunks > max_reserve_chunks {
             extra_chunks = max_reserve_chunks
         }
-        val wanted = self.chunks.len() + extra_chunks
-        if self.chunks.capacity() >= wanted {
-            return
-        }
-        // Grow the chunk list to at least `wanted` slots by
-        // pushing placeholder chunks and popping them back:
-        // the allocation is real and the capacity is retained
-        // after the pops, which is the whole effect reserve
-        // promises. Cat has no `Vec.reserve` surface yet
-        // (staged by name in the compiler), so the stdlib
-        // spells the growth with the push/pop it has.
-        val before = self.chunks.len()
-        loop self.chunks.len() < wanted {
-            self.chunks.push("".to_string())
-        }
-        loop self.chunks.len() > before {
-            val placeholder = self.chunks.pop()
-            pick placeholder {
-                Some(_) { }
-                None { }
-            }
-        }
+        // Grow the chunk list by `extra_chunks` slots through
+        // the Vec capacity family (D5). try_reserve, not
+        // reserve: this reserve is a bounded hint, so an
+        // allocation failure leaves the builder unchanged and
+        // appends grow the list geometrically as usual --
+        // never an out-of-memory abort from a hint.
+        val _ = self.chunks.try_reserve(extra_chunks)
     }
 
     /// Append a borrowed `Str`, copying it once into a chunk; empty text is a no-op.
@@ -177,13 +162,9 @@ implements StringBuilder {
     /// Drop the accumulated text, keeping reserved chunk capacity for reuse.
     @since(version = "0.4.0", edition = "0.4")
     share fn clear(self: ref mut) {
-        loop self.chunks.len() > 0 {
-            val chunk = self.chunks.pop()
-            pick chunk {
-                Some(_) { }
-                None { }
-            }
-        }
+        // Vec.clear drops every chunk exactly once and keeps
+        // the reserved chunk capacity for reuse (D5).
+        self.chunks.clear()
         self.len_bytes = 0
     }
 
