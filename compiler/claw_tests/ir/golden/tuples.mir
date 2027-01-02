@@ -90,7 +90,7 @@ mir.fn sum_pair(pair: Tuple[Int64, Int64] [direct]) -> Int64 [scalar] [abi=claw 
     return %t2 : Int64
 mir.fn main() -> Unit [void] [abi=claw link=internal symbol=revise_tuples::main ffi=false]
   block entry:
-    %t0 = add 20, 22 : Int32 [overflow-check]
+    %t0 = add 20, 22 : Int32
     val grouped: Int32 = %t0
     val %t1: Tuple[Int32]
     store_field %t1.0 <- 42 : Int32

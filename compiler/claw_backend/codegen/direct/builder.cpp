@@ -434,7 +434,10 @@ void FunctionBuilder::build_binary(const LirBinaryInst& binary) {
         // Checked in every mode (PRD section 22 point 13); compound
         // assignment lowers through this same binary path.
         const IntegerArithmeticResult checked = emit_integer_arithmetic(
-            binary.op, operand_type, left, right, IntegerOverflowMode::Checked,
+            binary.op, operand_type, left, right,
+            binary.overflow == OverflowCheck::None
+                ? IntegerOverflowMode::Wrapping
+                : IntegerOverflowMode::Checked,
             result_name);
         values_by_identity[binary.result] = checked.value;
         addresses_by_identity.erase(binary.result);
@@ -512,7 +515,7 @@ void FunctionBuilder::build_binary(const LirBinaryInst& binary) {
         defect_call->setDoesNotReturn();
         builder.CreateUnreachable();
         builder.SetInsertPoint(ok_block);
-        if (binary.op == "shift_left") {
+        if (binary.op == "shift_left" && binary.overflow != OverflowCheck::None) {
             // Shift-left overflow is a defect in every mode (PRD
             // section 22 point 13): the mathematical result must fit
             // the type, so discarding a nonzero bit (unsigned) or
@@ -924,6 +927,7 @@ void FunctionBuilder::build() {
                         const unsigned dst_width =
                             direct_integer_bit_width(result_type);
                         const bool provably_fits =
+                            unary->overflow == OverflowCheck::None ||
                             (src_signed && dst_signed && dst_width >= src_width) ||
                             (!src_signed && !dst_signed && dst_width >= src_width) ||
                             (!src_signed && dst_signed && dst_width > src_width);
@@ -990,7 +994,9 @@ void FunctionBuilder::build() {
                                       direct_integer_bit_width(result_type)))
                             : emit_integer_negation(
                                   result_type, operand,
-                                  IntegerOverflowMode::Checked,
+                                  unary->overflow == OverflowCheck::None
+                                      ? IntegerOverflowMode::Wrapping
+                                      : IntegerOverflowMode::Checked,
                                   sanitize_local_name(unary->result))
                                   .value;
                     } else {
