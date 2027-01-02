@@ -778,6 +778,14 @@ struct Analyzer {
     }
 
     void run() {
+        // Compile-time budget: deeply nested scans make the
+        // interval dataflow superlinear; skipping is
+        // conservative (every guard stays).
+        size_t scanCount = 0;
+        for (const auto& block : fn.blocks)
+            for (const auto& inst : block.insts)
+                if (std::get_if<MirScanInst>(&inst)) ++scanCount;
+        if (scanCount > 24) return;
         pre = runPrePass(fn);
         caps = accumulatorCaps(fn, pre);
         MirCfg cfg = buildMirCfg(fn);
