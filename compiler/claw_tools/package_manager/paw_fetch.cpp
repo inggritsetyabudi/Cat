@@ -13,6 +13,7 @@
 #include <set>
 #include <sstream>
 #include <system_error>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -57,14 +58,52 @@ constexpr size_t kMaxFiles = 10000;
 constexpr uint64_t kMaxFileBytes = 64ull * 1024 * 1024;
 constexpr uint64_t kMaxTotalBytes = 256ull * 1024 * 1024;
 
+// A path as UTF-8 text on every OS. path::string() is the
+// ANSI codepage on Windows, so diagnostics, map keys and
+// the scratch path handed to git would mangle a non-ASCII
+// package or cache folder; the u8string form is exact.
+std::string pathText(const std::filesystem::path& path) {
+    const std::u8string utf8 = path.u8string();
+    return std::string(utf8.begin(), utf8.end());
+}
+
+std::filesystem::path pathFromUtf8(const std::string& text) {
+    return std::filesystem::path(
+        std::u8string(text.begin(), text.end()));
+}
+
 std::optional<std::filesystem::path> envPath(const char* name) {
-    const char* value = std::getenv(name);
-    if (value == nullptr || *value == '\0') return std::nullopt;
-    std::string text(value);
+#if defined(_WIN32)
+    // The wide environment is the exact text: getenv decodes
+    // through the ANSI codepage, so a PAW_HOME (or a
+    // USERPROFILE) outside that codepage named a folder that
+    // does not exist. Claw reads the same wide form, so both
+    // tools name one home.
+    const std::wstring wideName(name, name + std::strlen(name));
+    const wchar_t* wideValue = _wgetenv(wideName.c_str());
+    if (wideValue == nullptr || *wideValue == L'\0') {
+        return std::nullopt;
+    }
+    std::wstring text(wideValue);
     // Same rule as claw: a quoted "~/..." is not expanded by
     // the shell, so expand the one leading form here --
     // otherwise Paw fills a literal "~" folder while claw
     // reads the real home and finds an empty cache.
+    if (text == L"~" || text.rfind(L"~/", 0) == 0 ||
+        text.rfind(L"~\\", 0) == 0) {
+        const wchar_t* home = _wgetenv(L"HOME");
+        if (home == nullptr || *home == L'\0') {
+            home = _wgetenv(L"USERPROFILE");
+        }
+        if (home != nullptr && *home != L'\0') {
+            text = std::wstring(home) + text.substr(1);
+        }
+    }
+    return std::filesystem::path(text);
+#else
+    const char* value = std::getenv(name);
+    if (value == nullptr || *value == '\0') return std::nullopt;
+    std::string text(value);
     if (text == "~" || text.rfind("~/", 0) == 0 ||
         text.rfind("~\\", 0) == 0) {
         const char* home = std::getenv("HOME");
@@ -75,7 +114,8 @@ std::optional<std::filesystem::path> envPath(const char* name) {
             text = std::string(home) + text.substr(1);
         }
     }
-    return std::filesystem::path(text);
+    return pathFromUtf8(text);
+#endif
 }
 
 // Names scratch/staged folders per process: a constant 0
@@ -92,7 +132,7 @@ long long processId() {
 std::string readFileBytes(const std::filesystem::path& path) {
     std::ifstream input(path, std::ios::binary);
     if (!input) {
-        throw PawError("cannot read '" + path.string() + "'.");
+        throw PawError("cannot read '" + pathText(path) + "'.");
     }
     std::ostringstream buffer;
     buffer << input.rdbuf();
@@ -103,12 +143,12 @@ void writeFileBytes(const std::filesystem::path& path,
                     const std::string& bytes) {
     std::ofstream output(path, std::ios::binary | std::ios::trunc);
     if (!output) {
-        throw PawError("cannot write '" + path.string() + "'.");
+        throw PawError("cannot write '" + pathText(path) + "'.");
     }
     output << bytes;
     output.flush();
     if (!output) {
-        throw PawError("cannot write '" + path.string() + "'.");
+        throw PawError("cannot write '" + pathText(path) + "'.");
     }
 }
 
@@ -121,14 +161,203 @@ struct GitResult {
     std::string err;
 };
 
+#ifdef _WIN32
+// One argument for the child's CRT parser, not for a shell:
+// always quoted, backslashes doubled only where they would
+// consume a quote (the CommandLineToArgvW rule).
+std::wstring quoteWindowsArg(const std::wstring& argument) {
+    std::wstring quoted(1, L'"');
+    size_t backslashes = 0;
+    for (const wchar_t character : argument) {
+        if (character == L'\\') {
+            ++backslashes;
+            continue;
+        }
+        if (character == L'"') {
+            quoted.append(backslashes * 2 + 1, L'\\');
+        } else {
+            quoted.append(backslashes, L'\\');
+        }
+        backslashes = 0;
+        quoted.push_back(character);
+    }
+    quoted.append(backslashes * 2, L'\\');
+    quoted.push_back(L'"');
+    return quoted;
+}
+
+std::wstring utf8ToWide(const std::string& text) {
+    if (text.empty()) return {};
+    const int length = ::MultiByteToWideChar(
+        CP_UTF8, MB_ERR_INVALID_CHARS, text.data(),
+        static_cast<int>(text.size()), nullptr, 0);
+    if (length <= 0) {
+        throw PawError(
+            "a git argument is not valid UTF-8 text; package "
+            "paths and git URLs are UTF-8 on every OS.");
+    }
+    std::wstring wide(static_cast<size_t>(length), L'\0');
+    ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+                          text.data(),
+                          static_cast<int>(text.size()),
+                          wide.data(), length);
+    return wide;
+}
+
+// The system git, found on PATH only: CreateProcess with a
+// bare name also searches the current folder, where a
+// cloned project could plant a git.exe Paw would run.
+// Relative PATH entries are skipped for the same reason.
+std::optional<std::filesystem::path> findGitOnPath() {
+    const wchar_t* pathEnv = _wgetenv(L"PATH");
+    if (pathEnv == nullptr) return std::nullopt;
+    const std::wstring entries(pathEnv);
+    size_t start = 0;
+    while (start <= entries.size()) {
+        const size_t semi = entries.find(L';', start);
+        std::wstring entry = entries.substr(
+            start, semi == std::wstring::npos
+                       ? std::wstring::npos
+                       : semi - start);
+        start = semi == std::wstring::npos ? entries.size() + 1
+                                           : semi + 1;
+        if (entry.size() >= 2 && entry.front() == L'"' &&
+            entry.back() == L'"') {
+            entry = entry.substr(1, entry.size() - 2);
+        }
+        if (entry.empty()) continue;
+        const std::filesystem::path dir(entry);
+        if (!dir.is_absolute()) continue;
+        const std::filesystem::path candidate = dir / "git.exe";
+        std::error_code ec;
+        if (std::filesystem::is_regular_file(candidate, ec)) {
+            return candidate;
+        }
+    }
+    return std::nullopt;
+}
+#endif
+
 GitResult runGit(const std::vector<std::string>& args) {
 #ifdef _WIN32
-    (void)args;
-    throw PawError(
-        "`paw fetch` git fetching is not implemented on Windows "
-        "yet (staged; GNU/Linux x86_64 is the proven target). "
-        "Hint: fetch on Linux, or declare the dependency with "
-        "a local path.");
+    // The Windows form of the POSIX runner below: argv only,
+    // never a shell, stdout/stderr captured through pipes,
+    // stdin from NUL, and credentials never prompted for.
+    const auto git = findGitOnPath();
+    if (!git.has_value()) {
+        GitResult missing;
+        missing.status = 127;
+        return missing;
+    }
+    std::wstring commandLine = quoteWindowsArg(git->wstring());
+    for (size_t i = 1; i < args.size(); ++i) {
+        commandLine += L' ';
+        commandLine += quoteWindowsArg(utf8ToWide(args[i]));
+    }
+    // Inherit the environment with GIT_TERMINAL_PROMPT=0
+    // forced, exactly as the POSIX child sets it.
+    std::vector<std::wstring> envEntries;
+    if (wchar_t* inherited = ::GetEnvironmentStringsW()) {
+        for (const wchar_t* entry = inherited; *entry != L'\0';) {
+            const std::wstring text(entry);
+            entry += text.size() + 1;
+            const size_t equal = text.find(L'=');
+            const std::wstring key = text.substr(0, equal);
+            if (_wcsicmp(key.c_str(), L"GIT_TERMINAL_PROMPT") ==
+                0) {
+                continue;
+            }
+            envEntries.push_back(text);
+        }
+        ::FreeEnvironmentStringsW(inherited);
+    }
+    envEntries.push_back(L"GIT_TERMINAL_PROMPT=0");
+    // CreateProcess expects the block sorted by name; the
+    // forced entry takes its sorted place, not the end.
+    std::sort(envEntries.begin(), envEntries.end(),
+              [](const std::wstring& a, const std::wstring& b) {
+                  return _wcsicmp(a.c_str(), b.c_str()) < 0;
+              });
+    std::vector<wchar_t> envBlock;
+    for (const auto& entry : envEntries) {
+        envBlock.insert(envBlock.end(), entry.begin(),
+                        entry.end());
+        envBlock.push_back(L'\0');
+    }
+    envBlock.push_back(L'\0');
+
+    SECURITY_ATTRIBUTES inherit{sizeof(SECURITY_ATTRIBUTES),
+                                nullptr, TRUE};
+    HANDLE outRead = nullptr;
+    HANDLE outWrite = nullptr;
+    HANDLE errRead = nullptr;
+    HANDLE errWrite = nullptr;
+    if (!::CreatePipe(&outRead, &outWrite, &inherit, 0) ||
+        !::CreatePipe(&errRead, &errWrite, &inherit, 0)) {
+        throw PawError("cannot create pipes to run git.");
+    }
+    ::SetHandleInformation(outRead, HANDLE_FLAG_INHERIT, 0);
+    ::SetHandleInformation(errRead, HANDLE_FLAG_INHERIT, 0);
+    HANDLE nullIn = ::CreateFileW(
+        L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE,
+        &inherit, OPEN_EXISTING, 0, nullptr);
+    STARTUPINFOW startup{};
+    startup.cb = sizeof(startup);
+    startup.dwFlags = STARTF_USESTDHANDLES;
+    startup.hStdInput = nullIn;
+    startup.hStdOutput = outWrite;
+    startup.hStdError = errWrite;
+    PROCESS_INFORMATION process{};
+    const BOOL created = ::CreateProcessW(
+        git->wstring().c_str(), commandLine.data(), nullptr,
+        nullptr, TRUE,
+        CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT,
+        envBlock.data(),
+        nullptr, &startup, &process);
+    const DWORD createError = ::GetLastError();
+    ::CloseHandle(outWrite);
+    ::CloseHandle(errWrite);
+    if (nullIn != nullptr && nullIn != INVALID_HANDLE_VALUE) {
+        ::CloseHandle(nullIn);
+    }
+    if (!created) {
+        ::CloseHandle(outRead);
+        ::CloseHandle(errRead);
+        if (createError == ERROR_FILE_NOT_FOUND ||
+            createError == ERROR_PATH_NOT_FOUND) {
+            GitResult missing;
+            missing.status = 127;
+            return missing;
+        }
+        throw PawError("cannot run `git` (Windows error " +
+                       std::to_string(createError) + ").");
+    }
+    // Drain both pipes before waiting so a chatty git cannot
+    // deadlock on a full pipe buffer.
+    GitResult result;
+    const auto drain = [](HANDLE pipe, std::string* sink) {
+        std::array<char, 8192> chunk{};
+        DWORD readBytes = 0;
+        while (::ReadFile(pipe, chunk.data(),
+                          static_cast<DWORD>(chunk.size()),
+                          &readBytes, nullptr) &&
+               readBytes > 0) {
+            sink->append(chunk.data(), readBytes);
+        }
+        ::CloseHandle(pipe);
+    };
+    std::thread outThread(drain, outRead, &result.out);
+    std::thread errThread(drain, errRead, &result.err);
+    outThread.join();
+    errThread.join();
+    ::WaitForSingleObject(process.hProcess, INFINITE);
+    DWORD exitCode = 0;
+    if (::GetExitCodeProcess(process.hProcess, &exitCode)) {
+        result.status = static_cast<int>(exitCode);
+    }
+    ::CloseHandle(process.hThread);
+    ::CloseHandle(process.hProcess);
+    return result;
 #else
     int outPipe[2];
     int errPipe[2];
@@ -277,16 +506,19 @@ std::vector<TreeFile> scanTree(const std::filesystem::path& root,
         root, std::filesystem::directory_options::none, ec);
     if (ec) {
         throw PawError("cannot read package tree at '" +
-                       root.string() + "' (" + origin + ").");
+                       pathText(root) + "' (" + origin + ").");
     }
     for (const auto& entry : it) {
         const std::filesystem::path relativePath =
             std::filesystem::relative(entry.path(), root, ec);
         if (ec) {
             throw PawError("cannot read package tree at '" +
-                           root.string() + "' (" + origin + ").");
+                           pathText(root) + "' (" + origin + ").");
         }
-        const std::string relative = relativePath.generic_string();
+        const std::u8string relativeUtf8 =
+            relativePath.generic_u8string();
+        const std::string relative(relativeUtf8.begin(),
+                                   relativeUtf8.end());
         if (relative == ".git" ||
             relative.rfind(".git/", 0) == 0) {
             if (cacheTree) {
@@ -354,7 +586,7 @@ std::vector<TreeFile> scanTree(const std::filesystem::path& root,
         }
         const uint64_t size = entry.file_size(ec);
         if (ec) {
-            throw PawError("cannot stat '" + entry.path().string() +
+            throw PawError("cannot stat '" + pathText(entry.path()) +
                            "'.");
         }
         if (size > kMaxFileBytes) {
@@ -415,7 +647,7 @@ std::string treeChecksum(const std::vector<TreeFile>& files) {
         hash.update(&nul, 1);
         std::ifstream input(file.absolute, std::ios::binary);
         if (!input) {
-            throw PawError("cannot read '" + file.absolute.string() +
+            throw PawError("cannot read '" + pathText(file.absolute) +
                            "'.");
         }
         std::array<char, 65536> chunk{};
@@ -430,7 +662,7 @@ std::string treeChecksum(const std::vector<TreeFile>& files) {
             }
         }
         if (readTotal != file.size) {
-            throw PawError("file '" + file.absolute.string() +
+            throw PawError("file '" + pathText(file.absolute) +
                            "' changed size while hashing; the "
                            "package tree must be stable during "
                            "fetch.");
@@ -570,7 +802,7 @@ std::map<std::string, PriorLockEntry> readPriorLock(
         if (std::filesystem::exists(
                 std::filesystem::symlink_status(lockPath, ec))) {
             throw PawError(
-                "existing paw.lock at '" + lockPath.string() +
+                "existing paw.lock at '" + pathText(lockPath) +
                 "' is not a regular file. Hint: remove that "
                 "entry and run `paw fetch` to regenerate "
                 "paw.lock.");
@@ -581,7 +813,7 @@ std::map<std::string, PriorLockEntry> readPriorLock(
     const auto fail = [&lockPath](size_t line,
                                   const std::string& message) {
         throw PawError(
-            "existing paw.lock at '" + lockPath.string() +
+            "existing paw.lock at '" + pathText(lockPath) +
             "' is invalid (line " + std::to_string(line) +
             "): " + message +
             " Hint: paw.lock is written by Paw and its "
@@ -843,7 +1075,7 @@ class Fetcher {
         std::error_code ec;
         if (!std::filesystem::is_regular_file(manifestPath, ec)) {
             throw PawError(
-                "no claw.toml in '" + projectRoot_.string() +
+                "no claw.toml in '" + pathText(projectRoot_) +
                 "'. Hint: run `paw fetch` in a project folder "
                 "holding claw.toml, or pass the project folder: "
                 "paw fetch <folder>.");
@@ -862,7 +1094,7 @@ class Fetcher {
         const auto rootPath = std::filesystem::weakly_canonical(
             std::filesystem::absolute(projectRoot_, ec), ec);
         pathPackagesByName_[root.name] = rootPath;
-        pathPackageNameByRoot_[rootPath.string()] = root.name;
+        pathPackageNameByRoot_[pathText(rootPath)] = root.name;
         pathPackageVersionByName_[root.name] = root.version;
         pathStack_.emplace_back(root.name, rootPath);
         walkManifest(root, projectRoot_, "the root project");
@@ -920,7 +1152,7 @@ class Fetcher {
                             const DependencySpec& spec,
                             const std::filesystem::path& manifestDir,
                             const std::string& owner) {
-        std::filesystem::path root = spec.path;
+        std::filesystem::path root = pathFromUtf8(spec.path);
         if (root.is_relative()) root = manifestDir / root;
         std::error_code ec;
         root = std::filesystem::weakly_canonical(
@@ -928,7 +1160,7 @@ class Fetcher {
         if (!std::filesystem::is_regular_file(root / "claw.toml", ec)) {
             throw PawError(
                 "path dependency '" + name + "' of " + owner +
-                " at '" + root.string() +
+                " at '" + pathText(root) +
                 "' is not a package folder with claw.toml. "
                 "Hint: point path at the library package root "
                 "(relative to the declaring claw.toml).");
@@ -945,13 +1177,11 @@ class Fetcher {
             // between two folder names.
             throw PawError(
                 "dependency '" + name + "' of " + owner +
-                " at '" + root.string() +
+                " at '" + pathText(root) +
                 "' has the root project's own name (the root "
                 "project at '" +
-                std::filesystem::weakly_canonical(
-                    std::filesystem::absolute(projectRoot_, ec),
-                    ec)
-                    .string() +
+                pathText(std::filesystem::weakly_canonical(
+                    std::filesystem::absolute(projectRoot_, ec), ec)) +
                 "'); a package cannot depend on itself. "
                 "Hint: rename one package (its project.name "
                 "and every declaration of it); one name has "
@@ -962,7 +1192,7 @@ class Fetcher {
                 "dependency '" + name +
                 "' is declared both as a git dependency and as "
                 "a path dependency in one graph ('" +
-                root.string() +
+                pathText(root) +
                 "' and the fetched package in the Paw cache); "
                 "one name has one version in a graph. Hint: "
                 "align the declarations to one source, or "
@@ -977,16 +1207,16 @@ class Fetcher {
             std::string chain;
             for (const auto& [chainName, chainRoot] : pathStack_) {
                 if (!chain.empty()) chain += " -> ";
-                chain += chainName + " ('" + chainRoot.string() +
+                chain += chainName + " ('" + pathText(chainRoot) +
                          "')";
             }
-            chain += " -> " + name + " ('" + root.string() + "')";
+            chain += " -> " + name + " ('" + pathText(root) + "')";
             throw PawError(
                 "dependency cycle in one graph: " + chain +
                 "; a package cannot (transitively) depend on "
                 "itself, and '" + stackName +
                 "' is already being walked from '" +
-                stackRoot.string() +
+                pathText(stackRoot) +
                 "'. Hint: break the cycle; shared code "
                 "belongs in a third package both sides depend "
                 "on, or remove the self-dependency from "
@@ -1002,8 +1232,8 @@ class Fetcher {
                     "dependency '" + name +
                     "' resolves to two different path "
                     "packages in one graph ('" +
-                    byName->second.string() +
-                    "' and '" + root.string() +
+                    pathText(byName->second) +
+                    "' and '" + pathText(root) +
                     "'); a package is its project.name, not "
                     "its folder, and one project.name has one "
                     "package in a graph. Hint: rename one "
@@ -1018,7 +1248,7 @@ class Fetcher {
                 throw PawError(
                     "path dependency '" + name + "' of " + owner +
                     " declares version " + spec.version +
-                    " but the package at '" + root.string() +
+                    " but the package at '" + pathText(root) +
                     "' is version " +
                     pathPackageVersionByName_[name] +
                     ". Hint: update the version assertion in "
@@ -1030,10 +1260,10 @@ class Fetcher {
             return;
         }
         const auto byRoot =
-            pathPackageNameByRoot_.find(root.string());
+            pathPackageNameByRoot_.find(pathText(root));
         if (byRoot != pathPackageNameByRoot_.end()) {
             throw PawError(
-                "package at '" + root.string() +
+                "package at '" + pathText(root) +
                 "' is already in the graph as '" + byRoot->second +
                 "'; one package has one name in a graph "
                 "(rename is not supported yet), so it cannot "
@@ -1045,7 +1275,7 @@ class Fetcher {
         if (manifest.name != name) {
             throw PawError(
                 "path dependency '" + name + "' points at package '" +
-                manifest.name + "' in '" + root.string() +
+                manifest.name + "' in '" + pathText(root) +
                 "'; the dependency name must match project.name "
                 "(rename is not supported yet). Hint: declare "
                 "it as " +
@@ -1056,7 +1286,7 @@ class Fetcher {
             !std::filesystem::is_regular_file(root / "lib.cat", ec)) {
             throw PawError(
                 "path dependency '" + name + "' of " + owner +
-                " at '" + root.string() +
+                " at '" + pathText(root) +
                 "' is not a library package (entry = \"" +
                 manifest.entry +
                 "\"); only a library package (entry = "
@@ -1073,14 +1303,14 @@ class Fetcher {
             throw PawError(
                 "path dependency '" + name + "' of " + owner +
                 " declares version " + spec.version +
-                " but the package at '" + root.string() +
+                " but the package at '" + pathText(root) +
                 "' is version " + manifest.version +
                 ". Hint: update the version assertion in "
                 "claw.toml, or point path at the matching "
                 "package.");
         }
         pathPackagesByName_[name] = root;
-        pathPackageNameByRoot_[root.string()] = name;
+        pathPackageNameByRoot_[pathText(root)] = name;
         pathPackageVersionByName_[name] = manifest.version;
         note_("path dependency " + name + " " + manifest.version +
               " (local, not fetched)");
@@ -1106,10 +1336,8 @@ class Fetcher {
                 " (git = \"" + spec.git +
                 "\") has the root project's own name (the "
                 "root project at '" +
-                std::filesystem::weakly_canonical(
-                    std::filesystem::absolute(projectRoot_, ec),
-                    ec)
-                    .string() +
+                pathText(std::filesystem::weakly_canonical(
+                    std::filesystem::absolute(projectRoot_, ec), ec)) +
                 "'); a package cannot depend on itself. "
                 "Hint: rename one package (its project.name "
                 "and every declaration of it); one name has "
@@ -1124,10 +1352,10 @@ class Fetcher {
             throw PawError(
                 "dependency '" + name + "' of " + owner +
                 " is declared both as a path dependency ('" +
-                pathClaim->second.string() +
+                pathText(pathClaim->second) +
                 "') and as a git dependency (" + spec.git +
                 "); the graph already holds package '" + name +
-                "' at '" + pathClaim->second.string() +
+                "' at '" + pathText(pathClaim->second) +
                 "'; a package is its project.name, not its "
                 "folder, and one project.name has one package "
                 "in a graph. Hint: align the declarations to "
@@ -1199,14 +1427,14 @@ class Fetcher {
 
         gitOrFail({"git", "-c", "protocol.ext.allow=never", "clone",
                    "--no-checkout", "--quiet", "--", spec.git,
-                   scratch.string()},
+                   pathText(scratch)},
                   "cloning dependency '" + name + "' from " +
                       spec.git);
         const std::string revSpec =
             spec.tag.empty() ? spec.rev + "^{commit}"
                              : "refs/tags/" + spec.tag + "^{commit}";
         const GitResult resolved = gitOrFail(
-            {"git", "-C", scratch.string(), "rev-parse", "--verify",
+            {"git", "-C", pathText(scratch), "rev-parse", "--verify",
              "--quiet", revSpec},
             "resolving " + pin + " of dependency '" + name + "'");
         const std::string revision = trimCopy(resolved.out);
@@ -1241,7 +1469,7 @@ class Fetcher {
                            "* -text -ident -filter -eol\n");
         }
         gitOrFail({"git", "-c", "core.autocrlf=false", "-c",
-                   "core.eol=lf", "-C", scratch.string(),
+                   "core.eol=lf", "-C", pathText(scratch),
                    "checkout", "--quiet", "--detach", revision},
                   "checking out " + pin + " of dependency '" + name +
                       "'");
@@ -1368,7 +1596,7 @@ class Fetcher {
             // or a stray file squatting on the name.
             throw PawError(
                 "cached package '" + name + " " + version +
-                "' at '" + destination.string() +
+                "' at '" + pathText(destination) +
                 "' is not a real cache folder (it is a link "
                 "or a file); the immutable cache was "
                 "modified. Hint: delete that entry and run "
@@ -1383,7 +1611,7 @@ class Fetcher {
             if (cachedSha != sha256) {
                 throw PawError(
                     "cached package '" + name + " " + version +
-                    "' at '" + destination.string() +
+                    "' at '" + pathText(destination) +
                     "' hashes to " + cachedSha.substr(0, 12) +
                     "... but its folder name pins " +
                     sha256.substr(0, 12) +
@@ -1399,7 +1627,7 @@ class Fetcher {
         std::filesystem::create_directories(cacheRoot_, ec);
         if (ec) {
             throw PawError("cannot create Paw cache at '" +
-                           cacheRoot_.string() + "'.");
+                           pathText(cacheRoot_) + "'.");
         }
         const auto staged = cacheRoot_ /
             (name + "-" + version + "-" + sha256 + ".tmp-" +
@@ -1419,7 +1647,7 @@ class Fetcher {
                                                 ec);
             if (ec) {
                 throw PawError("cannot create '" +
-                               target.parent_path().string() + "'.");
+                               pathText(target.parent_path()) + "'.");
             }
             writeFileBytes(target, readFileBytes(file.absolute));
         }
@@ -1451,7 +1679,7 @@ class Fetcher {
             }
             throw PawError("cannot install '" + name +
                            "' into the Paw cache at '" +
-                           destination.string() + "': " +
+                           pathText(destination) + "': " +
                            ec.message() + ".");
         }
         stagedGuard.keep = true;
@@ -1496,13 +1724,38 @@ class Fetcher {
                 ("paw.lock.tmp-" + std::to_string(processId()) +
                  "-" + std::to_string(++scratchCounter_));
 #ifdef _WIN32
-            std::error_code existsEc;
-            if (std::filesystem::exists(
-                    std::filesystem::symlink_status(stagedPath,
-                                                    existsEc))) {
-                continue;
+            // CREATE_NEW is the O_EXCL form: a pre-planted
+            // staged name (link or file) fails the create
+            // instead of being truncated through, and the
+            // retry picks the next per-process name.
+            HANDLE stagedFile = ::CreateFileW(
+                stagedPath.wstring().c_str(), GENERIC_WRITE, 0,
+                nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL,
+                nullptr);
+            if (stagedFile == INVALID_HANDLE_VALUE) {
+                if (::GetLastError() == ERROR_FILE_EXISTS ||
+                    ::GetLastError() == ERROR_ALREADY_EXISTS) {
+                    continue;
+                }
+                throw PawError("cannot write paw.lock at '" +
+                               pathText(lockPath) +
+                               "' (Windows error " +
+                               std::to_string(::GetLastError()) +
+                               ").");
             }
-            writeFileBytes(stagedPath, text);
+            DWORD writtenBytes = 0;
+            const BOOL writeOk = ::WriteFile(
+                stagedFile, text.data(),
+                static_cast<DWORD>(text.size()), &writtenBytes,
+                nullptr);
+            const BOOL closeOk = ::CloseHandle(stagedFile);
+            if (!writeOk || !closeOk ||
+                writtenBytes != text.size()) {
+                std::error_code removeEc;
+                std::filesystem::remove(stagedPath, removeEc);
+                throw PawError("cannot write paw.lock at '" +
+                               pathText(lockPath) + "'.");
+            }
             stagedWritten = true;
 #else
             const int fd = ::open(stagedPath.c_str(),
@@ -1512,7 +1765,7 @@ class Fetcher {
             if (fd < 0) {
                 if (errno == EEXIST) continue;
                 throw PawError("cannot write paw.lock at '" +
-                               lockPath.string() + "': " +
+                               pathText(lockPath) + "': " +
                                std::strerror(errno) + ".");
             }
             size_t written = 0;
@@ -1533,14 +1786,14 @@ class Fetcher {
                 std::error_code removeEc;
                 std::filesystem::remove(stagedPath, removeEc);
                 throw PawError("cannot write paw.lock at '" +
-                               lockPath.string() + "'.");
+                               pathText(lockPath) + "'.");
             }
             stagedWritten = true;
 #endif
         }
         if (!stagedWritten) {
             throw PawError("cannot write paw.lock at '" +
-                           lockPath.string() +
+                           pathText(lockPath) +
                            "': no free staged file name beside "
                            "it.");
         }
@@ -1549,7 +1802,7 @@ class Fetcher {
         if (ec) {
             std::filesystem::remove(stagedPath, ec);
             throw PawError("cannot write paw.lock at '" +
-                           lockPath.string() + "': " + ec.message() +
+                           pathText(lockPath) + "': " + ec.message() +
                            ".");
         }
         note_("wrote paw.lock (" +

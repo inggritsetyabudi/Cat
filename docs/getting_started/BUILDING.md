@@ -86,7 +86,7 @@ call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build
 cmake -S . -B build-windows-product -G Ninja -DCMAKE_BUILD_TYPE=Release ^
   -DCMAKE_CXX_COMPILER=<llvm>\bin\clang-cl.exe ^
   -DCLAW_LLVM_CONFIG=<llvm>\bin\llvm-config.exe
-cmake --build build-windows-product --target claw --parallel 4
+cmake --build build-windows-product --target claw paw --parallel 4
 ```
 
 The LLVM package names zlib/zstd archives it does not ship;
@@ -94,11 +94,41 @@ CMake locates COFF `libz.a`/`libzstd.a`/`libgcc.a` from
 MSYS2 UCRT64 or explicit `CLAW_WINDOWS_ZLIB_LIB` /
 `CLAW_WINDOWS_ZSTD_LIB` / `CLAW_WINDOWS_GCC_LIB` paths and
 fails by name when they are absent. `claw build` then links
-PE executables against the static MSVC/UCRT CRT.
-`std.fs`/`std.io` are refused by name on Windows until the
-Windows stdlib slice lands (their foreign surface is still
-POSIX-shaped); the core language and
-`std.string`/`std.path`/`std.process` build and run.
+PE executables against the static MSVC/UCRT CRT (plus
+`shell32.lib` for the wide argv capture). The core
+language and the whole bundled stdlib (`std.string`,
+`std.path`, `std.fs`, `std.io`, `std.process`) build and
+run: file and stream I/O are binary-exact, path and
+argument text is UTF-8 (wide Win32/UCRT calls underneath),
+and `IoError` codes carry the Linux errno numbering on
+both targets. A user `foreign c` declaration links the
+same way: scalar libc signatures resolve against the
+static UCRT, `as_c_str()` borrows cross as the C string
+pointer, `errno()` reads the UCRT errno, and a `[link]
+libraries` bare name resolves to `<name>.lib` in the
+MSVC/SDK directories (`ws2_32`, `winmm`, `kernel32` become
+DLL imports) -- except `"m"`, which maps onto the
+already-linked UCRT because Windows has no `m.lib`, so one
+`claw.toml` builds on both targets. Foreign names still
+follow Cat naming: a PascalCase Win32 name (`GetTickCount`)
+or an underscore UCRT name (`_close`) cannot be spelled
+yet, and MSVC inline-only `fabsf` has no symbol to link.
+Windows CI stays parked disabled; the
+evidence is a real Windows laptop, and GNU/Linux x86_64
+remains the fully proven target.
+
+Package/Paw works in this form: `paw.exe fetch` runs the
+system `git.exe` from `PATH` for git dependencies pinned by
+tag or rev, path dependencies accept `/` or `\` spellings
+in `claw.toml` (canonicalized to `/`, the form `paw.lock`
+records), `CLAW_HOME`/`PAW_HOME` default under
+`%USERPROFILE%` and are read as exact UTF-8, the cache
+re-hash rejects a tampered cache by name, and `claw build`
+stays offline. The `.claw` installer writes the Windows
+form (`bin/claw.exe` plus a `bin/claw.cmd` shim) for a
+windows triple. Both tools carry a UTF-8 active-code-page
+manifest, so non-ASCII package/cache/profile folders are
+named exactly.
 
 The MSYS2 UCRT64 build below produces the frontend-only
 no-LLVM variant: `check`/`fmt`/`doc`/`mir-check` and IR

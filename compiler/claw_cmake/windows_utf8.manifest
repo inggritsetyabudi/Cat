@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<!-- claw.exe / paw.exe process manifest (Windows 10 1903+).
+     activeCodePage UTF-8: the narrow CRT surface both tools
+     still share with the driver (path::string(), getenv,
+     argv in library code) decodes UTF-8 instead of the ANSI
+     codepage, so a non-ASCII package, cache, or profile
+     folder is named exactly everywhere, not only at the
+     wide entry points. longPathAware: a deep PAW_HOME cache
+     path is not cut at MAX_PATH. Older Windows ignores the
+     code page element and keeps the ANSI behavior; the wide
+     argv/environment/git paths stay exact regardless. -->
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <assemblyIdentity version="1.0.0.0" name="Cat.Claw"/>
+  <application xmlns="urn:schemas-microsoft-com:asm.v3">
+    <windowsSettings>
+      <activeCodePage xmlns="http://schemas.microsoft.com/SMI/2019/WindowsSettings">UTF-8</activeCodePage>
+      <longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
+    </windowsSettings>
+  </application>
+</assembly>

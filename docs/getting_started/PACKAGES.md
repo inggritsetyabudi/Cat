@@ -96,7 +96,9 @@ module is a diagnostic naming every searched root.
 
 `compiler/claw_scripts/packaging/install_claw.py` is the
 first-stage installer (GNU/Linux x86_64 proven; the layout
-rule is the same on every OS, the Windows shim is staged).
+rule is the same on every OS, and the Windows form --
+`bin/claw.exe` in the toolchain, a `bin/claw.cmd` shim with
+the same selection rule -- is laptop-proven, not CI).
 It installs from a build, an extracted tarball folder, or
 the tarball itself:
 
@@ -119,7 +121,9 @@ file's SHA-256. Versions sit side by side without symlinks;
 `bin/claw` is a small shim script that execs the selected
 toolchain (`CLAW_TOOLCHAIN`, else `default-toolchain` in
 `config.toml`, else the only installed toolchain — several
-with no selection is an error, never a guess). Reinstalling
+with no selection is an error, never a guess). On Windows
+the shim is `bin/claw.cmd` and the toolchain binary is
+`bin/claw.exe`; the selection rule is identical. Reinstalling
 the same version with identical content is a no-op; the
 same version with different content is refused by name.
 No `cache/`, `logs/`, `tmp/` or empty `lib/` is created as
@@ -136,8 +140,9 @@ without installing.
 ```text
 ~/.paw/
   bin/paw[.exe]             the package manager on PATH
-                            (installer staged; the paw binary
-                            itself is built beside claw)
+                            (installer staged on every OS;
+                            the paw binary itself is built
+                            beside claw)
   config.toml               registry/proxy preferences (Paw)
   cache/packages/
     <name>-<version>-<sha256>/
@@ -164,6 +169,20 @@ other = "0.2.0"                 # registry version (staged)
 third = { git = "https://example.invalid/third.git", tag = "v0.3.0" }
 fourth = { git = "https://example.invalid/fourth.git", rev = "0123456789abcdef0123456789abcdef01234567" }
 ```
+
+A manifest is portable text: the Windows spelling of a
+path dependency (`path = "..\mylib"`) or of a local git
+source (`git = "D:\repos\mylib"`) names the same folder
+as the POSIX spelling, so both canonicalize to `/` when
+the manifest is read — the form `paw.lock` records and
+every OS resolves. A backslash is never a filename
+character in a package path, so nothing else can be meant.
+On Windows, `claw` and `paw` read their arguments and the
+`CLAW_HOME`/`PAW_HOME`/`USERPROFILE` environment in wide
+UTF-8 form, so a package, cache, or profile folder outside
+the ANSI codepage is named exactly; `paw fetch` runs the
+system `git.exe` found on `PATH` (argv only, never a shell,
+credentials never prompted for).
 
 A git dependency is pinned exactly: one of `tag` or a full
 40-hex `rev`, never a `branch` (a branch moves; both Paw and
@@ -407,10 +426,10 @@ change invalidates cached builds like a manifest change.
 The registry (so a version-only dependency cannot be fetched
 yet and is rejected by name), `paw add`/`update`/audit,
 credentials for private repositories beyond the system git
-configuration, submodules, the Windows installer/shim form,
+configuration, submodules, the `bin/paw` installer form,
 rename/alias dependencies, version ranges, and multi-version
-graphs. `paw fetch` on Windows is staged (GNU/Linux x86_64
-is the proven target).
+graphs. Windows package/Paw behavior is laptop-proven, not
+CI-proven (GNU/Linux x86_64 is the fully proven target).
 A locked dependency whose `paw.lock` entry or cache package
 is missing fails offline, tutoring `paw fetch` honestly
 instead of binding an opaque placeholder.

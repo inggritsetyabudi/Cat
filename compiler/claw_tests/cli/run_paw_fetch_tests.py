@@ -784,6 +784,45 @@ def main():  # run_paw_fetch_tests.py fixture+runner in one
             "restored cache runs exact after tamper cases", r)
         print("[paw/pass] cache tamper shapes rejected")
 
+        # --- Windows separator spellings: a manifest is
+        # portable text, so a path dependency written with
+        # backslashes and a local git source written as a
+        # backslash path canonicalize to the POSIX form on
+        # every OS (the form paw.lock records), instead of
+        # naming a folder with a backslash in its name. ---
+        path_lib("winlib", "winlib")
+        app = consumer("winapp",
+                       'winlib = { path = "..\\\\winlib" }\n')
+        write(app, "main.cat",
+              "import winlib.{ v }\n"
+              "fn main() { println(v()) }\n")
+        r = run(paw, "fetch", str(app), env=env)
+        req(r.returncode == 0
+            and "path dependency winlib" in r.stdout,
+            "backslash path dependency fetched", r)
+        r = run(claw, "run", str(app), env=env)
+        req(r.returncode == 0 and r.stdout.strip() == "1",
+            "backslash path dependency runs exact", r)
+        win_git = str(other_repo).replace("/", "\\\\")
+        app = consumer(
+            "wingitapp",
+            f'otherlib = {{ git = "{win_git}", '
+            f'tag = "v0.2.0" }}\n')
+        write(app, "main.cat",
+              "import otherlib.{ base }\n"
+              "fn main() { println(base()) }\n")
+        r = run(paw, "fetch", str(app), env=env)
+        req(r.returncode == 0, "backslash git source fetched", r)
+        lock = (app / "paw.lock").read_text()
+        req("\\\\" not in lock
+            and f'source = "git+{other_repo}#' in lock,
+            "paw.lock records canonical POSIX git source")
+        r = run(claw, "run", str(app), env=env)
+        req(r.returncode == 0 and r.stdout.strip() == "40",
+            "backslash git dependency runs exact offline", r)
+        print("[paw/pass] Windows separator spellings "
+              "canonicalized")
+
     print("Paw fetch tests passed")
     return 0
 
