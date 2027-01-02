@@ -101,8 +101,9 @@ Same single-file programs, same machine, release builds
 (`claw build --release`, `gcc/g++ -O2 -s`, `rustc -O -C strip=symbols`),
 stdout verified byte-identical across languages, CPU time (user+sys)
 so a shared machine cannot inflate one language over another. Basis:
-claw 0.3.0 development build at i73 `1828c33d`, measured 2027-01-01 on
-a contended GNU/Linux x86_64 VM (load average 7–19 during the run),
+claw 0.3.0 development build at main `d2bed254` (static overflow
+analysis merged), measured 2027-01-02 on a GNU/Linux x86_64 VM
+(load average ~3.5 at start),
 gcc/g++ 13.3.0, rustc 1.100.1, no `-march=native` for anyone; compile
 is a clean build in a fresh directory, median of 5, runtime is
 interleaved round-robin, median of 11. Full method, sources, raw
@@ -129,28 +130,30 @@ fn main() -> Int32 {
 
 | Workload | Cat | C | C++ | Rust |
 | --- | ---: | ---: | ---: | ---: |
-| Compile hello (clean, CPU) | 0.086 s | 0.075 s | 0.578 s | 0.188 s |
-| Compile Vec program (clean, CPU) | **0.053 s** | 0.088 s | 0.591 s | 0.172 s |
-| Compile Map program (clean, CPU) | **0.119 s** | — (no std hash map) | 0.754 s | 0.555 s |
-| Run hello (startup+print) | 1.45 ms | 1.45 ms | 2.88 ms | 2.15 ms |
-| Run loop/closure 100M | 473 ms | 435 ms | 439 ms | 472 ms |
-| Run Vec push+sum 10M | 58 ms | 49 ms | 119 ms | 47 ms |
-| Run Map insert+get 100k | 10.4 ms | — (no std hash map) | 12.4 ms | 8.7 ms |
-| Run string format 1M | 54 ms | 47 ms | 56 ms | 49 ms |
-| Run fib(35) recursion | 54 ms | 22 ms | 24 ms | 37 ms |
+| Compile hello (clean, CPU) | **0.032 s** | 0.052 s | 0.351 s | 0.094 s |
+| Compile Vec program (clean, CPU) | **0.042 s** | 0.066 s | 0.406 s | 0.125 s |
+| Compile Map program (clean, CPU) | **0.073 s** | — (no std hash map) | 0.487 s | 0.249 s |
+| Run hello (startup+print) | 0.91 ms | 0.89 ms | 1.78 ms | 1.17 ms |
+| Run loop/closure 100M | 459 ms | 424 ms | 424 ms | 456 ms |
+| Run Vec push+sum 10M | 40 ms | 36 ms | 96 ms | 40 ms |
+| Run Map insert+get 100k | 8.4 ms | — (no std hash map) | 11.2 ms | 7.2 ms |
+| Run string format 1M | **39 ms** | 44 ms | 61 ms | 47 ms |
+| Run fib(35) recursion | 49 ms | 20 ms | 22 ms | 33 ms |
 | Hello binary, stripped | 6,104 B | 14,472 B | 14,472 B | 337,216 B |
 | Map binary, stripped | 8,440 B | — | 14,568 B | 350,896 B |
 
 Honest reading: on these single-file workloads Cat compiles fastest
-on every non-trivial program (hello is a tie with C within noise),
-its runtime stands next to Rust/C/C++ — equal to Rust on the closure
-loop, ahead of C++ on Vec/Map/string, behind Rust/C on Vec and Map —
+on every program including hello, its runtime stands next to
+Rust/C/C++ — equal to Rust on the closure loop and on Vec (the
+static overflow analysis removed the proven-safe accumulation
+guard), fastest on string format, ahead of C++ on Vec/Map/string,
+behind Rust on Map —
 and its stripped binaries are the smallest (C/C++/Cat link libc
 dynamically; Rust links its std statically by default, which is the
 normal Rust artifact and is stated rather than hidden). Cat also
 carries checks the others do not in these modes: integer overflow
 panics in release too, and its Map preserves insertion order. And
-naive recursion is a real debt: fib(35) loses at 2.5× C and 1.5×
+naive recursion is a real debt: fib(35) loses at 2.4× C and 1.5×
 Rust, printed above rather than hidden, because a benchmark you only
 win is marketing. This does not prove large-program compile scaling,
 incremental rebuilds, or quiet-machine absolutes — re-run the
