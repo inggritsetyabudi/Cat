@@ -785,7 +785,7 @@ struct Analyzer {
         for (const auto& block : fn.blocks)
             for (const auto& inst : block.insts)
                 if (std::get_if<MirScanInst>(&inst)) ++scanCount;
-        if (scanCount > 24) return;
+        if (scanCount > 24 || fn.blocks.size() > 160) return;
         pre = runPrePass(fn);
         caps = accumulatorCaps(fn, pre);
         MirCfg cfg = buildMirCfg(fn);
