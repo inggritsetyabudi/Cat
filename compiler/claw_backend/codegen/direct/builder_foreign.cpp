@@ -28,7 +28,9 @@ void FunctionBuilder::build_external_call(const LirCallInst& call) {
     // or launder it.
     if (call.externalInfo->linkageName == "errno") {
         llvm::Function* location = module_builder.runtime_function(
-            "__errno_location",
+            module_builder.module->getTargetTriple().isOSWindows()
+                ? "_errno"
+                : "__errno_location",
             llvm::PointerType::getUnqual(module_builder.context), {});
         llvm::Value* pointer = builder.CreateCall(
             location, {}, temp_name("errno.location"));

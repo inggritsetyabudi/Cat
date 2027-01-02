@@ -39,15 +39,20 @@
 #include <unordered_map>
 #include <unordered_set>
 
+#if defined(_WIN32)
+#include <io.h>
+#else
 #include <fcntl.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #if LLVM_VERSION_MAJOR != 23 || LLVM_VERSION_MINOR != 1 || LLVM_VERSION_PATCH != 3
 #error "Cat native object migration requires LLVM 23.1.3"
 #endif
-#if !defined(__linux__) || !defined(__x86_64__)
-#error "Cat native object migration is currently gated to Linux x86_64"
+#if !(defined(__linux__) && defined(__x86_64__)) && \
+    !(defined(_WIN32) && (defined(__x86_64__) || defined(_M_X64)))
+#error "Cat native object emission is gated to Linux x86_64 ELF and Windows x86_64 COFF (MSVC/UCRT)"
 #endif
 
 namespace claw::codegen {
@@ -89,16 +94,27 @@ void publishObject(const std::filesystem::path& output, llvm::ArrayRef<char> byt
 // descriptor: truncate and rewrite that exact inode, so no
 // name lookup happens at write time at all.
 void writeObjectFd(int descriptor, llvm::ArrayRef<char> bytes) {
+#if defined(_WIN32)
+    if (::_lseek(descriptor, 0, SEEK_SET) < 0 ||
+        ::_chsize(descriptor, 0) != 0) {
+#else
     if (::lseek(descriptor, 0, SEEK_SET) < 0 ||
         ::ftruncate(descriptor, 0) != 0) {
+#endif
         throw std::runtime_error(
             "Cannot stage Cat native object: " +
             std::string(std::strerror(errno)));
     }
     size_t done = 0;
     while (done < bytes.size()) {
+#if defined(_WIN32)
+        const int written = ::_write(
+            descriptor, bytes.data() + done,
+            static_cast<unsigned int>(bytes.size() - done));
+#else
         const ssize_t written =
             ::write(descriptor, bytes.data() + done, bytes.size() - done);
+#endif
         if (written < 0) {
             if (errno == EINTR) {
                 continue;
@@ -128,9 +144,15 @@ struct NativeTarget {
 NativeTarget createNativeTarget(bool optimize) {
     initializeNativeTarget();
     const llvm::Triple expected{std::string(nativeTargetTriple())};
-    if (expected.getArch() != llvm::Triple::x86_64 || !expected.isOSLinux() ||
-        !expected.isOSBinFormatELF()) {
-        throw std::runtime_error("Cat LLVM object target must match native Linux x86_64 ELF.");
+    const bool linuxElf = expected.isOSLinux() && expected.isOSBinFormatELF();
+    const bool windowsCoff =
+        expected.isOSWindows() && expected.isOSBinFormatCOFF() &&
+        expected.getEnvironment() == llvm::Triple::MSVC;
+    if (expected.getArch() != llvm::Triple::x86_64 ||
+        (!linuxElf && !windowsCoff)) {
+        throw std::runtime_error(
+            "Cat LLVM object target must match native Linux x86_64 ELF "
+            "or Windows x86_64 COFF (MSVC/UCRT).");
     }
     std::string targetError;
     const auto* target = llvm::TargetRegistry::lookupTarget(expected, targetError);
@@ -158,7 +180,9 @@ NativeTarget createNativeTarget(bool optimize) {
 bool prepareModule(llvm::Module& module, const NativeTarget& target) {
     const llvm::Triple expected{std::string(nativeTargetTriple())};
     if (module.getTargetTriple() != expected) {
-        throw std::runtime_error("Cat LLVM object target must match native Linux x86_64 ELF.");
+        throw std::runtime_error(
+            "Cat LLVM object target must match the native host triple '" +
+            std::string(nativeTargetTriple()) + "'.");
     }
     const bool hadLayout = !module.getDataLayoutStr().empty();
     if (!target.layout.isLittleEndian() || target.layout.getPointerSizeInBits() != 64 ||
@@ -252,6 +276,17 @@ void addArtifactMarker(llvm::Module& module) {
                                            /*AddNull=*/false),
         "claw.artifact.marker");
     marker->setSection(".claw.artifact");
+    if (module.getTargetTriple().isOSBinFormatCOFF()) {
+        // COFF has no linkonce_odr deduplication without a
+        // COMDAT: the debug two-object link (program +
+        // runtime, each marked) would multiply-define the
+        // marker. An any-selection COMDAT named for the
+        // marker gives COFF the same dedup ELF gets from
+        // linkonce_odr.
+        auto* comdat = module.getOrInsertComdat("claw.artifact.marker");
+        comdat->setSelectionKind(llvm::Comdat::SelectionKind::Any);
+        marker->setComdat(comdat);
+    }
     marker->setAlignment(llvm::Align(1));
     marker->setVisibility(llvm::GlobalValue::HiddenVisibility);
     llvm::appendToUsed(module, {marker});

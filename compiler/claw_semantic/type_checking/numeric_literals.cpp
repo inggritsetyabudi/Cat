@@ -46,7 +46,10 @@ bool tryParseUnsignedDecimal(const std::string& text, UInt128* value) {
             return false;
         }
         const unsigned digit = static_cast<unsigned>(c - '0');
-        const UInt128 maxValue = std::numeric_limits<UInt128>::max();
+        // Not numeric_limits: the MSVC STL does not
+        // specialize it for __int128 and reports max 0,
+        // which rejected every nonzero literal on Windows.
+        const UInt128 maxValue = ~UInt128{0};
         if (parsed > (maxValue - digit) / 10) {
             return false;
         }
@@ -59,7 +62,7 @@ bool tryParseUnsignedDecimal(const std::string& text, UInt128* value) {
 
 UInt128 maxUnsignedBits(unsigned bits) {
     if (bits >= 128) {
-        return std::numeric_limits<UInt128>::max();
+        return ~UInt128{0};
     }
     return (UInt128{1} << bits) - 1;
 }

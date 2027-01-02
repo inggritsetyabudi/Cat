@@ -5,6 +5,7 @@
 #include "claw_frontend/ast/range_literal.h"
 
 #include <algorithm>
+#include <array>
 #include <iterator>
 #include <unordered_set>
 

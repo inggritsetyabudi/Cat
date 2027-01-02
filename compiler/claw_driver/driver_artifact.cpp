@@ -127,8 +127,65 @@ std::string elfString(const std::vector<unsigned char>& table,
     return std::string(begin, static_cast<const char*>(nul));
 }
 
+// Windows form of the same proof: a bounds-checked PE image
+// (or COFF relocatable object) for x86_64 carrying the exact
+// .claw.artifact marker magic inside a section's raw data.
+// A forged MZ header or the magic in loose bytes proves
+// nothing; section raw ranges must lie inside the file.
+bool looksLikePriorCoffArtifact(const ElfReader& reader,
+                                bool relocatableObject) {
+    std::vector<unsigned char> header;
+    if (!readElfBytes(reader, 0, 64, header)) {
+        return false;
+    }
+    std::uint64_t sectionTable = 0;
+    unsigned sectionCount = 0;
+    if (relocatableObject) {
+        if (elf16(header.data()) != 0x8664 /* IMAGE_FILE_MACHINE_AMD64 */) {
+            return false;
+        }
+        sectionCount = elf16(header.data() + 2);
+        sectionTable = 20; // COFF header, no optional header
+        if (elf16(header.data() + 16) != 0) return false;
+    } else {
+        if (header[0] != 'M' || header[1] != 'Z') return false;
+        const std::uint32_t peOffset = elf32(header.data() + 0x3c);
+        std::vector<unsigned char> pe;
+        if (!readElfBytes(reader, peOffset, 24, pe)) return false;
+        if (pe[0] != 'P' || pe[1] != 'E' || pe[2] != 0 || pe[3] != 0) {
+            return false;
+        }
+        if (elf16(pe.data() + 4) != 0x8664) return false;
+        sectionCount = elf16(pe.data() + 6);
+        const unsigned optionalSize = elf16(pe.data() + 20);
+        sectionTable = static_cast<std::uint64_t>(peOffset) + 24 + optionalSize;
+    }
+    if (sectionCount == 0 || sectionCount > 96) return false;
+    for (unsigned i = 0; i < sectionCount; ++i) {
+        std::vector<unsigned char> section;
+        if (!readElfBytes(reader, sectionTable + i * 40ull, 40, section)) {
+            return false;
+        }
+        const std::uint32_t rawSize = elf32(section.data() + 16);
+        const std::uint32_t rawOffset = elf32(section.data() + 20);
+        if (rawSize == 0) continue;
+        if (!elfRangeOk(reader, rawOffset, rawSize)) return false;
+        std::vector<unsigned char> raw;
+        if (!readElfBytes(reader, rawOffset, rawSize, raw)) return false;
+        const std::string_view bytes(
+            reinterpret_cast<const char*>(raw.data()), raw.size());
+        if (bytes.find(kArtifactMarkerMagic) != std::string_view::npos) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool looksLikePriorArtifact(const ElfReader& reader,
                             bool relocatableObject) {
+    if (looksLikePriorCoffArtifact(reader, relocatableObject)) {
+        return true;
+    }
     std::vector<unsigned char> header;
     if (!readElfBytes(reader, 0, 64, header)) {
         return false;

@@ -15,9 +15,9 @@ Claw is the C++20 compiler for C@. Build the compiler first, then use it to chec
 
 The **product build is the CMake default**: LLVM is linked into Claw and `claw build` defaults to `llvm-direct-lld` with no external `clang`. It currently requires native GNU/Linux x86_64 (the only proven target) and an explicit exact LLVM 23.1.3 SDK (`-DCLAW_LLVM_CONFIG=/absolute/path/to/llvm-23.1.3/bin/llvm-config`); configuring without that path fails with a message naming the alternative. The **explicit no-LLVM variant** (`-DCLAW_WITHOUT_LLVM=ON`) is frontend-only: `check`, `fmt`, `doc`, `mir-check`, and IR inspection work, while native `build`/`run` and every `llvm-*` backend are rejected honestly with a diagnostic naming the rebuild with the exact LLVM SDK 23.1.3 — never a silent fallback.
 
-The only backend is `llvm-direct-lld` (no external `clang`); `claw llvm` prints the direct builder's verified IR (`--release` prints the exact whole-program module a release build links, under release-build admission); there is no backend-selection flag, and the frontend-only variant rejects `claw llvm` honestly. Windows has no native backend until a product Windows backend exists, and Windows CI stays parked disabled. See [CLI](CLI.md#build-output-and-runtime).
+The only backend is `llvm-direct-lld` (no external `clang`); `claw llvm` prints the direct builder's verified IR (`--release` prints the exact whole-program module a release build links, under release-build admission); there is no backend-selection flag, and the frontend-only variant rejects `claw llvm` honestly. Windows CI stays parked disabled; the Windows product backend is laptop-proven (see below), not CI-proven. See [CLI](CLI.md#build-output-and-runtime).
 
-The automated matrix in [ci.yml](../../.github/workflows/ci.yml) uses Ubuntu 24.04. Linux jobs build the explicit no-LLVM frontend-only variant (Release and sanitizers, plus its rejection ctest), the product LLVM backend (exact 23.1.3 SDK downloaded from the official LLVM release with a pinned SHA-256, full product ctest including the direct sweep), and the product backend under ASan/UBSan/LSan (Cat's own code instrumented; the prebuilt LLVM/LLD archives are not). Windows jobs are parked disabled and Windows has no native backend until a product Windows backend exists. Other hosts and compilers are not established by that matrix.
+The automated matrix in [ci.yml](../../.github/workflows/ci.yml) uses Ubuntu 24.04. Linux jobs build the explicit no-LLVM frontend-only variant (Release and sanitizers, plus its rejection ctest), the product LLVM backend (exact 23.1.3 SDK downloaded from the official LLVM release with a pinned SHA-256, full product ctest including the direct sweep), and the product backend under ASan/UBSan/LSan (Cat's own code instrumented; the prebuilt LLVM/LLD archives are not). Windows jobs are parked disabled; the Windows product backend is proven on a laptop, not by this matrix. Other hosts and compilers are not established by that matrix.
 
 All commands below run from the repository root (the directory containing the top-level `CMakeLists.txt`).
 
@@ -71,9 +71,39 @@ bash compiler/claw_tests/run_all_tests.sh
 
 For a compiler development build, use a separate directory such as `build-dev` with `-DCMAKE_BUILD_TYPE=Debug`. Do not reuse a CMake cache after changing toolchains. Native Cat builds independently default to the unoptimized profile on the only backend, `llvm-direct-lld`; use `claw build --release` for the optimized profile. This optimization selection does not complete PRD debug/release language semantics.
 
-## Windows: MSYS2 UCRT64 (frontend-only)
+## Windows: product backend (MSVC/UCRT) and MSYS2 frontend-only
 
-Windows has **no native backend** until a product Windows backend exists, and Windows CI is parked disabled. The build below produces the frontend-only no-LLVM variant: `check`/`fmt`/`doc`/`mir-check` and IR inspection work; native `build`/`run` are rejected honestly. Use the **MSYS2 UCRT64 shell**, not a plain PowerShell or a different MSYS2 environment, for the commands in this section. The CI installs the following packages:
+Windows x86_64 has a product backend (COFF, `lld::coff::link`
+in-process) proven on a real laptop; Windows CI stays parked
+disabled, so this is laptop evidence, not a CI claim, and
+GNU/Linux x86_64 remains the fully proven target. Build it
+from a vcvars x64 environment with Visual Studio 2022 (MSVC
+STL), the Windows SDK, and the official LLVM 23.1.3
+`x86_64-pc-windows-msvc` package:
+
+```bat
+call "C:\Program Files\Microsoft Visual Studio\2022\Community\VC\Auxiliary\Build\vcvars64.bat"
+cmake -S . -B build-windows-product -G Ninja -DCMAKE_BUILD_TYPE=Release ^
+  -DCMAKE_CXX_COMPILER=<llvm>\bin\clang-cl.exe ^
+  -DCLAW_LLVM_CONFIG=<llvm>\bin\llvm-config.exe
+cmake --build build-windows-product --target claw --parallel 4
+```
+
+The LLVM package names zlib/zstd archives it does not ship;
+CMake locates COFF `libz.a`/`libzstd.a`/`libgcc.a` from
+MSYS2 UCRT64 or explicit `CLAW_WINDOWS_ZLIB_LIB` /
+`CLAW_WINDOWS_ZSTD_LIB` / `CLAW_WINDOWS_GCC_LIB` paths and
+fails by name when they are absent. `claw build` then links
+PE executables against the static MSVC/UCRT CRT.
+`std.fs`/`std.io` are refused by name on Windows until the
+Windows stdlib slice lands (their foreign surface is still
+POSIX-shaped); the core language and
+`std.string`/`std.path`/`std.process` build and run.
+
+The MSYS2 UCRT64 build below produces the frontend-only
+no-LLVM variant: `check`/`fmt`/`doc`/`mir-check` and IR
+inspection work; native `build`/`run` are rejected honestly
+in that variant. Use the **MSYS2 UCRT64 shell**, not a plain PowerShell or a different MSYS2 environment, for the commands in this section. The CI installs the following packages:
 
 ```bash
 pacman -S --needed \

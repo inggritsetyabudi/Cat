@@ -90,6 +90,7 @@ std::vector<std::filesystem::path> auxiliaryDirectories(
     const claw::workspace::LoadedProject& project,
     const std::filesystem::path& outputParent, bool release);
 void guardAuxiliaryDirectory(const std::filesystem::path& path);
+void guardAuxiliaryFile(const std::filesystem::path& path);
 bool looksLikePriorBuildInfoContent(const std::string& content,
                                     const std::string& name);
 // Set-level build-info proof: exact form plus its own

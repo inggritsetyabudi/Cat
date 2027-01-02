@@ -90,6 +90,65 @@ void zeroBuffer(RuntimeIr& rt, llvm::Value* buffer, std::uint64_t size) {
 
 void addStackGuardDefinitions(RuntimeIr& rt) {
     auto& builder = rt.builder;
+    if (rt.windows) {
+        // Windows form of the same contract: a vectored
+        // exception handler (first in chain) recognises
+        // EXCEPTION_STACK_OVERFLOW (0xC00000FD), restores the
+        // guard page with _resetstkoflw, writes the named
+        // fatal with _write(2) and exits 101. Every other
+        // exception returns EXCEPTION_CONTINUE_SEARCH (0),
+        // preserving the original behaviour. Install is best
+        // effort, exactly like the POSIX form.
+        auto* writeFn = rt.declareLibc("_write", rt.i32Ty,
+                                       {rt.i32Ty, rt.ptrTy, rt.i32Ty});
+        auto* exitProcessFn = rt.declareLibc("ExitProcess", rt.voidTy,
+                                             {rt.i32Ty});
+        exitProcessFn->addFnAttr(llvm::Attribute::NoReturn);
+        auto* resetFn = rt.declareLibc("_resetstkoflw", rt.i32Ty, {});
+        auto* addVehFn = rt.declareLibc(
+            "AddVectoredExceptionHandler", rt.ptrTy, {rt.i32Ty, rt.ptrTy});
+        llvm::Value* message = rt.cstr(kOverflowMessage);
+        auto* handler = rt.defineInternal(
+            "claw.runtime.internal.stack_guard_handler", rt.i32Ty,
+            {rt.ptrTy});
+        {
+            auto* entry = llvm::BasicBlock::Create(rt.context, "entry", handler);
+            auto* overflow =
+                llvm::BasicBlock::Create(rt.context, "overflow", handler);
+            auto* foreign =
+                llvm::BasicBlock::Create(rt.context, "foreign", handler);
+            builder.SetInsertPoint(entry);
+            auto* record = builder.CreateLoad(rt.ptrTy, handler->getArg(0));
+            auto* code = builder.CreateLoad(rt.i32Ty, record);
+            builder.CreateCondBr(
+                builder.CreateICmpEQ(
+                    code, llvm::ConstantInt::get(
+                              rt.i32Ty, static_cast<std::int32_t>(0xC00000FDu))),
+                overflow, foreign);
+            builder.SetInsertPoint(overflow);
+            builder.CreateCall(resetFn, {});
+            builder.CreateCall(
+                writeFn,
+                {llvm::ConstantInt::get(rt.i32Ty, 2), message,
+                 llvm::ConstantInt::get(
+                     rt.i32Ty,
+                     static_cast<std::int32_t>(kOverflowMessage.size()))});
+            builder.CreateCall(
+                exitProcessFn,
+                {llvm::ConstantInt::get(rt.i32Ty, kOverflowExitCode)});
+            builder.CreateUnreachable();
+            builder.SetInsertPoint(foreign);
+            builder.CreateRet(llvm::ConstantInt::get(rt.i32Ty, 0));
+        }
+        auto* install = rt.defineRuntime(
+            "claw.runtime.stack_guard.install", rt.voidTy, {});
+        auto* entry = llvm::BasicBlock::Create(rt.context, "entry", install);
+        builder.SetInsertPoint(entry);
+        builder.CreateCall(addVehFn,
+                           {llvm::ConstantInt::get(rt.i32Ty, 1), handler});
+        builder.CreateRetVoid();
+        return;
+    }
     auto* nullPtr = llvm::ConstantPointerNull::get(rt.ptrTy);
     auto i32 = [&](std::int32_t value) {
         return llvm::ConstantInt::get(rt.i32Ty, value);

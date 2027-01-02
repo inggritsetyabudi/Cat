@@ -56,7 +56,7 @@ void addMemoryDefinitions(RuntimeIr& rt) {
             {rt.cstr("fatal: integer division or remainder by zero; the divisor must be nonzero.\n"),
              rt.loadStderr()});
         rt.builder.CreateCall(rt.fflushFn, {rt.loadStderr()});
-        rt.builder.CreateCall(rt.abortFn, {});
+        rt.emitAbort();
         rt.builder.CreateUnreachable();
     }
     { // defect.shift_out_of_range: message, fflush(stderr), abort.
@@ -68,7 +68,7 @@ void addMemoryDefinitions(RuntimeIr& rt) {
             {rt.cstr("fatal: shift count is negative or at least the integer width; the shift count must be smaller than the width.\n"),
              rt.loadStderr()});
         rt.builder.CreateCall(rt.fflushFn, {rt.loadStderr()});
-        rt.builder.CreateCall(rt.abortFn, {});
+        rt.emitAbort();
         rt.builder.CreateUnreachable();
     }
     { // defect.integer_overflow: message, fflush(stderr), abort.
@@ -80,7 +80,7 @@ void addMemoryDefinitions(RuntimeIr& rt) {
             {rt.cstr("fatal: integer overflow; the result does not fit the integer type. Use checked_*, wrapping_* or saturating_* to choose another behaviour.\n"),
              rt.loadStderr()});
         rt.builder.CreateCall(rt.fflushFn, {rt.loadStderr()});
-        rt.builder.CreateCall(rt.abortFn, {});
+        rt.emitAbort();
         rt.builder.CreateUnreachable();
     }
     // Bounds defects carry the offending values: fprintf with the
@@ -101,7 +101,7 @@ void addMemoryDefinitions(RuntimeIr& rt) {
         }
         rt.builder.CreateCall(rt.fprintfFn, args);
         rt.builder.CreateCall(rt.fflushFn, {rt.loadStderr()});
-        rt.builder.CreateCall(rt.abortFn, {});
+        rt.emitAbort();
         rt.builder.CreateUnreachable();
     };
     // defect.index_out_of_bounds(index, length): Array/Vec/Span

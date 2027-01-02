@@ -50,8 +50,13 @@ struct RuntimeIr {
     llvm::Function* fflushFn;
     llvm::Function* abortFn;
 
-    llvm::GlobalVariable* stdoutVar;
-    llvm::GlobalVariable* stderrVar;
+    // Windows MSVC/UCRT target: stdout/stderr are not exported
+    // globals; __acrt_iob_func(1/2) returns the FILE*. On
+    // GNU/Linux the glibc globals are loaded directly.
+    bool windows = false;
+    llvm::Function* iobFn = nullptr;
+    llvm::GlobalVariable* stdoutVar = nullptr;
+    llvm::GlobalVariable* stderrVar = nullptr;
 
     // Private IR helpers, defined in runtime_ir.cpp.
     llvm::Function* writeBytesFn;  // void(ptr, i64)
@@ -75,6 +80,10 @@ struct RuntimeIr {
     // Emits fputs(message, stderr); abort(); unreachable at the current
     // insert point. Caller must have terminated the block flow after it.
     void emitFatal(const std::string& message);
+    // Terminate a fatal path: abort() on GNU/Linux (exit
+    // 134 via SIGABRT), ExitProcess(134) on Windows where
+    // UCRT abort() fast-fails with 0xC0000409 instead.
+    void emitAbort();
 };
 
 void addPrintDefinitions(RuntimeIr& rt);

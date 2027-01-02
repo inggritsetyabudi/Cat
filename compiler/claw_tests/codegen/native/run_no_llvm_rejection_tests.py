@@ -76,7 +76,7 @@ def main() -> int:
     artifacts = args.artifacts.resolve()
     artifacts.mkdir(parents=True, exist_ok=True)
     source = artifacts / "hello.cat"
-    source.write_text(SOURCE, encoding="utf-8")
+    source.write_text(SOURCE, encoding="utf-8", newline="\n")
 
     version = run([str(claw), "--version"], artifacts)
     assert "no-LLVM frontend-only variant" in version.stdout, (
@@ -205,7 +205,7 @@ def main() -> int:
         '[project]\nname = "bare-workspace"\nversion = "0.1.0"\n'
         'edition = "0.3"\nentry = "main.cat"\n\n[dependencies]\n',
         encoding="utf-8")
-    (project / "main.cat").write_text(SOURCE, encoding="utf-8")
+    (project / "main.cat").write_text(SOURCE, encoding="utf-8", newline="\n")
     for argv in (["build"], ["build", "--release"], ["run"]):
         result = run([str(claw), *argv], project)
         assert result.returncode == 1 and result.stdout == "" \
