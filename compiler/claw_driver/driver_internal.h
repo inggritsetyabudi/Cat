@@ -292,7 +292,8 @@ void validateEntryPoint(
 
 // Rendered `claw doc` Markdown plus the share-item counts the
 // never-silent empty-result explanation reports. Counts cover
-// the documented module's own share declarations and its
+// the documented module's own share declarations (share
+// methods of a share shape/choice included) and its
 // `share import` re-exports alike.
 struct DocumentationResult {
     std::string markdown;
@@ -301,10 +302,12 @@ struct DocumentationResult {
 };
 
 // Document one loaded module: its documented share
-// declarations and, for a library gate, the items it
-// re-exports with `share import`, rendered with the `///`
-// written at their origin (carried on the imported bindings).
-// Source order is preserved across both forms.
+// declarations -- a share shape/choice with its inherent
+// share methods and their signatures under its heading --
+// and, for a library gate, the items it re-exports with
+// `share import`, rendered with the `///` written at their
+// origin (carried on the imported bindings). Source order is
+// preserved across both forms.
 DocumentationResult renderDocumentation(
     const claw::frontend::ModuleDecl& module,
     const std::vector<claw::frontend::ImportedBinding>&

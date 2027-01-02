@@ -703,21 +703,41 @@ std::vector<MirOperandEvent> mirInstEvents(
             // carries that conflict (a BorrowMut beside it would
             // conflict with itself inside the call).
             const std::string tag = call->builtinTag.value_or("");
+            const bool capacityFamily =
+                tag == "Vec.clear" || tag == "Vec.truncate" ||
+                tag == "Vec.reserve" || tag == "Vec.try_reserve" ||
+                tag == "Vec.shrink_to_fit" ||
+                tag == "Set.clear" || tag == "Set.reserve" ||
+                tag == "Set.try_reserve" || tag == "Set.shrink_to_fit" ||
+                tag == "Map.clear" || tag == "Map.reserve" ||
+                tag == "Map.try_reserve" || tag == "Map.shrink_to_fit" ||
+                tag == "Queue.clear" || tag == "Queue.truncate" ||
+                tag == "Queue.reserve" || tag == "Queue.try_reserve" ||
+                tag == "Queue.shrink_to_fit";
             const bool mutatingReceiver = tag == "Vec.push" ||
                 tag == "Vec.try_push" || tag == "Vec.pop" ||
                 tag == "Set.insert" || tag == "Set.remove" ||
                 tag == "Map.insert" || tag == "Map.remove" ||
                 tag == "Queue.push" || tag == "Queue.try_push" ||
-                tag == "Queue.pop";
+                tag == "Queue.pop" || capacityFamily;
             if (mutatingReceiver) {
                 out.value(receiver, Context::Read);
                 out.simple(MirEventKind::Mutate, receiver.bindingKey,
                            receiver.text, receiver.placeKind);
+                // reserve/try_reserve/shrink_to_fit may
+                // reallocate like growth; clear/truncate only
+                // drop elements and publish the new length.
+                const std::string capacityMethod =
+                    tag.substr(tag.find('.') + 1);
                 out.events.back().growthMutate =
                     tag == "Vec.push" ||
                     tag == "Vec.try_push" ||
                     tag == "Queue.push" ||
-                    tag == "Queue.try_push";
+                    tag == "Queue.try_push" ||
+                    (capacityFamily &&
+                     (capacityMethod == "reserve" ||
+                      capacityMethod == "try_reserve" ||
+                      capacityMethod == "shrink_to_fit"));
                 out.events.back()
                     .keepingExtractionMutate =
                     call->keepingExtraction;

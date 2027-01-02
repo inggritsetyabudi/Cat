@@ -906,9 +906,9 @@ run_check_fail "test_frontend/revise_bad_call_main.cat" "$FIXTURE_DIR/revise_bad
 
 run_check_pass "test_frontend/revise_builtin_methods.cat" "$FIXTURE_DIR/revise_builtin_methods.cat"
 run_check_pass "test_frontend/revise_builtin_method_views.cat" "$FIXTURE_DIR/revise_builtin_method_views.cat"
-run_check_fail "test_frontend/revise_bad_builtin_method_receiver.cat" "$FIXTURE_DIR/revise_bad_builtin_method_receiver.cat" 'Method receiver type mismatch: expected ref mut Vec[Int32], got Vec[Int32]'
-run_check_fail "Vec.truncate is rejected by name before LLVM lowering" "$FIXTURE_DIR/revise_bad_vec_truncate_unsupported.cat" "\`Vec.truncate(...)\` is not available in Cat yet"
-run_check_fail "Queue.truncate is unknown with the minimal-surface tutor" "$FIXTURE_DIR/revise_bad_queue_truncate_unsupported.cat" "Type 'Queue' does not provide method 'truncate'."
+run_check_fail "test_frontend/revise_bad_builtin_method_receiver.cat" "$FIXTURE_DIR/revise_bad_builtin_method_receiver.cat" "\`clear\` needs a mutable Vec"
+run_check_fail "Vec.truncate argument is a USize count" "$FIXTURE_DIR/revise_bad_vec_truncate_unsupported.cat" "expected USize, got Bool"
+run_check_fail "Queue.truncate needs a mutable Queue" "$FIXTURE_DIR/revise_bad_queue_truncate_unsupported.cat" "\`truncate\` needs a mutable Queue"
 run_check_pass "test_frontend/revise_str_search_methods.cat" "$FIXTURE_DIR/revise_str_search_methods.cat"
 run_check_pass "test_frontend/revise_choice_resolution.cat" "$FIXTURE_DIR/revise_choice_resolution.cat"
 echo "[hir/golden] test_frontend/revise_choice_resolution.cat"
@@ -2527,9 +2527,52 @@ run_check_fail "Set.new names the set literal and default()" \
 run_check_fail "unknown Vec associated name gets the generic literal tutor" \
   "$FIXTURE_DIR/revise_bad_vec_unknown_constructor.cat" \
   "construct one with the \`vec[...]\` literal"
-run_check_fail "Queue.clear stays outside the minimal surface" \
+run_check_fail "Queue.clear needs a mutable Queue" \
   "$FIXTURE_DIR/revise_bad_queue_clear_staged.cat" \
-  "\`Queue.clear(...)\` is not available in Cat yet"
+  "\`clear\` needs a mutable Queue"
+# Capacity family (D5 ratified 2027-01-01): clear/reserve/
+# try_reserve/shrink_to_fit on Vec/Set/Map/Queue plus Vec/Queue
+# truncate check end to end; Map/Set truncate tutors remove/
+# clear, try_reserve is must-use, and a live borrow blocks
+# clear through the ordinary exclusive receiver.
+run_check_pass "collection capacity family checks" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_collection_capacity_native.cat"
+run_check_fail "Map.truncate tutors remove/clear" \
+  "$FIXTURE_DIR/revise_bad_map_truncate.cat" \
+  "a \`Map\` has no \`truncate\`"
+run_check_fail "unused try_reserve result is rejected" \
+  "$FIXTURE_DIR/revise_bad_try_reserve_unused.cat" \
+  "the \`Maybe\` from \`try_reserve\` must be used"
+run_check_fail "clear while a span is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_vec_clear_span_live.cat" \
+  "still borrowed"
+run_check_fail "clear while a scan borrow is live is rejected" \
+  "$FIXTURE_DIR/revise_bad_set_clear_scan_live.cat" \
+  "still borrowed"
+count_case
+capacity_hir="$("$CLAW_EXE" hir "$SCRIPT_DIR/../codegen/native/fixtures/revise_collection_capacity_native.cat")"
+for capacity_method in clear truncate reserve try_reserve shrink_to_fit; do
+  if [[ "$capacity_hir" != *"$capacity_method"* ]]; then
+    echo "capacity HIR did not track $capacity_method" >&2
+    exit 1
+  fi
+done
+count_case
+capacity_mir="$("$CLAW_EXE" mir "$SCRIPT_DIR/../codegen/native/fixtures/revise_collection_capacity_native.cat")"
+for capacity_call in guards.clear tail.truncate nums.reserve nums.try_reserve nums.shrink_to_fit queue.clear seen.clear table.reserve; do
+  if [[ "$capacity_mir" != *"call $capacity_call"* ]]; then
+    echo "capacity MIR did not track call $capacity_call" >&2
+    exit 1
+  fi
+done
+count_case
+capacity_lir="$("$CLAW_EXE" lir "$SCRIPT_DIR/../codegen/native/fixtures/revise_collection_capacity_native.cat")"
+for capacity_tag in Vec.clear Vec.truncate Vec.reserve Vec.try_reserve Vec.shrink_to_fit Set.clear Set.reserve Set.shrink_to_fit Map.clear Map.reserve Map.try_reserve Map.shrink_to_fit Queue.clear Queue.truncate Queue.reserve Queue.try_reserve Queue.shrink_to_fit; do
+  if [[ "$capacity_lir" != *"hook builtin.$capacity_tag"* ]]; then
+    echo "capacity LIR missing builtin tag $capacity_tag" >&2
+    exit 1
+  fi
+done
 run_check_fail "Set.capacity removed from planned surface, tutors len()" \
   "$FIXTURE_DIR/revise_smq_bad_set_capacity.cat" \
   "hash-table capacity is internal"
@@ -2849,9 +2892,9 @@ run_check_fail "unused try_push result is rejected" \
 run_check_fail "push with the wrong element type is rejected" \
   "$FIXTURE_DIR/revise_bad_vec_push_wrong_type.cat" \
   "\`push\` needs \`Int32\`"
-run_check_fail "staged Vec.truncate is rejected in sema by name" \
+run_check_fail "Vec.clear needs a mutable Vec" \
   "$FIXTURE_DIR/revise_bad_vec_mutation_staged.cat" \
-  "\`Vec.truncate(...)\` is not available in Cat yet"
+  "\`clear\` needs a mutable Vec"
 run_check_fail "replacing a Vec while a returned span is live is rejected" \
   "$FIXTURE_DIR/revise_bad_vec_span_return_reassign.cat" \
   "still borrowed"
@@ -2960,15 +3003,9 @@ if [[ "$span_range_lir" != *"bounds"* ]]; then
   echo "span-range LIR missing bounds-check requirement" >&2
   exit 1
 fi
-run_check_fail "staged Vec.clear is rejected in sema" \
-  "$FIXTURE_DIR/revise_bad_vec_mutation_staged.cat" \
-  "\`Vec.clear(...)\` is not available in Cat yet"
-run_check_fail "staged Vec.reserve is rejected in sema" \
-  "$FIXTURE_DIR/revise_bad_vec_mutation_staged.cat" \
-  "\`Vec.reserve(...)\` is not available in Cat yet"
-run_check_fail "staged Vec.shrink_to_fit is rejected in sema" \
-  "$FIXTURE_DIR/revise_bad_vec_mutation_staged.cat" \
-  "\`Vec.shrink_to_fit(...)\` is not available in Cat yet"
+# (The staged Vec.clear/reserve/shrink_to_fit rejections are
+# gone with D5; the val-receiver tutor above pins the live
+# surface's mutable-receiver rule.)
 run_check_fail "empty pick statement is rejected" \
   "$FIXTURE_DIR/revise_bad_pick_empty.cat" \
   "A \`pick\` needs at least one branch"

@@ -116,6 +116,14 @@ Old reader.
 **Deprecated** since 0.4.0, removed in 0.5.0. Use `buffered` instead.
 ```
 
+A share shape/choice renders its inherent `share fn` methods
+under its own heading -- `## Owner.method`, the full signature,
+the method's `///` written above it inside the `implements`
+block, and its dating line. Every share method renders at
+least its signature, documented or not, so no callable part of
+the public surface is silently hidden; a `///` above a
+non-share method warns (`CAT0007`) instead of vanishing.
+
 ## What is not promised
 
 - No ABI stability across releases, in either direction.

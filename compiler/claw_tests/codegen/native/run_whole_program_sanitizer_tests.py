@@ -72,7 +72,10 @@ CASES = {
 from run_llvm_direct_tests import ADMITTED as _DIRECT_ADMITTED  # noqa: E402
 for _name in ("drop-native", "drop-container-native",
               "drop-generic-native", "drop-workspace",
-              "std-fs-close-on-drop-native"):
+              "std-fs-close-on-drop-native",
+              # D5 capacity family: clear/truncate/reserve/
+              # shrink drop and reallocation paths under ASan.
+              "collection-capacity"):
     CASES[_name] = _DIRECT_ADMITTED[_name]
 del _name
 # Branching recursion from run_stack_guard_tests.py: cannot be

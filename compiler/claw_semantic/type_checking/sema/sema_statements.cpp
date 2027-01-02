@@ -1530,6 +1530,19 @@ void SemanticAnalyzer::analyzeStmt(Stmt* stmt) {
                                       "it to `_` explicitly if you "
                                       "intend to ignore it.";
                         }
+                        if (receiverType &&
+                            (receiverType->name == "Vec" ||
+                             receiverType->name == "Set" ||
+                             receiverType->name == "Map" ||
+                             receiverType->name == "Queue") &&
+                            member->member == "try_reserve") {
+                            arenaMustUse =
+                                "the `Maybe` from `try_reserve` must be "
+                                "used; handle `None` for allocation "
+                                "failure (the container is unchanged) "
+                                "with `pick`, or bind it to `_` "
+                                "explicitly if you intend to ignore it.";
+                        }
                         if (receiverType && receiverType->name == "Queue" &&
                             member->member == "pop") {
                             arenaMustUse =

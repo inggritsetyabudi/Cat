@@ -7,6 +7,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 
 #if defined(_WIN32)
 #include <io.h>
@@ -179,12 +180,26 @@ DocumentationResult renderDocumentation(
     // since/deprecated line is documentation a reader needs, but
     // the item still counts as undocumented for the empty-result
     // explanation.
+    //
+    // A share shape/choice also renders its inherent `share fn`
+    // methods under its own heading, in declaration order:
+    // `## Owner.method`, the full signature in a `cat` fence,
+    // the method's `///`, and its dating line. Every share
+    // method renders at least its signature, documented or not
+    // -- a method is part of the owner's public surface, so
+    // omitting an undocumented one would silently hide API a
+    // reader can call (the owner block renders for the same
+    // reason even when the owner itself has no `///`).
+    // Contract-implementation methods are not share items and
+    // never render here.
     struct Block {
         size_t line = 0;
         size_t column = 0;
         size_t sequence = 0;
         std::string text;
     };
+    using MethodDocs =
+        std::vector<claw::frontend::ExportedMethodDocumentation>;
     std::vector<Block> blocks;
     DocumentationResult result;
     size_t sequence = 0;
@@ -194,27 +209,86 @@ DocumentationResult renderDocumentation(
                              const std::optional<std::string>& docs,
                              const claw::frontend::compat::CompatMetadata&
                                  compat =
-                                     claw::frontend::compat::CompatMetadata{}) {
+                                     claw::frontend::compat::CompatMetadata{},
+                             const MethodDocs& methods = MethodDocs{}) {
         ++result.shareTotal;
         if (!docs.has_value()) {
             ++result.shareUndocumented;
-            if (compat.empty()) {
-                return;
+        }
+        for (const auto& method : methods) {
+            ++result.shareTotal;
+            if (!method.documentation.has_value()) {
+                ++result.shareUndocumented;
             }
         }
-        std::string body;
-        if (docs.has_value()) {
-            body += *docs;
+        if (!docs.has_value() && compat.empty() && methods.empty()) {
+            return;
+        }
+        std::vector<std::string> sections;
+        if (docs.has_value() && !docs->empty()) {
+            sections.push_back(*docs);
         }
         const std::string dating = compatDocumentation(compat);
         if (!dating.empty()) {
-            if (!body.empty()) {
+            sections.push_back(dating);
+        }
+        for (const auto& method : methods) {
+            std::string section = "## " + name + "." + method.name +
+                                  "\n\n```cat\n" + method.signature +
+                                  "\n```";
+            if (method.documentation.has_value() &&
+                !method.documentation->empty()) {
+                section += "\n\n" + *method.documentation;
+            }
+            const std::string methodDating =
+                compatDocumentation(method.compat);
+            if (!methodDating.empty()) {
+                section += "\n\n" + methodDating;
+            }
+            sections.push_back(std::move(section));
+        }
+        std::string body;
+        for (size_t i = 0; i < sections.size(); ++i) {
+            if (i != 0) {
                 body += "\n\n";
             }
-            body += dating;
+            body += sections[i];
         }
         blocks.push_back(Block{line, column, sequence++,
                                "# " + name + "\n\n" + body + "\n"});
+    };
+
+    // This module's own share methods, keyed by owner, in
+    // declaration order across every inherent implements
+    // block. Only a share shape/choice owner renders them
+    // (sema rejects a `share fn` method on any other owner,
+    // CAT0110, so this is the exported surface exactly).
+    std::unordered_map<std::string, MethodDocs> ownMethods;
+    for (const auto& decl : module.declarations) {
+        const auto* impl =
+            dynamic_cast<const claw::frontend::ImplementsDecl*>(
+                decl.get());
+        if (!impl || impl->contractName.has_value()) {
+            continue;
+        }
+        for (const auto& method : impl->methods) {
+            if (!method->isShared) {
+                continue;
+            }
+            ownMethods[impl->typeName].push_back(
+                claw::frontend::ExportedMethodDocumentation{
+                    method->name,
+                    claw::frontend::documentationMethodSignature(
+                        *method),
+                    method->documentation,
+                    method->compatMetadata()});
+        }
+    }
+    const MethodDocs noMethods;
+    const auto methodsOf = [&](const std::string& owner)
+        -> const MethodDocs& {
+        const auto found = ownMethods.find(owner);
+        return found == ownMethods.end() ? noMethods : found->second;
     };
 
     for (const auto& decl : module.declarations) {
@@ -222,19 +296,23 @@ DocumentationResult renderDocumentation(
             continue;
         }
         std::string name;
+        bool isTypeOwner = false;
         if (const auto* fn = dynamic_cast<const claw::frontend::FnDecl*>(decl.get())) {
             name = fn->name;
         } else if (const auto* shape = dynamic_cast<const claw::frontend::ShapeDecl*>(decl.get())) {
             name = shape->name;
+            isTypeOwner = true;
         } else if (const auto* choice = dynamic_cast<const claw::frontend::ChoiceDecl*>(decl.get())) {
             name = choice->name;
+            isTypeOwner = true;
         } else if (const auto* contract = dynamic_cast<const claw::frontend::ContractDecl*>(decl.get())) {
             name = contract->name;
         } else {
             continue;
         }
         addItem(decl->span.line, decl->span.column, name,
-                decl->documentation, decl->compatMetadata());
+                decl->documentation, decl->compatMetadata(),
+                isTypeOwner ? methodsOf(name) : noMethods);
     }
 
     const auto findBinding = [&](const std::string& name)
@@ -264,7 +342,9 @@ DocumentationResult renderDocumentation(
                                 : std::nullopt,
                         binding ? binding->compat
                                 : claw::frontend::compat::
-                                      CompatMetadata{});
+                                      CompatMetadata{},
+                        binding ? binding->exportedMethodDocs
+                                : noMethods);
             }
             continue;
         }
@@ -293,12 +373,14 @@ DocumentationResult renderDocumentation(
                 const auto& exported =
                     binding->moduleInfo->exportedItems.at(name);
                 addItem(imp.span.line, imp.span.column, name,
-                        exported.documentation, exported.compat);
+                        exported.documentation, exported.compat,
+                        exported.exportedMethodDocs);
             }
         } else if (binding) {
             // Direct-item re-export (`share import dep.name`).
             addItem(imp.span.line, imp.span.column, publicName,
-                    binding->documentation, binding->compat);
+                    binding->documentation, binding->compat,
+                    binding->exportedMethodDocs);
         }
     }
 
