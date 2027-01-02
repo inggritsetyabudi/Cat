@@ -6549,6 +6549,15 @@ run_check_pass "std.path/fs/process native fixture checks" \
 # checks, and DirEntry/Metadata fields stay private.
 run_check_pass "std.fs read_dir/metadata native fixture checks" \
   "$SCRIPT_DIR/../codegen/native/fixtures/revise_std_fs_readdir_metadata_native.cat"
+# std parity fixture (fs/io/process, one contract on
+# Linux and Windows) checks.
+run_check_pass "std parity native fixture checks" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_std_parity_native.cat"
+# Windows foreign + std.fs parity residual fixtures check.
+run_check_pass "windows foreign fixture checks" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_windows_foreign/main.cat"
+run_check_pass "std.fs windows parity fixture checks" \
+  "$SCRIPT_DIR/../codegen/native/fixtures/revise_std_fs_windows_parity_native.cat"
 run_check_fail "std.fs DirEntry private field" \
   "$FIXTURE_DIR/revise_bad_std_fs_dir_entry_field.cat" \
   "Field 'entry_name' of DirEntry (from std.fs) is private"

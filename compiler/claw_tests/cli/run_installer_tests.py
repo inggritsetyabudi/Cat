@@ -215,6 +215,46 @@ def main():
         req(foreign.read_text() == "mine\n",
             "foreign file in CLAW_HOME untouched")
         print("[install/pass] uninstall removes only its own")
+        # Windows form: a windows triple installs
+        # bin/claw.exe and the claw.cmd shim (CRLF, same
+        # selection rule), even when produced on this host;
+        # uninstall removes that shim form too. The binary
+        # bytes are the host claw's -- only the layout and
+        # shim form are under test here, execution of the
+        # .cmd is laptop evidence.
+        win_home = base / "clawhome-windows"
+        win_triple = "x86_64-pc-windows-msvc"
+        r = run([sys.executable, INSTALLER, "install",
+                 "--claw-binary", claw,
+                 "--stdlib-dir", repo_stdlib,
+                 "--claw-home", win_home,
+                 "--version", "0.4.0",
+                 "--triple", win_triple])
+        req(r.returncode == 0, "install windows form", r)
+        win_tc = win_home / "toolchains" / f"0.4.0-{win_triple}"
+        req((win_tc / "bin" / "claw.exe").is_file(),
+            "windows toolchain binary is bin/claw.exe")
+        shim = win_home / "bin" / "claw.cmd"
+        req(shim.is_file(), "windows shim is bin/claw.cmd")
+        shim_bytes = shim.read_bytes()
+        req(b"\r\n" in shim_bytes
+            and b"claw shim -- written by install_claw.py"
+            in shim_bytes
+            and b"toolchains" in shim_bytes
+            and b"claw.exe" in shim_bytes
+            and b"EnableDelayedExpansion" in shim_bytes,
+            "claw.cmd shim form exact")
+        req(not (win_home / "bin" / "claw").exists(),
+            "no POSIX shim in windows home")
+        req("set \"PATH=" in r.stdout,
+            "windows PATH line printed", r)
+        r = run([sys.executable, INSTALLER, "uninstall",
+                 "--claw-home", win_home])
+        req(r.returncode == 0 and not win_tc.exists()
+            and not shim.exists(),
+            "uninstall removes windows toolchain and shim", r)
+        print("[install/pass] windows form layout + claw.cmd")
+
     print("Installer tests passed")
     return 0
 

@@ -142,6 +142,7 @@ add_library(claw_native_object STATIC
     compiler/claw_native/src/runtime_string.cpp
     compiler/claw_native/src/runtime_stack_guard.cpp
     compiler/claw_native/src/runtime_process.cpp
+    compiler/claw_native/src/runtime_fs.cpp
     compiler/claw_backend/linker/crt_discovery.cpp
     compiler/claw_backend/linker/elf_linker.cpp
     compiler/claw_backend/linker/coff_linker.cpp

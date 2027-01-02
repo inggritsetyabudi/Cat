@@ -1,121 +1,148 @@
 // std.fs -- file I/O written in Cat itself on the confined
-// foreign byte-buffer boundary (`raw Bytes` / `raw MutBytes`
-// from `as_bytes()` / `as_mut_bytes()`, plus `raw CStr` paths
-// from `as_c_str()`). Import it with
-// `import std.fs.{ File, IoError, IoErrorKind, remove_file,
-// exists, is_file, is_dir, create_dir, remove_dir, rename,
-// read_dir, DirEntry, DirEntryKind, metadata, Metadata }`;
-// the compiler
-// resolves the `std` root to this file in the bundled stdlib
-// tree, in single-file mode and in a project alike. The public
+// runtime boundary (`cat_fs_*` helpers, the same form as
+// `std.process`): paths cross as `raw CStr` borrows from
+// `as_c_str()`, byte buffers as the `raw Bytes` /
+// `raw MutBytes` pointer+length pair from `as_bytes()` /
+// `as_mut_bytes()`, and only scalars come back. Import it
+// with `import std.fs.{ File, IoError, IoErrorKind,
+// remove_file, exists, is_file, is_dir, create_dir,
+// remove_dir, rename, read_dir, DirEntry, DirEntryKind,
+// metadata, Metadata }`; the compiler resolves the `std`
+// root to this file in the bundled stdlib tree, in
+// single-file mode and in a project alike. The public
 // names in this module are ratified for 0.4 (2027-01-01,
 // `@since` 0.4.0/edition 0.4); the semantics below are the
-// contract this module is tested against.
+// contract this module is tested against, on GNU/Linux
+// x86_64 and on Windows x86_64 (MSVC/UCRT) alike.
 //
-// A `File` is an opaque move-only handle: the descriptor is a
-// private field, copying the handle is a use-of-moved error,
-// and `close(self)` consumes it, so double-close is
-// unspellable. `File` implements the builtin `Drop` contract
-// (i68): dropping a handle closes the descriptor exactly
-// once, so forgetting `close` no longer leaks it. The drop
-// close has nowhere to report a failure, so it ignores one;
-// the consuming explicit `close` stays the reporting path.
+// The runtime helpers are where the operating systems
+// differ, so this module does not: on Linux they call the
+// POSIX surface (`open`/`read`/`write`/`close`, `unlink`,
+// `mkdir`, `rmdir`, `rename`, `stat`/`fstat`,
+// `getdents64`); on Windows they convert the UTF-8 path
+// text to UTF-16 strictly and call `CreateFileW` +
+// `_open_osfhandle` (binary mode, share read/write/delete),
+// `_read`/`_write`/`_close`, `_wunlink`, `_wmkdir`,
+// `_wrmdir`, `MoveFileExW` with replace-existing,
+// `_wstat64`/`_fstat64`, and `FindFirstFileW` /
+// `FindNextFileW` for listing. File data is bytes on both:
+// no LF/CRLF translation ever happens inside a `File`.
+// Path text is UTF-8 on both; a Windows path naming a
+// non-ASCII file is exact, never ANSI-codepage bytes.
 //
 // Errors discriminate through the must-use
-// `Result[T, IoError]` choice. Every syscall failure carries
-// the OS error code captured with the confined builtin
-// `errno()` immediately after the failing call, inside the
-// same `raw { }` block, before any other foreign call can
-// overwrite it; `code()` returns it and `kind()`
+// `Result[T, IoError]` choice. Every failure carries the
+// OS error code in the Linux errno numbering on both
+// targets, captured with the confined builtin `errno()`
+// immediately after the failing helper call, inside the
+// same `raw { }` block; `code()` returns it and `kind()`
 // discriminates not-found from permission-denied from
-// interrupted and the rest. An interrupted syscall (EINTR,
-// code 4) is retried by `open`/`read`/`write`/`unlink` instead of surfacing as a failure; `close` is the
-// one exception -- on Linux the descriptor is already gone
-// when `close` reports EINTR, so retrying could close a
-// reused descriptor, and the failure is reported with its
-// code like any other. `bad_path` and `invalid_utf8` are not
-// syscall failures and carry no code (`code()` is `None`); a
-// zero-progress or impossible-count write/read reports code
-// 0, meaning the OS reported no error. Nothing in this
-// module launders a pointer through `usize`: byte buffers
-// cross only as the confined pointer+length pair, so a count
-// can never disagree with the buffer it describes, and the
-// errno pointer itself never reaches the surface.
+// interrupted and the rest. Windows Win32/UCRT codes map
+// to that numbering in the runtime (access denied is 13,
+// already exists 17, directory-not-empty 39, a path
+// through a regular file 20, unlinking a directory 21),
+// so the same failure is the same `IoError` on both
+// systems. An interrupted call (EINTR, code 4, Linux) is
+// retried by `open`/`read`/`write`/`remove_file` and the
+// scalar path operations instead of surfacing as a
+// failure; `close` is the one exception -- on Linux the
+// descriptor is already gone when `close` reports EINTR,
+// so retrying could close a reused descriptor, and the
+// failure is reported with its code like any other.
+// `bad_path` and `invalid_utf8` are not OS failures and
+// carry no code (`code()` is `None`); a zero-progress or
+// impossible-count write/read reports code 0, meaning the
+// OS reported no error. Nothing in this module launders a
+// pointer through `usize`: byte buffers cross only as the
+// confined pointer+length pair, so a count can never
+// disagree with the buffer it describes, and no OS pointer
+// or struct layout reaches the surface.
 //
-// The scalar path operations at the end of this module
-// (`exists` / `is_file` / `is_dir` / `create_dir` /
-// `remove_dir` / `rename`) follow the same rules: confined
-// `raw CStr` paths, errno captured in the same `raw { }`
-// block, EINTR retried. The three queries share one `stat`
-// call whose result buffer is a Cat-owned byte vector: the
-// confined `raw MutBytes` pair carries pointer and length,
-// and only the `st_mode` word is read back out of it. That
-// word sits at byte offset 24 of the 144-byte Linux x86_64
-// `struct stat`, little-endian -- a layout fact of the one
-// proven target, stated here rather than hidden, to be
-// revisited when a portable `stat` form is decided. A
-// missing path is not a query failure: `exists`, `is_file`
-// and `is_dir` answer `Ok(false)` for ENOENT (2) and
-// ENOTDIR (20) and report every other OS code as
-// `stat_failed`, so "not there" is never confused with
-// "could not tell" (a permission-denied parent, say).
+// A `File` is an opaque move-only handle: the descriptor
+// is a private field, copying the handle is a
+// use-of-moved error, and `close(self)` consumes it, so
+// double-close is unspellable. `File` implements the
+// builtin `Drop` contract (i68): dropping a handle closes
+// the descriptor exactly once, so forgetting `close` no
+// longer leaks it. The drop close has nowhere to report a
+// failure, so it ignores one; the consuming explicit
+// `close` stays the reporting path. Opening a directory
+// for reading succeeds on both targets and reading it
+// fails `read_failed(21)`; creating/truncating or
+// appending a directory fails `open_failed(21)`.
 //
-// `read_dir` lists a directory through the same confined
-// boundary: the path opens with O_DIRECTORY and records
-// are read with `getdents64` into a Cat-owned byte buffer
-// crossing as `raw MutBytes`, so no `DIR*` or `dirent*`
-// pointer ever reaches the surface. Each record is the
-// Linux `linux_dirent64` layout -- record length is the
-// little-endian 16-bit word at byte offset 16, the entry
-// type byte at 18, the NUL-terminated name at 19 -- stated
-// here like the `stat` layout, a fact of the one proven
-// target to revisit with the portable form. Records are
-// bounds-checked before any byte is trusted (length inside
-// the returned count, a NUL inside the record, a non-empty
-// name); a malformed record is `read_dir_failed(0)`, the
-// impossible-count convention, never a guessed entry. `.`
-// and `..` are skipped, every other entry is returned in
-// OS order (unspecified: callers must not rely on it), and
-// the kind comes from the record's type byte alone -- a
-// symlink is reported as a symlink and never followed, and
-// a filesystem that reports no type yields `unknown`
-// rather than a stat the caller did not ask for. Names are
-// strict UTF-8 through the shared `std.string` decoder; a
-// name that is not valid UTF-8 fails the whole listing
-// with `invalid_utf8` instead of inventing a lossy name
-// that would not open the entry it came from. The
-// directory descriptor is closed on every path, success
-// or failure, and EINTR is retried like the other calls.
+// The scalar path operations (`exists` / `is_file` /
+// `is_dir` / `create_dir` / `remove_dir` / `rename`)
+// follow the same rules. The three queries and `metadata`
+// share one normalized stat record the runtime fills from
+// `stat` (Linux) or `_wstat64` (Windows): mode, size, and
+// modification seconds/nanoseconds as scalars. Windows
+// `_stat64` has second resolution, so the nanosecond
+// field there is the FILETIME last-write sub-second part
+// (100 ns ticks, so a multiple of 100); every field is
+// exact on both. Symbolic links
+// are followed: a missing path is not a query
+// failure (`exists`, `is_file`, and `is_dir` answer
+// `Ok(false)` for not-found and not-a-directory and report
+// every other code as `stat_failed`, so "not there" is
+// never confused with "could not tell"), while `metadata`
+// on a missing path or dangling link fails
+// `stat_failed(2)`, because there is no metadata to
+// return. Only size, kind, and modification time are
+// exposed: no owner, permissions, or inode surface is
+// promised yet.
 //
-// `metadata` is the combined form of the three queries:
-// one `stat` call, from whose buffer the size (signed
-// 64-bit at byte offset 48), the mode word (offset 24),
-// and the modification time (seconds at 88, nanoseconds
-// at 96) are read back as scalars. Symbolic links are
-// followed, so a dangling link fails `stat_failed(2)`
-// exactly like a missing path -- unlike `exists`, a
-// missing path here is a failure, because there is no
-// metadata to return. Only those fields are exposed: no
-// owner, permissions, or inode surface is promised yet,
-// and the offsets are the Linux x86_64 layout above.
+// `read_dir` lists one directory level through the same
+// boundary: the runtime serializes one snapshot (kind
+// byte, name length, name bytes per entry) into a
+// Cat-owned buffer under the copy-out contract -- the
+// full length returns, the buffer grows and the listing
+// retries with a fresh snapshot when it did not fit, so
+// entries are never truncated. Records are bounds-checked
+// before any byte is trusted; a malformed record is
+// `read_dir_failed(0)`, the impossible-count convention,
+// never a guessed entry. `.` and `..` are skipped, every
+// other entry returns in OS order (unspecified: callers
+// must not rely on it), and the kind is the entry itself,
+// never its target: a symlink is reported as a symlink
+// and never followed, and a filesystem that reports no
+// type yields `unknown` rather than a stat the caller did
+// not ask for. Names are strict UTF-8 through the shared
+// `std.string` decoder; a name that is not valid UTF-8
+// (Linux bytes, or an unpaired surrogate in a Windows
+// UTF-16 name) fails the whole listing with
+// `invalid_utf8` instead of inventing a lossy name that
+// would not open the entry it came from. A regular file
+// fails `read_dir_failed(20)`, a missing path
+// `read_dir_failed(2)`.
 //
-// Linux flag values (the only proven target is GNU/Linux
-// x86_64): O_RDONLY 0, O_WRONLY 1, O_CREAT 64, O_TRUNC 512,
-// O_APPEND 1024, mode 420 = 0644 before umask. `open` is
-// variadic in C and declared with a fixed third `mode`
-// argument, which is ABI-correct on x86_64 SysV.
+// Honest Windows differences, all in the runtime and none
+// silent: path text follows Windows naming rules (a
+// character Windows forbids in a name -- `< > : " | ? *`
+// or a control byte, a colon outside the drive position --
+// is `invalid_input` code 22, the filesystem is
+// case-insensitive, trailing dots/spaces and reserved
+// device names follow the OS; a path whose absolute form
+// reaches the legacy `MAX_PATH` limit is rewritten to
+// the extended-length form by the runtime, where those
+// naming rules no longer apply, so a long path names
+// exactly what it spells); replacing or removing a
+// read-only file fails
+// permission-denied where Linux would succeed on directory
+// permission alone. Everything else above is one
+// contract on both targets.
 foreign c {
-    fn open(path: raw cstr, flags: int32, mode: int32) -> int32
-    fn read(fd: int32, buf: raw mutbytes) -> int64
-    fn write(fd: int32, buf: raw bytes) -> int64
-    fn close(fd: int32) -> int32
-    fn unlink(path: raw cstr) -> int32
-    fn mkdir(path: raw cstr, mode: int32) -> int32
-    fn rmdir(path: raw cstr) -> int32
-    fn renameat(from_dir: int32, from: raw cstr, to_dir: int32, to: raw cstr) -> int32
-    fn stat(path: raw cstr, buf: raw mutbytes) -> int32
-    fn fstat(fd: int32, buf: raw mutbytes) -> int32
-    fn getdents64(fd: int32, buf: raw mutbytes) -> int64
+    fn cat_fs_open(path: raw cstr, mode: int32) -> int32
+    fn cat_fs_read(fd: int32, buf: raw mutbytes) -> int64
+    fn cat_fs_write(fd: int32, buf: raw bytes) -> int64
+    fn cat_fs_close(fd: int32) -> int32
+    fn cat_fs_remove_file(path: raw cstr) -> int32
+    fn cat_fs_create_dir(path: raw cstr) -> int32
+    fn cat_fs_remove_dir(path: raw cstr) -> int32
+    fn cat_fs_rename(from: raw cstr, to: raw cstr) -> int32
+    fn cat_fs_stat(path: raw cstr, buf: raw mutbytes) -> int32
+    fn cat_fs_fstat(fd: int32, buf: raw mutbytes) -> int32
+    fn cat_fs_read_dir(path: raw cstr, buf: raw mutbytes) -> int64
 }
 
 import std.string.{ text_from_utf8 }
@@ -126,9 +153,10 @@ import std.string.{ text_from_utf8 }
 // (17) is `already_exists`, EINVAL (22) -- and the two
 // non-syscall failures `bad_path` / `invalid_utf8` -- are
 // `invalid_input`, and every other code is `other` with the
-// exact code still available from `code()`. Linux numbers,
-// like the flag values below: only GNU/Linux x86_64 is
-// proven, so the mapping is stated, not hidden.
+// exact code still available from `code()`. The numbers
+// are the Linux errno numbering on both targets: the
+// Windows runtime maps Win32/UCRT codes onto them, so
+// this mapping is the whole contract, stated not hidden.
 /// Coarse kind of an `IoError`; see `IoError.kind()`.
 @since(version = "0.4.0", edition = "0.4")
 @derive(show)
@@ -210,7 +238,7 @@ share shape File {
 }
 
 implements File {
-    fn open_with(path: ref str, flags: int32) -> result[File, IoError] {
+    fn open_with(path: ref str, mode: int32) -> result[File, IoError] {
         var fd: int32 = 0 - 1
         var code: int32 = 0
         pick path.as_c_str() {
@@ -219,7 +247,7 @@ implements File {
                 var done = false
                 loop not done {
                     raw {
-                        fd = open(p, flags, 420)
+                        fd = cat_fs_open(p, mode)
                         code = errno()
                     }
                     if fd >= 0 or code != 4 { done = true }
@@ -234,14 +262,14 @@ implements File {
     /// Create or truncate `path` for writing.
     @since(version = "0.4.0", edition = "0.4")
     share fn create_truncate(path: ref str) -> result[File, IoError] {
-        return File.open_with(path, 577)
+        return File.open_with(path, 1)
     }
 
     // Open `path` for appending, creating it if missing.
     /// Open `path` for appending, creating it if absent.
     @since(version = "0.4.0", edition = "0.4")
     share fn open_append(path: ref str) -> result[File, IoError] {
-        return File.open_with(path, 1089)
+        return File.open_with(path, 2)
     }
 
     // Open an existing `path` for reading.
@@ -269,7 +297,7 @@ implements File {
         var done = false
         loop not done {
             raw {
-                n = write(self.fd, data.as_bytes())
+                n = cat_fs_write(self.fd, data.as_bytes())
                 code = errno()
             }
             if n >= 0 or code != 4 { done = true }
@@ -292,7 +320,7 @@ implements File {
             var resume_done = false
             loop not resume_done {
                 raw {
-                    m = write(self.fd, suffix.as_bytes())
+                    m = cat_fs_write(self.fd, suffix.as_bytes())
                     resume_code = errno()
                 }
                 if m >= 0 or resume_code != 4 { resume_done = true }
@@ -317,7 +345,7 @@ implements File {
         var done = false
         loop not done {
             raw {
-                n = write(self.fd, text.as_bytes())
+                n = cat_fs_write(self.fd, text.as_bytes())
                 code = errno()
             }
             if n >= 0 or code != 4 { done = true }
@@ -338,7 +366,7 @@ implements File {
             var resume_done = false
             loop not resume_done {
                 raw {
-                    m = write(self.fd, rest.as_bytes())
+                    m = cat_fs_write(self.fd, rest.as_bytes())
                     resume_code = errno()
                 }
                 if m >= 0 or resume_code != 4 { resume_done = true }
@@ -362,7 +390,7 @@ implements File {
         var done = false
         loop not done {
             raw {
-                n = read(self.fd, buffer.as_mut_bytes())
+                n = cat_fs_read(self.fd, buffer.as_mut_bytes())
                 code = errno()
             }
             if n >= 0 or code != 4 { done = true }
@@ -444,7 +472,7 @@ implements File {
         val buffer = fstat_buffer(self.fd)
         pick buffer {
             Fail(e) { return Fail(e) }
-            Ok(data) { return Ok(read_i64_le(ref data, 48)) }
+            Ok(data) { return Ok(read_i64_le(ref data, 8)) }
         }
     }
 
@@ -462,7 +490,7 @@ implements File {
         var c: int32 = 0 - 1
         var code: int32 = 0
         raw {
-            c = close(self.fd)
+            c = cat_fs_close(self.fd)
             code = errno()
         }
         // The handle is consumed either way; mark it closed so
@@ -489,7 +517,7 @@ implements File with Drop {
         if self.fd >= 0 {
             var ignored: int32 = 0
             raw {
-                ignored = close(self.fd)
+                ignored = cat_fs_close(self.fd)
             }
             val _ = ignored
             self.fd = 0 - 1
@@ -509,7 +537,7 @@ share fn remove_file(path: ref str) -> result[unit, IoError] {
             var done = false
             loop not done {
                 raw {
-                    c = unlink(p)
+                    c = cat_fs_remove_file(p)
                     code = errno()
                 }
                 if c == 0 or code != 4 { done = true }
@@ -520,17 +548,20 @@ share fn remove_file(path: ref str) -> result[unit, IoError] {
     return Ok(())
 }
 
-// One `stat` call into a Cat-owned 144-byte buffer (the
-// Linux x86_64 `struct stat` size) crossing as the confined
+// One stat call into the normalized 32-byte record the
+// runtime fills (mode at 0, size at 8, modification
+// seconds at 16, nanoseconds at 24, little-endian on both
+// x86_64 targets; Windows nanoseconds are the FILETIME
+// sub-second part), crossing as the confined
 // `raw MutBytes` pair, or the failure with its OS code.
 // Callers read individual scalar fields back out of the
-// buffer at the stated offsets; no pointer or layout beyond
-// those offsets reaches the surface. Symbolic links are
-// followed, as `stat` does; there is no `lstat` spelling
-// yet, so a dangling link answers like a missing path.
+// record; no OS struct layout reaches the surface.
+// Symbolic links are followed; there is no `lstat`
+// spelling yet, so a dangling link answers like a missing
+// path.
 fn stat_buffer(path: ref str) -> result[vec[uint8], IoError] {
     var buffer: vec[uint8] = vec[uint8].default()
-    loop buffer.len() < 144 {
+    loop buffer.len() < 32 {
         buffer.push(0)
     }
     var c: int32 = 0 - 1
@@ -541,7 +572,7 @@ fn stat_buffer(path: ref str) -> result[vec[uint8], IoError] {
             var done = false
             loop not done {
                 raw {
-                    c = stat(p, buffer.as_mut_bytes())
+                    c = cat_fs_stat(p, buffer.as_mut_bytes())
                     code = errno()
                 }
                 if c == 0 or code != 4 { done = true }
@@ -552,14 +583,14 @@ fn stat_buffer(path: ref str) -> result[vec[uint8], IoError] {
     return Ok(buffer)
 }
 
-// One `fstat` call on an open descriptor into the same
-// 144-byte buffer `stat_buffer` fills, so `File.size()`
+// One fstat call on an open descriptor into the same
+// normalized record `stat_buffer` fills, so `File.size()`
 // and `metadata(path)` read the identical layout. A
 // failure is `stat_failed` with its OS code, the same
 // variant the path form reports.
 fn fstat_buffer(fd: int32) -> result[vec[uint8], IoError] {
     var buffer: vec[uint8] = vec[uint8].default()
-    loop buffer.len() < 144 {
+    loop buffer.len() < 32 {
         buffer.push(0)
     }
     var c: int32 = 0 - 1
@@ -567,7 +598,7 @@ fn fstat_buffer(fd: int32) -> result[vec[uint8], IoError] {
     var done = false
     loop not done {
         raw {
-            c = fstat(fd, buffer.as_mut_bytes())
+            c = cat_fs_fstat(fd, buffer.as_mut_bytes())
             code = errno()
         }
         if c == 0 or code != 4 { done = true }
@@ -603,14 +634,14 @@ fn read_i64_le(buffer: ref vec[uint8], offset: usize) -> int64 {
     return value
 }
 
-// The `st_mode` word for `path` (little-endian 32-bit at
-// byte offset 24 of the Linux x86_64 `struct stat`), or
-// the failure with its OS code.
+// The mode word for `path` (little-endian 32-bit at byte
+// offset 0 of the normalized record), or the failure with
+// its OS code.
 fn stat_mode(path: ref str) -> result[int32, IoError] {
     val buffer = stat_buffer(path)
     pick buffer {
         Fail(e) { return Fail(e) }
-        Ok(data) { return Ok(read_u32_le(ref data, 24) as int32) }
+        Ok(data) { return Ok(read_u32_le(ref data, 0) as int32) }
     }
 }
 
@@ -676,8 +707,8 @@ share fn is_dir(path: ref str) -> result[bool, IoError] {
     }
 }
 
-// Create the directory at `path` with mode 0777 before
-// umask (511), the usual `mkdir` default. The parent must
+// Create the directory at `path` with the usual `mkdir`
+// default permissions. The parent must
 // already exist -- this is not a recursive create -- and
 // an existing path fails with `create_dir_failed(17)`,
 // kind `already_exists`.
@@ -692,7 +723,7 @@ share fn create_dir(path: ref str) -> result[unit, IoError] {
             var done = false
             loop not done {
                 raw {
-                    c = mkdir(p, 511)
+                    c = cat_fs_create_dir(p)
                     code = errno()
                 }
                 if c == 0 or code != 4 { done = true }
@@ -719,7 +750,7 @@ share fn remove_dir(path: ref str) -> result[unit, IoError] {
             var done = false
             loop not done {
                 raw {
-                    c = rmdir(p)
+                    c = cat_fs_remove_dir(p)
                     code = errno()
                 }
                 if c == 0 or code != 4 { done = true }
@@ -731,18 +762,17 @@ share fn remove_dir(path: ref str) -> result[unit, IoError] {
 }
 
 // Rename `from` to `to`, replacing an existing `to` file
-// atomically where the OS allows it (the `rename` syscall
-// semantics: same filesystem, an existing destination file
-// is replaced, a destination directory must be empty and
-// match in kind). The call is spelled `renameat` with
-// AT_FDCWD (-100, the Linux value) for both directory
-// descriptors, which is exactly `rename` on the two paths;
-// the foreign name cannot be `rename` itself because Cat
-// has one name per function in a module and this wrapper
-// owns that name. Both paths cross as confined `raw CStr`
-// borrows held for the one call; an interior NUL in either
-// is `bad_path` before any syscall.
-/// Rename one path with the OS semantics of `rename(2)` on the proven target.
+// atomically where the OS allows it (`rename` semantics:
+// same filesystem, an existing destination file is
+// replaced, kinds must match -- a file onto a directory
+// is `rename_failed(21)`, a directory onto a file
+// `rename_failed(20)`, a directory onto a non-empty
+// directory `rename_failed(39)`, across filesystems
+// `rename_failed(18)`; an existing empty destination
+// directory is replaced on both targets). Both paths
+// cross as confined `raw CStr` borrows held for the one call; an interior
+// NUL in either is `bad_path` before any OS call.
+/// Rename one path, replacing an existing destination file.
 @since(version = "0.4.0", edition = "0.4")
 share fn rename(from: ref str, to: ref str) -> result[unit, IoError] {
     var c: int32 = 0 - 1
@@ -756,7 +786,7 @@ share fn rename(from: ref str, to: ref str) -> result[unit, IoError] {
                     var done = false
                     loop not done {
                         raw {
-                            c = renameat(0 - 100, from_p, 0 - 100, to_p)
+                            c = cat_fs_rename(from_p, to_p)
                             code = errno()
                         }
                         if c == 0 or code != 4 { done = true }
@@ -822,128 +852,87 @@ implements DirEntry {
 }
 
 // List the entries of the directory at `path`, in OS
-// order (unspecified), `.` and `..` skipped. The path is
-// opened with O_DIRECTORY (65536, the Linux value), so a
-// regular file fails `read_dir_failed(20)` (ENOTDIR) and
-// a missing path `read_dir_failed(2)`; a bad path with an
-// interior NUL is `bad_path` before any syscall. Records
-// are read with `getdents64` into an 8192-byte Cat-owned
-// buffer and bounds-checked as the module header states;
-// a name that is not valid UTF-8 fails the whole listing
-// with `invalid_utf8`. The descriptor is closed on every
-// path. This is one level only -- recursing is the
-// caller's walk over the returned entries.
+// order (unspecified), `.` and `..` skipped. A regular
+// file fails `read_dir_failed(20)` and a missing path
+// `read_dir_failed(2)`; a bad path with an interior NUL
+// is `bad_path` before any OS call. The runtime
+// serializes one snapshot into the Cat-owned buffer under
+// the copy-out contract (kind byte, little-endian u32
+// name length, name bytes per record); when the snapshot
+// does not fit, the buffer grows to the reported length
+// and the listing retries with a fresh snapshot, never a
+// truncated one. Records are bounds-checked as the module
+// header states; a name that is not valid UTF-8 fails the
+// whole listing with `invalid_utf8`. This is one level
+// only -- recursing is the caller's walk over the
+// returned entries.
 /// List a directory: `.`/`..` skipped, OS order (unspecified), strict UTF-8 names or `invalid_utf8`.
 @since(version = "0.4.0", edition = "0.4")
 share fn read_dir(path: ref str) -> result[vec[DirEntry], IoError] {
-    var fd: int32 = 0 - 1
-    var code: int32 = 0
-    pick path.as_c_str() {
-        Fail(_) { return Fail(bad_path) }
-        Ok(p) {
-            var opened = false
-            loop not opened {
-                raw {
-                    fd = open(p, 65536, 0)
-                    code = errno()
-                }
-                if fd >= 0 or code != 4 { opened = true }
-            }
-        }
-    }
-    if fd < 0 { return Fail(read_dir_failed(code)) }
-    var entries: vec[DirEntry] = vec[DirEntry].default()
     var buffer: vec[uint8] = vec[uint8].default()
     loop buffer.len() < 8192 {
         buffer.push(0)
     }
-    var failed = false
-    var failure: IoError = read_dir_failed(0)
-    var done = false
-    loop not done {
-        var n: int64 = 0 - 1
-        var read_code: int32 = 0
-        var read_done = false
-        loop not read_done {
-            raw {
-                n = getdents64(fd, buffer.as_mut_bytes())
-                read_code = errno()
-            }
-            if n >= 0 or read_code != 4 { read_done = true }
-        }
-        if n < 0 {
-            failure = read_dir_failed(read_code)
-            failed = true
-            done = true
-        } else if n == 0 {
-            done = true
-        } else if (n as usize) > buffer.len() {
-            failure = read_dir_failed(0)
-            failed = true
-            done = true
-        } else {
-            val count = n as usize
-            var offset: usize = 0
-            loop offset < count and not failed {
-                if count - offset < 20 {
-                    failure = read_dir_failed(0)
-                    failed = true
+    var total: int64 = 0 - 1
+    pick path.as_c_str() {
+        Fail(_) { return Fail(bad_path) }
+        Ok(p) {
+            var done = false
+            loop not done {
+                raw {
+                    total = cat_fs_read_dir(p, buffer.as_mut_bytes())
+                }
+                if total < 0 {
+                    done = true
+                } else if (total as usize) <= buffer.len() {
+                    done = true
                 } else {
-                    val reclen = (buffer[offset + 16] as usize)
-                        + (buffer[offset + 17] as usize) * 256
-                    if reclen < 20 or reclen > count - offset {
-                        failure = read_dir_failed(0)
-                        failed = true
-                    } else {
-                        var name_end = offset + 19
-                        var found = false
-                        loop name_end < offset + reclen and not found {
-                            if buffer[name_end] == 0 {
-                                found = true
-                            } else {
-                                name_end += 1
-                            }
-                        }
-                        if not found or name_end == offset + 19 {
-                            failure = read_dir_failed(0)
-                            failed = true
-                        } else {
-                            var name_bytes: vec[uint8] = vec[uint8].default()
-                            var i = offset + 19
-                            loop i < name_end {
-                                name_bytes.push(buffer[i])
-                                i += 1
-                            }
-                            val view = name_bytes.span()
-                            val decoded = text_from_utf8(view)
-                            pick decoded {
-                                None {
-                                    failure = invalid_utf8
-                                    failed = true
-                                }
-                                Some(name) {
-                                    if name.as_str() != "." and name.as_str() != ".." {
-                                        entries.push(DirEntry {
-                                            entry_name: name,
-                                            entry_kind: entry_kind(buffer[offset + 18])
-                                        })
-                                    }
-                                }
-                            }
-                            offset += reclen
-                        }
+                    loop buffer.len() < (total as usize) {
+                        buffer.push(0)
                     }
                 }
             }
-            if failed { done = true }
         }
     }
-    var ignored: int32 = 0
-    raw {
-        ignored = close(fd)
+    // The invalid-UTF-8 sentinel: a Windows entry name with
+    // an unpaired surrogate has no UTF-8 form. (A Linux
+    // non-UTF-8 name arrives as bytes and fails the strict
+    // decoder below, the same named failure.)
+    if total == 0 - ((1 as int64) << 62) { return Fail(invalid_utf8) }
+    if total < 0 {
+        return Fail(read_dir_failed(((0 as int64) - total - (1 as int64)) as int32))
     }
-    val _ = ignored
-    if failed { return Fail(failure) }
+    val count = total as usize
+    var entries: vec[DirEntry] = vec[DirEntry].default()
+    var offset: usize = 0
+    loop offset < count {
+        if count - offset < 5 { return Fail(read_dir_failed(0)) }
+        val name_len = (buffer[offset + 1] as usize)
+            + (buffer[offset + 2] as usize) * 256
+            + (buffer[offset + 3] as usize) * 65536
+            + (buffer[offset + 4] as usize) * 16777216
+        if name_len == 0 or name_len > count - offset - 5 {
+            return Fail(read_dir_failed(0))
+        }
+        var name_bytes: vec[uint8] = vec[uint8].default()
+        var i = offset + 5
+        loop i < offset + 5 + name_len {
+            name_bytes.push(buffer[i])
+            i += 1
+        }
+        val view = name_bytes.span()
+        val decoded = text_from_utf8(view)
+        pick decoded {
+            None { return Fail(invalid_utf8) }
+            Some(name) {
+                entries.push(DirEntry {
+                    entry_name: name,
+                    entry_kind: entry_kind(buffer[offset])
+                })
+            }
+        }
+        offset += 5 + name_len
+    }
     return Ok(entries)
 }
 
@@ -993,18 +982,18 @@ implements Metadata {
     }
 
     // The nanosecond part of the modification time, in
-    // [0, 1000000000) as the kernel normalizes it.
-    /// Nanosecond remainder of the modification time, in [0, 1000000000).
+    // [0, 1000000000). On Windows it is the FILETIME
+    // sub-second part, a multiple of 100.
+    /// Nanosecond remainder of the modification time, in [0, 1000000000); a multiple of 100 on Windows (FILETIME ticks).
     @since(version = "0.4.0", edition = "0.4")
     share fn modified_nanoseconds(self: ref) -> int64 {
         return self.meta_modified_nanoseconds
     }
 }
 
-// The metadata of `path` from one `stat` call, following
-// symbolic links: size at byte offset 48, mode at 24,
-// modification seconds at 88 and nanoseconds at 96 of
-// the 144-byte Linux x86_64 `struct stat`. A missing
+// The metadata of `path` from one stat call, following
+// symbolic links, read from the normalized record
+// `stat_buffer` fills. A missing
 // path (or dangling link) is `stat_failed(2)`, category
 // `not_found` -- unlike `exists`, there is no `Ok` answer
 // to give -- and every other OS failure carries its code
@@ -1017,10 +1006,10 @@ share fn metadata(path: ref str) -> result[Metadata, IoError] {
         Fail(e) { return Fail(e) }
         Ok(data) {
             return Ok(Metadata {
-                meta_size: read_i64_le(ref data, 48),
-                meta_mode: read_u32_le(ref data, 24) as int32,
-                meta_modified_seconds: read_i64_le(ref data, 88),
-                meta_modified_nanoseconds: read_i64_le(ref data, 96)
+                meta_size: read_i64_le(ref data, 8),
+                meta_mode: read_u32_le(ref data, 0) as int32,
+                meta_modified_seconds: read_i64_le(ref data, 16),
+                meta_modified_nanoseconds: read_i64_le(ref data, 24)
             })
         }
     }

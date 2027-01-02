@@ -120,8 +120,10 @@ void linkCoffExecutable(const std::filesystem::path& catObject,
     const auto dirs = crtSearchDirs();
     std::vector<std::string> missing;
     std::vector<std::filesystem::path> crtLibs;
-    for (const char* name :
-         {"libcmt.lib", "libvcruntime.lib", "libucrt.lib", "kernel32.lib"}) {
+    // shell32.lib: CommandLineToArgvW, the wide argv capture
+    // behind std.process UTF-8 arguments.
+    for (const char* name : {"libcmt.lib", "libvcruntime.lib",
+                             "libucrt.lib", "kernel32.lib", "shell32.lib"}) {
         const auto found = findLibrary(dirs, name, missing);
         if (!found.empty()) crtLibs.push_back(found);
     }
@@ -160,6 +162,18 @@ void linkCoffExecutable(const std::filesystem::path& catObject,
         args.push_back(runtimeObject->string());
     }
     for (const std::string& library : linkLibraries) {
+        // Bare-name mapping, Windows form: a name resolves to
+        // <name>.lib in the MSVC/SDK search directories above
+        // (ws2_32 -> ws2_32.lib -> WS2_32.dll import, winmm,
+        // kernel32 likewise). The one exception is "m": the
+        // POSIX libm has no m.lib because its functions live
+        // in the UCRT, which is already on this link line
+        // (libucrt.lib), so the entry maps onto it and adds
+        // nothing. That keeps one claw.toml with
+        // libraries = ["m"] building on both targets; a
+        // genuinely missing library still fails by name in
+        // LLD ("could not open '<name>.lib'").
+        if (library == "m") continue;
         args.push_back(library + ".lib");
     }
     for (const auto& lib : crtLibs) {

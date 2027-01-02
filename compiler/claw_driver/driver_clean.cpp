@@ -460,22 +460,38 @@ int runCleanCommand(int argc, char** argv) {
     // fixed target/build scopes bound the damage either
     // way; nothing outside those folders is ever removed.)
     std::vector<fs::path> protectedHomes;
-    const auto addProtectedHome = [&](const char* value) {
-        if (value == nullptr || value[0] == '\0') {
+    const auto addProtectedHome = [&](const fs::path& value) {
+        if (value.empty()) {
             return;
         }
         std::error_code homeEc;
-        const fs::path home = fs::canonical(fs::path(value), homeEc);
+        const fs::path home = fs::canonical(value, homeEc);
         if (!homeEc) {
             protectedHomes.push_back(home);
         }
     };
-    addProtectedHome(std::getenv("HOME"));
-    addProtectedHome(std::getenv("USERPROFILE"));
+    const auto envHome = [](const char* name) {
+#if defined(_WIN32)
+        // Wide environment: a non-ASCII profile folder must
+        // stay protected, not decode to a folder that does
+        // not exist and silently switch the guard off.
+        const std::wstring wideName(name, name + std::strlen(name));
+        const wchar_t* value = _wgetenv(wideName.c_str());
+        return value == nullptr ? fs::path{}
+                                : fs::path(value);
+#else
+        const char* value = std::getenv(name);
+        if (value == nullptr) return fs::path{};
+        const std::string text(value);
+        return fs::path(std::u8string(text.begin(), text.end()));
+#endif
+    };
+    addProtectedHome(envHome("HOME"));
+    addProtectedHome(envHome("USERPROFILE"));
 #if defined(CLAW_DRIVER_FS_POSIX)
     if (const passwd* entry = ::getpwuid(::getuid());
         entry != nullptr) {
-        addProtectedHome(entry->pw_dir);
+        addProtectedHome(fs::path(entry->pw_dir));
     }
 #endif
     for (const fs::path& home : protectedHomes) {

@@ -7,7 +7,10 @@ This index is generated from file names (newest first; titles are taken from eac
 - [`2027-01-02-claw-doc-members.md`](./2027-01-02-claw-doc-members.md) — `claw doc` renders contract, field, and variant members
 - [`2027-01-02-claw-doc-methods.md`](./2027-01-02-claw-doc-methods.md) — `claw doc` renders share methods with signatures
 - [`2027-01-02-collection-capacity.md`](./2027-01-02-collection-capacity.md) — Collection capacity family: `clear`/`reserve`/`try_reserve`/`shrink_to_fit`/`truncate` (D5)
+- [`2027-01-02-windows-package-paw.md`](./2027-01-02-windows-package-paw.md) — Windows package/Paw: path+git dependencies, homes, installer
 - [`2027-01-02-windows-product-backend.md`](./2027-01-02-windows-product-backend.md) — Windows x86_64 product backend (MSVC/UCRT, COFF)
+- [`2027-01-02-windows-stdlib.md`](./2027-01-02-windows-stdlib.md) — Windows stdlib: std.fs/std.io/std.process parity (MSVC/UCRT)
+- [`2027-01-02-windows-foreign-linking.md`](./2027-01-02-windows-foreign-linking.md) — Windows foreign + linking: `foreign c`, `[link] libraries`, fs residuals
 - [`2027-01-01-i75-stdlib-package.md`](./2027-01-01-i75-stdlib-package.md) — i75: the standard library is the first official package — 2027-01-01
 - [`2027-01-01-i74-release-warnings-dce.md`](./2027-01-01-i74-release-warnings-dce.md) — i74: warnings stay warnings in release, LLVM DCE owns dead code — 2027-01-01
 - [`2027-01-01-readme-fast-safe.md`](./2027-01-01-readme-fast-safe.md) — README: fast compile, safety without lifetimes, measured speed — 2027-01-01

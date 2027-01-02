@@ -58,6 +58,18 @@ struct RuntimeIr {
     llvm::GlobalVariable* stdoutVar = nullptr;
     llvm::GlobalVariable* stderrVar = nullptr;
 
+    // Windows wide-string helpers, defined by
+    // addFsDefinitions (runtime_fs.cpp) before
+    // addProcessDefinitions runs; null on GNU/Linux.
+    // utf8ToWideFn: ptr(ptr) malloc'd UTF-16 or null with
+    // errno set (Linux-numbered). wideCopyOutFn:
+    // i64(ptr, ptr, i64) UTF-8 copy-out length, or the
+    // invalid-UTF-8 sentinel -(1<<62). mapUcrtErrnoFn:
+    // i32(i32) UCRT errno -> Linux errno numbering.
+    llvm::Function* utf8ToWideFn = nullptr;
+    llvm::Function* wideCopyOutFn = nullptr;
+    llvm::Function* mapUcrtErrnoFn = nullptr;
+
     // Private IR helpers, defined in runtime_ir.cpp.
     llvm::Function* writeBytesFn;  // void(ptr, i64)
     llvm::Function* writeU128Fn;   // void(i128)
@@ -108,5 +120,14 @@ void addStackGuardDefinitions(RuntimeIr& rt);
 // and environment bytes out through scalar-length helpers, so
 // no C pointer ever crosses into Cat (runtime_process.cpp).
 void addProcessDefinitions(RuntimeIr& rt);
+// cat_fs_* (runtime_fs.cpp): the std.fs/std.io runtime
+// boundary. GNU/Linux calls the POSIX libc surface directly;
+// Windows calls CreateFileW/_open_osfhandle, _read/_write/
+// _close, _wstat64/_fstat64, FindFirstFileW and the wide
+// UCRT path calls, converting UTF-8 path text to UTF-16 and
+// mapping every failure to the Linux errno numbering the
+// Cat IoError contract states, so one Cat stdlib serves
+// both targets with identical codes/kinds.
+void addFsDefinitions(RuntimeIr& rt);
 
 } // namespace claw::native::runtime::detail

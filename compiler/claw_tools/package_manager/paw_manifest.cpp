@@ -16,6 +16,13 @@ namespace paw {
 
 namespace {
 
+// A path as UTF-8 text (path::string() is the ANSI
+// codepage on Windows; diagnostics name the real folder).
+std::string pathText(const std::filesystem::path& path) {
+    const std::u8string utf8 = path.u8string();
+    return std::string(utf8.begin(), utf8.end());
+}
+
 std::string trim(std::string_view text) {
     size_t start = 0;
     while (start < text.size() &&
@@ -379,7 +386,7 @@ bool isFullRevision(const std::string& text) {
 Manifest loadManifest(const std::filesystem::path& path) {
     std::ifstream input(path, std::ios::binary);
     if (!input) {
-        throw PawError("cannot read manifest '" + path.string() +
+        throw PawError("cannot read manifest '" + pathText(path) +
                        "'. Hint: run `paw fetch` in a project "
                        "folder holding claw.toml, or pass the "
                        "project folder: paw fetch <folder>.");
@@ -398,7 +405,7 @@ Manifest loadManifest(const std::filesystem::path& path) {
     Manifest manifest;
     manifest.path = path;
     const auto fail = [&path](size_t line, const std::string& message) {
-        throw PawError(path.string() + ":" + std::to_string(line) +
+        throw PawError(pathText(path) + ":" + std::to_string(line) +
                        ": " + message);
     };
     if (!isValidUtf8(source)) {
@@ -734,6 +741,21 @@ Manifest loadManifest(const std::filesystem::path& path) {
                      key + " = { path = \"../" + key + "\" }, " +
                      key + " = \"0.1.0\", or " + key +
                      " = { git = \"...\", tag = \"v0.1.0\" }.");
+        }
+        // A manifest is portable text: the Windows spelling
+        // of a path dependency (..\lib) or a local git
+        // source (D:\repos\lib) names the same folder as
+        // the POSIX spelling, so both canonicalize to '/'
+        // here -- the form paw.lock records and every OS
+        // resolves. A backslash is never a filename
+        // character in a package path (the extraction rule),
+        // so nothing else can be meant. Claw's config reader
+        // applies the same rule.
+        for (char& ch : spec.path) {
+            if (ch == '\\') ch = '/';
+        }
+        for (char& ch : spec.git) {
+            if (ch == '\\') ch = '/';
         }
         // One source, pinned exactly.
         const int sources = (!spec.path.empty() ? 1 : 0) +

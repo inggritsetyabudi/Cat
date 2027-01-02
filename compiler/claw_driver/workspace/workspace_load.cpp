@@ -61,8 +61,8 @@ ProjectLoader::registerGraphPackage(
             throwDiagnostic(declaringManifest, "module",
                 "Dependency '" + name + "' resolves to two "
                 "different packages in one graph ('" +
-                byName->second.root.string() + "' and '" +
-                root.string() +
+                pathText(byName->second.root) + "' and '" +
+                pathText(root) +
                 "'); a package is its project.name, not its "
                 "folder, and one project.name has one package "
                 "in a graph. Hint: rename one package (its "
@@ -72,10 +72,10 @@ ProjectLoader::registerGraphPackage(
         }
         return byName->second;
     }
-    const auto byRoot = graphPackageNameByRoot.find(root.string());
+    const auto byRoot = graphPackageNameByRoot.find(pathText(root));
     if (byRoot != graphPackageNameByRoot.end()) {
         throwDiagnostic(declaringManifest, "module",
-            "Package at '" + root.string() +
+            "Package at '" + pathText(root) +
             "' is already in the graph as '" + byRoot->second +
             "'; one package has one name in a graph (rename is "
             "not supported yet), so it cannot also be declared "
@@ -89,7 +89,7 @@ ProjectLoader::registerGraphPackage(
     identity.locked = locked;
     const auto inserted =
         graphPackageByName.emplace(name, std::move(identity));
-    graphPackageNameByRoot[root.string()] = name;
+    graphPackageNameByRoot[pathText(root)] = name;
     return inserted.first->second;
 }
 
@@ -111,13 +111,13 @@ void ProjectLoader::walkDeclaredDependencies(
             throwDiagnostic(declaringManifest, "module",
                 "Dependency graph is too deep (limit 512) at "
                 "dependency '" + name + "' declared in '" +
-                declaringManifest.string() +
+                pathText(declaringManifest) +
                 "'. Hint: flatten the dependency chain; a "
                 "package graph this deep is a layering problem, "
                 "not a graph the compiler walks recursively.");
         }
         if (!spec.path.empty()) {
-            std::filesystem::path depRoot = spec.path;
+            std::filesystem::path depRoot = pathFromUtf8(spec.path);
             if (depRoot.is_relative()) depRoot = root / depRoot;
             std::error_code ec;
             depRoot = normalizePath(std::filesystem::weakly_canonical(
@@ -136,16 +136,16 @@ void ProjectLoader::walkDeclaredDependencies(
                      graphWalkStack) {
                     if (!chain.empty()) chain += " -> ";
                     chain += chainName + " ('" +
-                             chainRoot.string() + "')";
+                             pathText(chainRoot) + "')";
                 }
                 chain += " -> " + name + " ('" +
-                         depRoot.string() + "')";
+                         pathText(depRoot) + "')";
                 throwDiagnostic(declaringManifest, "module",
                     "Dependency cycle in one graph: " + chain +
                     "; a package cannot (transitively) depend "
                     "on itself, and '" + stackName +
                     "' is already being loaded from '" +
-                    stackRoot.string() +
+                    pathText(stackRoot) +
                     "'. Hint: break the cycle; shared code "
                     "belongs in a third package both sides "
                     "depend on, or remove the self-dependency "
@@ -164,7 +164,7 @@ void ProjectLoader::walkDeclaredDependencies(
                         "Path dependency '" + name +
                         "' declares version " + spec.version +
                         " but the package at '" +
-                        depRoot.string() + "' is version " +
+                        pathText(depRoot) + "' is version " +
                         identity.version +
                         ". Hint: update the version assertion "
                         "in claw.toml, or point path at the "
@@ -176,7 +176,7 @@ void ProjectLoader::walkDeclaredDependencies(
                 !hasProjectManifest(depRoot)) {
                 throwDiagnostic(declaringManifest, "module",
                     "Path dependency '" + name + "' at '" +
-                    depRoot.string() +
+                    pathText(depRoot) +
                     "' is not a package folder with claw.toml. "
                     "Hint: point path at the library package "
                     "root, or fix the relative path in "
@@ -189,7 +189,7 @@ void ProjectLoader::walkDeclaredDependencies(
                 throwDiagnostic(declaringManifest, "module",
                     "Path dependency '" + name + "' points at "
                     "package '" + depConfig.name + "' in '" +
-                    depRoot.string() +
+                    pathText(depRoot) +
                     "'; the dependency name must match "
                     "project.name (rename is not supported "
                     "yet). " +
@@ -200,7 +200,7 @@ void ProjectLoader::walkDeclaredDependencies(
                 throwDiagnostic(declaringManifest, "module",
                     "Path dependency '" + name +
                     "' declares version " + spec.version +
-                    " but the package at '" + depRoot.string() +
+                    " but the package at '" + pathText(depRoot) +
                     "' is version " + depConfig.version +
                     ". Hint: update the version assertion in "
                     "claw.toml, or point path at the matching "
@@ -230,7 +230,7 @@ void ProjectLoader::walkDeclaredDependencies(
         if (entryIt == entries.end()) {
             throwDiagnostic(declaringManifest, "module",
                 "Dependency '" + name + "' declared in '" +
-                declaringManifest.string() +
+                pathText(declaringManifest) +
                 "' is not in paw.lock. claw build is offline "
                 "and never downloads packages. Hint: run "
                 "`paw fetch` (Paw resolves claw.toml, updates "
@@ -251,7 +251,7 @@ void ProjectLoader::walkDeclaredDependencies(
                 throwDiagnostic(declaringManifest, "module",
                     "Git dependency '" + name + "' declares " +
                     spec.git + " in '" +
-                    declaringManifest.string() +
+                    pathText(declaringManifest) +
                     "' but paw.lock pins source '" +
                     entry.source +
                     "'; the lockfile is stale. Hint: run "
@@ -262,7 +262,7 @@ void ProjectLoader::walkDeclaredDependencies(
             throwDiagnostic(declaringManifest, "module",
                 "Version dependency '" + name + "' declares " +
                 spec.version + " in '" +
-                declaringManifest.string() +
+                pathText(declaringManifest) +
                 "' but paw.lock pins " + entry.version +
                 "; the lockfile is stale. Hint: run "
                 "`paw fetch` to re-resolve, or align the "
@@ -302,7 +302,7 @@ size_t ProjectLoader::ensurePathDependency(
     const auto& importer = project.packages[importerPackage];
     const auto specIt = importer.config->dependencies.find(name);
     const DependencySpec spec = specIt->second;
-    std::filesystem::path root = spec.path;
+    std::filesystem::path root = pathFromUtf8(spec.path);
     if (root.is_relative()) root = importer.root / root;
     std::error_code ec;
     const auto canonical = std::filesystem::weakly_canonical(
@@ -321,7 +321,7 @@ size_t ProjectLoader::ensurePathDependency(
             spec.version != registered.config->version) {
             throwDiagnostic(importerPath, "module",
                 "Path dependency '" + name + "' declares version " +
-                spec.version + " but the package at '" + root.string() +
+                spec.version + " but the package at '" + pathText(root) +
                 "' is version " + registered.config->version +
                 ". Hint: update the version assertion in claw.toml, "
                 "or point path at the matching package.",
@@ -331,18 +331,18 @@ size_t ProjectLoader::ensurePathDependency(
             throwDiagnostic(importerPath, "module",
                 "Dependency '" + name + "' resolves to two different "
                 "packages in one graph ('" +
-                project.packages[byName->second].root.string() +
-                "' and '" + root.string() +
+                pathText(project.packages[byName->second].root) +
+                "' and '" + pathText(root) +
                 "'); one name has one version in a graph. Hint: "
                 "align the path declarations, or rename one package.",
                 span);
         }
         return byName->second;
     }
-    const auto byRoot = packageIndexByRoot.find(root.string());
+    const auto byRoot = packageIndexByRoot.find(pathText(root));
     if (byRoot != packageIndexByRoot.end()) {
         throwDiagnostic(importerPath, "module",
-            "Package at '" + root.string() + "' is already in the "
+            "Package at '" + pathText(root) + "' is already in the "
             "graph as '" + project.packages[byRoot->second].name +
             "'; one package has one name in a graph (no rename yet). "
             "Hint: declare it under that name everywhere.", span);
@@ -350,7 +350,7 @@ size_t ProjectLoader::ensurePathDependency(
     if (!std::filesystem::is_directory(root, ec) ||
         !hasProjectManifest(root)) {
         throwDiagnostic(importerPath, "module",
-            "Path dependency '" + name + "' at '" + root.string() +
+            "Path dependency '" + name + "' at '" + pathText(root) +
             "' is not a package folder with claw.toml. Hint: point "
             "path at the library package root, or fix the relative "
             "path in claw.toml (it is relative to the manifest).",
@@ -369,14 +369,14 @@ size_t ProjectLoader::ensurePathDependency(
         throwDiagnostic(importerPath, "module",
             "Path dependency '" + name + "' is an application "
             "package; only a library package can be imported. "
-            "Hint: in '" + root.string() + "/claw.toml' set "
+            "Hint: in '" + pathText(root) + "/claw.toml' set "
             "entry = \"lib.cat\" and put the public API gate in "
             "root lib.cat.", span);
     }
     if (!spec.version.empty() && spec.version != config.version) {
         throwDiagnostic(importerPath, "module",
             "Path dependency '" + name + "' declares version " +
-            spec.version + " but the package at '" + root.string() +
+            spec.version + " but the package at '" + pathText(root) +
             "' is version " + config.version +
             ". Hint: update the version assertion in claw.toml, "
             "or point path at the matching package.", span);
@@ -384,7 +384,7 @@ size_t ProjectLoader::ensurePathDependency(
     if (!std::filesystem::is_regular_file(root / "lib.cat", ec)) {
         throwDiagnostic(importerPath, "module",
             "Library package '" + name + "' has no root lib.cat "
-            "at '" + root.string() +
+            "at '" + pathText(root) +
             "'. Hint: create lib.cat there; share declarations "
             "and share import re-exports in it are the public API.",
             span);
@@ -403,7 +403,7 @@ size_t ProjectLoader::ensurePathDependency(
     const size_t index = project.packages.size();
     project.packages.push_back(std::move(package));
     packageIndexByName[name] = index;
-    packageIndexByRoot[root.string()] = index;
+    packageIndexByRoot[pathText(root)] = index;
     return index;
 }
 
@@ -412,7 +412,7 @@ size_t ProjectLoader::loadUnitRecursive(
     const std::string& moduleNameOverride,
     size_t packageIndex, bool isLibraryRoot) {
     const auto normalized = normalizePath(sourcePath);
-    const std::string key = normalized.string();
+    const std::string key = pathText(normalized);
     if (loadStack.find(key) != loadStack.end()) {
         throwDiagnostic(normalized, "module", "Cyclic module dependency detected.");
     }
@@ -463,10 +463,10 @@ size_t ProjectLoader::loadUnitRecursive(
         const auto& package = project.packages[packageIndex];
         const auto relative =
             normalized.lexically_relative(package.root);
-        unit.logicalPath = (packageIndex == 0
-            ? relative
-            : std::filesystem::path(package.name) / relative)
-            .generic_string();
+        unit.logicalPath = genericUtf8(
+            packageIndex == 0
+                ? relative
+                : std::filesystem::path(package.name) / relative);
     }
     validateModulePath(unit, moduleNameOverride);
     if (const auto existing =
@@ -566,7 +566,7 @@ bool isLegacyManifestName(const std::filesystem::path& path) {
 // single .cat file (see load()).
 [[noreturn]] void ProjectLoader::throwFolderWithoutManifest(
     const std::filesystem::path& dir) const {
-    const std::string shown = dir.string();
+    const std::string shown = pathText(dir);
     if (const auto root = findProjectRoot(dir.parent_path())) {
         throwDiagnostic(
             dir, "workspace",
@@ -576,7 +576,7 @@ bool isLegacyManifestName(const std::filesystem::path& path) {
                 "loaded from its root only. Hint: pass the project "
                 "root '" +
                 root->string() + "' or its root main.cat '" +
-                (*root / "main.cat").string() +
+                pathText((*root / "main.cat")) +
                 "' instead; a module file inside the project can "
                 "still be checked on its own, and `claw init '" +
                 shown +
@@ -645,7 +645,7 @@ bool isLegacyManifestName(const std::filesystem::path& path) {
                 "without claw.toml only a single .cat file is "
                 "loaded, never a folder. Hint: pass the file "
                 "itself, '" +
-                catFiles.front().string() +
+                pathText(catFiles.front()) +
                 "', as the input, or run `claw init '" + shown +
                 "'` to make the folder a project (claw.toml + "
                 "root main.cat).");
@@ -702,7 +702,7 @@ LoadedProject ProjectLoader::load(const std::filesystem::path& inputPath) {
         rootPackage.isLibrary = project.isLibrary;
         project.packages.push_back(std::move(rootPackage));
         packageIndexByName[project.config->name] = 0;
-        packageIndexByRoot[root.string()] = 0;
+        packageIndexByRoot[pathText(root)] = 0;
         project.linkLibraries = project.config->linkLibraries;
         // Version dependencies are validated against paw.lock
         // and the Paw cache before any source loads: claw is
@@ -752,7 +752,7 @@ LoadedProject ProjectLoader::load(const std::filesystem::path& inputPath) {
     if (!std::filesystem::is_regular_file(input, ec)) {
         throwDiagnostic(
             input, "module",
-            "Input '" + input.string() +
+            "Input '" + pathText(input) +
                 "' is not a regular file or folder. Hint: pass a "
                 ".cat source file, a project folder containing "
                 "claw.toml, or the claw.toml file itself.");
@@ -775,7 +775,7 @@ LoadedProject ProjectLoader::load(const std::filesystem::path& inputPath) {
     if (isLegacyManifestName(input)) {
         throwDiagnostic(
             input, "module",
-            "Input '" + input.string() +
+            "Input '" + pathText(input) +
                 "' is not a project manifest: the manifest is "
                 "claw.toml only. Hint: convert it to claw.toml "
                 "in the same folder ([project] name, version, "

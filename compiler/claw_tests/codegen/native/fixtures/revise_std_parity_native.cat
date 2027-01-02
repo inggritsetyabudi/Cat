@@ -1,0 +1,352 @@
+// std.fs/std.io/std.process parity: one program whose
+// exact output bytes are the contract on GNU/Linux x86_64
+// and Windows x86_64 (MSVC/UCRT) alike -- file and
+// directory operations with a non-ASCII name, binary data
+// with NUL/0xFF/CR/LF bytes, metadata, read_dir kinds,
+// rename-replace, the named IoError codes for the failure
+// cases both systems share, buffered and unbuffered
+// standard streams in binary mode, and program
+// arguments/environment/current directory as UTF-8 text.
+// The runner drives it idle (no arguments, no environment,
+// empty stdin) in the matrix and controlled (non-ASCII
+// argument and environment value, CRLF stdin) in the
+// dedicated section; the same controlled form is the
+// Windows laptop evidence. CAT_PARITY_MODE=exit prints
+// one line and exits with status 7.
+import std.fs.{ File, IoError, DirEntry, remove_file, exists, is_file, is_dir, create_dir, remove_dir, rename, read_dir, metadata, Metadata }
+import std.io.{ stdin_reader, stdout_writer, stdout_write_binary, stderr_write_text, BufferedReader, BufferedWriter }
+import std.process.{ args, env_get, current_dir, exit }
+
+fn report_unit(label: ref str, result: result[unit, IoError]) {
+    pick result {
+        Ok(_) { println(f"{label}=ok") }
+        Fail(e) { println(f"{label}={e.show()} kind={e.kind().show()}") }
+    }
+}
+
+fn ignore_unit(result: result[unit, IoError]) {
+    pick result {
+        Ok(_) { }
+        Fail(_) { }
+    }
+}
+
+fn kind_of(entries: ref vec[DirEntry], name: ref str) -> string {
+    scan entry over entries {
+        if entry.name() == name {
+            return entry.kind().show()
+        }
+    }
+    return "absent".to_string()
+}
+
+fn cleanup() {
+    ignore_unit(remove_file("cat-parity-probe/café.txt"))
+    ignore_unit(remove_file("cat-parity-probe/dest.txt"))
+    ignore_unit(remove_file("cat-parity-probe/renamed.txt"))
+    ignore_unit(remove_dir("cat-parity-probe/sub"))
+    ignore_unit(remove_dir("cat-parity-probe"))
+}
+
+fn main() {
+    val mode = env_get("CAT_PARITY_MODE")
+    pick mode {
+        Fail(e) { println(f"mode={e.show()}") }
+        Ok(found) {
+            pick found {
+                Some(value) {
+                    if value.as_str() == "exit" {
+                        println("exiting")
+                        exit(7)
+                        println("unreachable")
+                    }
+                }
+                None { }
+            }
+        }
+    }
+
+    val arguments = args()
+    pick arguments {
+        Fail(e) { println(f"args={e.show()}") }
+        Ok(values) {
+            println(f"argc={values.len()}")
+            var i: usize = 1
+            loop i < values.len() {
+                println(f"arg[{i}]={values[i]}")
+                i += 1
+            }
+        }
+    }
+    var env_present = false
+    val env = env_get("CAT_PARITY_NAME")
+    pick env {
+        Fail(e) { println(f"env={e.show()}") }
+        Ok(found) {
+            pick found {
+                None { println("env=none") }
+                Some(value) {
+                    env_present = true
+                    println(f"env=some:{value}")
+                }
+            }
+        }
+    }
+    val cwd = current_dir()
+    pick cwd {
+        Fail(e) { println(f"cwd={e.show()}") }
+        Ok(value) { println(f"cwd-nonempty={not value.is_empty()}") }
+    }
+
+    // Buffered stdin, controlled form only: the idle
+    // matrix form must not touch stdin (it may be a
+    // terminal), so it pins the empty-input lines without
+    // reading. Controlled: one CRLF line, then raw bytes.
+    if env_present {
+        var reader = stdin_reader()
+        val line = reader.read_text_line()
+        pick line {
+            Fail(e) { println(f"stdin-line={e.show()}") }
+            Ok(found) {
+                pick found {
+                    None { println("stdin-line=none") }
+                    Some(text) { println(f"stdin-line=some:{text}") }
+                }
+            }
+        }
+        val rest = reader.read_binary(4)
+        pick rest {
+            Fail(e) { println(f"stdin-rest={e.show()}") }
+            Ok(bytes) {
+                var sum: int64 = 0
+                scan byte over bytes {
+                    sum += byte as int64
+                }
+                println(f"stdin-rest-len={bytes.len()} sum={sum}")
+            }
+        }
+    } else {
+        println("stdin-line=none")
+        println("stdin-rest-len=0 sum=0")
+    }
+
+    cleanup()
+    report_unit("create-dir", create_dir("cat-parity-probe"))
+    report_unit("create-dir-again", create_dir("cat-parity-probe"))
+    report_unit("create-sub", create_dir("cat-parity-probe/sub"))
+
+    // Binary-exact write (NUL, 0xFF, LF, CR) plus a text
+    // append, into a non-ASCII file name.
+    val created = File.create_truncate("cat-parity-probe/café.txt")
+    pick created {
+        Fail(e) { println(f"create={e.show()}") }
+        Ok(file) {
+            var data: vec[uint8] = vec[uint8].default()
+            data.push(65)
+            data.push(0)
+            data.push(255)
+            data.push(10)
+            data.push(13)
+            data.push(66)
+            val view = data.span()
+            val written = file.write_binary(view)
+            pick written {
+                Fail(e) { println(f"write-binary={e.show()}") }
+                Ok(n) { println(f"write-binary={n}") }
+            }
+            val sized = file.size()
+            pick sized {
+                Fail(e) { println(f"size={e.show()}") }
+                Ok(n) { println(f"size={n}") }
+            }
+            report_unit("close", file.close())
+        }
+    }
+    val appended = File.open_append("cat-parity-probe/café.txt")
+    pick appended {
+        Fail(e) { println(f"append-open={e.show()}") }
+        Ok(file) {
+            val written = file.write_text("héllo\n")
+            pick written {
+                Fail(e) { println(f"append-write={e.show()}") }
+                Ok(n) { println(f"append-write={n}") }
+            }
+            report_unit("append-close", file.close())
+        }
+    }
+    val opened = File.open_read("cat-parity-probe/café.txt")
+    pick opened {
+        Fail(e) { println(f"open-read={e.show()}") }
+        Ok(file) {
+            val read = file.read_binary_to_end()
+            pick read {
+                Fail(e) { println(f"read-binary={e.show()}") }
+                Ok(bytes) {
+                    var sum: int64 = 0
+                    scan byte over bytes {
+                        sum += byte as int64
+                    }
+                    println(f"read-binary-len={bytes.len()} sum={sum} first={bytes[0]} nul={bytes[1]} ff={bytes[2]}")
+                }
+            }
+            report_unit("read-close", file.close())
+        }
+    }
+
+    val meta = metadata("cat-parity-probe/café.txt")
+    pick meta {
+        Fail(e) { println(f"meta={e.show()}") }
+        Ok(m) {
+            println(f"meta-size={m.size()} file={m.is_file()} dir={m.is_dir()} mtime-positive={m.modified_seconds() > 0}")
+            val nanos = m.modified_nanoseconds()
+            println(f"meta-nanos-in-range={nanos >= 0 and nanos < 1000000000}")
+        }
+    }
+    val dir_meta = metadata("cat-parity-probe/sub")
+    pick dir_meta {
+        Fail(e) { println(f"meta-dir={e.show()}") }
+        Ok(m) { println(f"meta-dir-dir={m.is_dir()} file={m.is_file()}") }
+    }
+    val exists_file = exists("cat-parity-probe/café.txt")
+    pick exists_file {
+        Fail(e) { println(f"exists={e.show()}") }
+        Ok(v) { println(f"exists-file={v}") }
+    }
+    val is_file_v = is_file("cat-parity-probe/café.txt")
+    pick is_file_v {
+        Fail(e) { println(f"is-file={e.show()}") }
+        Ok(v) { println(f"is-file={v}") }
+    }
+    val is_dir_v = is_dir("cat-parity-probe/café.txt")
+    pick is_dir_v {
+        Fail(e) { println(f"is-dir={e.show()}") }
+        Ok(v) { println(f"is-dir-file={v}") }
+    }
+    val through = exists("cat-parity-probe/café.txt/child")
+    pick through {
+        Fail(e) { println(f"exists-through={e.show()}") }
+        Ok(v) { println(f"exists-through-file={v}") }
+    }
+
+    val listing = read_dir("cat-parity-probe")
+    pick listing {
+        Fail(e) { println(f"list={e.show()}") }
+        Ok(entries) {
+            println(f"list-count={entries.len()}")
+            val k1 = kind_of(ref entries, "café.txt")
+            println(f"list-cafe={k1}")
+            val k2 = kind_of(ref entries, "sub")
+            println(f"list-sub={k2}")
+            val k3 = kind_of(ref entries, ".")
+            println(f"list-dot={k3}")
+        }
+    }
+
+    // Rename replaces an existing destination file.
+    val dest = File.create_truncate("cat-parity-probe/dest.txt")
+    pick dest {
+        Fail(e) { println(f"dest-create={e.show()}") }
+        Ok(file) {
+            val written = file.write_text("old")
+            pick written {
+                Fail(e) { println(f"dest-write={e.show()}") }
+                Ok(_) { }
+            }
+            ignore_unit(file.close())
+        }
+    }
+    report_unit("rename", rename("cat-parity-probe/café.txt", "cat-parity-probe/dest.txt"))
+    val dest_meta = metadata("cat-parity-probe/dest.txt")
+    pick dest_meta {
+        Fail(e) { println(f"dest-meta={e.show()}") }
+        Ok(m) { println(f"dest-size={m.size()}") }
+    }
+    val gone = exists("cat-parity-probe/café.txt")
+    pick gone {
+        Fail(e) { println(f"exists-old={e.show()}") }
+        Ok(v) { println(f"exists-old={v}") }
+    }
+
+    // The shared failure codes, identical on both targets.
+    val missing = File.open_read("cat-parity-probe/nope.txt")
+    pick missing {
+        Fail(e) { println(f"missing={e.show()} kind={e.kind().show()}") }
+        Ok(file) { ignore_unit(file.close()) }
+    }
+    val missing_meta = metadata("cat-parity-probe/nope.txt")
+    pick missing_meta {
+        Fail(e) { println(f"meta-missing={e.show()} kind={e.kind().show()}") }
+        Ok(_) { println("meta-missing=ok") }
+    }
+    val through_meta = metadata("cat-parity-probe/dest.txt/child")
+    pick through_meta {
+        Fail(e) { println(f"meta-through={e.show()} kind={e.kind().show()}") }
+        Ok(_) { println("meta-through=ok") }
+    }
+    val file_list = read_dir("cat-parity-probe/dest.txt")
+    pick file_list {
+        Fail(e) { println(f"list-file={e.show()} kind={e.kind().show()}") }
+        Ok(entries) { println(f"list-file-count={entries.len()}") }
+    }
+    report_unit("remove-dir-nonempty", remove_dir("cat-parity-probe"))
+    report_unit("remove-file-dir", remove_file("cat-parity-probe/sub"))
+    report_unit("remove-dir-file", remove_dir("cat-parity-probe/dest.txt"))
+    report_unit("rename-missing", rename("cat-parity-probe/nope.txt", "cat-parity-probe/renamed.txt"))
+    val trunc_dir = File.create_truncate("cat-parity-probe/sub")
+    pick trunc_dir {
+        Fail(e) { println(f"truncate-dir={e.show()} kind={e.kind().show()}") }
+        Ok(file) { ignore_unit(file.close()) }
+    }
+    val dir_read = File.open_read("cat-parity-probe/sub")
+    pick dir_read {
+        Fail(e) { println(f"open-dir={e.show()}") }
+        Ok(file) {
+            val read = file.read_binary_to_end()
+            pick read {
+                Fail(e) { println(f"read-dir-file={e.show()} kind={e.kind().show()}") }
+                Ok(bytes) { println(f"read-dir-file-len={bytes.len()}") }
+            }
+            ignore_unit(file.close())
+        }
+    }
+
+    // Unbuffered binary stdout, stderr text, buffered
+    // stdout with explicit flush: exact bytes, no CRLF
+    // translation on either target.
+    var out_data: vec[uint8] = vec[uint8].default()
+    out_data.push(65)
+    out_data.push(0)
+    out_data.push(66)
+    out_data.push(10)
+    val out_view = out_data.span()
+    val out_written = stdout_write_binary(out_view)
+    pick out_written {
+        Fail(e) { println(f"stdout-binary={e.show()}") }
+        Ok(n) { println(f"stdout-binary={n}") }
+    }
+    // Stderr bytes only in the controlled form, so the
+    // idle matrix form keeps an empty stderr.
+    if env_present {
+        val err_written = stderr_write_text("err-line\n")
+        pick err_written {
+            Fail(e) { println(f"stderr={e.show()}") }
+            Ok(n) { println(f"stderr={n}") }
+        }
+    } else {
+        println("stderr=idle")
+    }
+    var writer = stdout_writer()
+    val buffered = writer.write_text("buf-line\n")
+    pick buffered {
+        Fail(e) { println(f"buffered={e.show()}") }
+        Ok(n) { println(f"buffered-before-flush={n}") }
+    }
+    report_unit("flush", writer.flush())
+
+    cleanup()
+    val after = exists("cat-parity-probe")
+    pick after {
+        Fail(e) { println(f"exists-after={e.show()}") }
+        Ok(v) { println(f"exists-after={v}") }
+    }
+}

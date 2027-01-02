@@ -93,6 +93,21 @@ target_compile_definitions(paw PRIVATE PAW_VERSION="${PROJECT_VERSION}")
 # CI builds the claw target before ctest; keep paw beside it so
 # the package suites always find the matching fetch tool.
 add_dependencies(claw paw)
+if(WIN32)
+    # UTF-8 active code page + long paths for both tools
+    # (compiler/claw_cmake/windows_utf8.manifest): package,
+    # cache and profile folders outside the ANSI codepage
+    # are named exactly on the narrow CRT surface too, and
+    # a deep cache path is not cut at MAX_PATH. /MANIFEST:NO
+    # keeps the linker from embedding a second, default
+    # manifest beside the resource one.
+    enable_language(RC)
+    foreach(cat_tool claw paw)
+        target_sources(${cat_tool} PRIVATE
+            compiler/claw_cmake/windows_utf8.rc)
+        target_link_options(${cat_tool} PRIVATE /MANIFEST:NO)
+    endforeach()
+endif()
 if(CLAW_BUILD_FUZZ_HARNESS)
     # The instrumented frontend is linked into claw in this build
     # directory; it needs the sanitizer runtimes at link time even

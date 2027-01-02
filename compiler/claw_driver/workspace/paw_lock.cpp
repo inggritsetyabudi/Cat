@@ -6,6 +6,7 @@
 #include <array>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <system_error>
 #include <unordered_set>
@@ -188,6 +189,30 @@ bool parseLockString(const std::string& value, std::string* out) {
 }
 
 std::optional<std::filesystem::path> envPath(const char* name) {
+#if defined(_WIN32)
+    // The wide environment is the exact text: getenv decodes
+    // through the ANSI codepage, so a PAW_HOME/CLAW_HOME (or
+    // USERPROFILE) outside that codepage named a folder that
+    // does not exist. Paw reads the same wide form, so both
+    // tools name one home.
+    const std::wstring wideName(name, name + std::strlen(name));
+    const wchar_t* wideValue = _wgetenv(wideName.c_str());
+    if (wideValue == nullptr || *wideValue == L'\0') {
+        return std::nullopt;
+    }
+    std::wstring text(wideValue);
+    if (text == L"~" || text.rfind(L"~/", 0) == 0 ||
+        text.rfind(L"~\\", 0) == 0) {
+        const wchar_t* home = _wgetenv(L"HOME");
+        if (home == nullptr || *home == L'\0') {
+            home = _wgetenv(L"USERPROFILE");
+        }
+        if (home != nullptr && *home != L'\0') {
+            text = std::wstring(home) + text.substr(1);
+        }
+    }
+    return std::filesystem::path(text);
+#else
     const char* value = std::getenv(name);
     if (value == nullptr || *value == '\0') return std::nullopt;
     std::string text(value);
@@ -207,7 +232,9 @@ std::optional<std::filesystem::path> envPath(const char* name) {
             text = std::string(home) + text.substr(1);
         }
     }
-    return std::filesystem::path(text);
+    return std::filesystem::path(
+        std::u8string(text.begin(), text.end()));
+#endif
 }
 
 // Paw's fetch bounds, enforced again on the claw side: a
@@ -316,7 +343,7 @@ const std::vector<PawLockEntry>& ProjectLoader::pawLock(
         if (std::filesystem::exists(
                 std::filesystem::symlink_status(lockPath, ec))) {
             throwDiagnostic(importerPath, "module",
-                "Invalid paw.lock: '" + lockPath.string() +
+                "Invalid paw.lock: '" + pathText(lockPath) +
                 "' exists but is not a regular file. Hint: "
                 "paw.lock is written by Paw; remove that entry "
                 "and run `paw fetch` to regenerate it.",
@@ -324,9 +351,9 @@ const std::vector<PawLockEntry>& ProjectLoader::pawLock(
         }
         throwDiagnostic(importerPath, "module",
             "This project declares a locked dependency but has "
-            "no paw.lock at '" + lockPath.string() +
+            "no paw.lock at '" + pathText(lockPath) +
             "'. claw build is offline and never downloads "
-            "packages. Hint: run `paw fetch` in '" + root.string() +
+            "packages. Hint: run `paw fetch` in '" + pathText(root) +
             "' (Paw, the package manager, resolves claw.toml, "
             "writes paw.lock and fills the package cache), or "
             "declare the dependency with a local path instead: "
@@ -605,7 +632,7 @@ ProjectLoader::validateCachePackage(
         throwDiagnostic(importerPath, "module",
             "Locked package '" + entry.name + " " + entry.version +
             "' is not in the Paw cache at '" +
-            cacheRoot.string() +
+            pathText(cacheRoot) +
             "'. claw build is offline and never downloads "
             "packages. Hint: run `paw fetch` to fill the cache "
             "(PAW_HOME selects the cache home, default "
@@ -613,7 +640,7 @@ ProjectLoader::validateCachePackage(
             span);
     }
     const bool alreadyValidated =
-        validatedCacheRoots.count(cacheRoot.string()) != 0;
+        validatedCacheRoots.count(pathText(cacheRoot)) != 0;
     std::vector<CacheFile> cacheFiles;
     if (!alreadyValidated) {
         // The cache is immutable and checksum-named: nothing
@@ -632,9 +659,8 @@ ProjectLoader::validateCachePackage(
              std::filesystem::recursive_directory_iterator(
                  cacheRoot, ec)) {
             std::error_code itemEc;
-            const std::string relative =
-                item.path().lexically_relative(cacheRoot)
-                    .generic_string();
+            const std::string relative = genericUtf8(
+                item.path().lexically_relative(cacheRoot));
             // Paw's extraction rules are part of the cached
             // package's identity: no top-level .git (the tree
             // checksum excludes it, so a planted .git would
@@ -662,7 +688,7 @@ ProjectLoader::validateCachePackage(
                 extension == ".dylib" || extension == ".exe") {
                 throwDiagnostic(importerPath, "module",
                     "Cached package '" + entry.name + "' at '" +
-                    cacheRoot.string() + "' contains '" +
+                    pathText(cacheRoot) + "' contains '" +
                     relative +
                     "', which Paw never caches: a cached "
                     "package is plain source, with no .git, no "
@@ -677,9 +703,9 @@ ProjectLoader::validateCachePackage(
                  !item.is_directory(itemEc))) {
                 throwDiagnostic(importerPath, "module",
                     "Cached package '" + entry.name + "' at '" +
-                    cacheRoot.string() + "' contains '" +
-                    item.path().lexically_relative(cacheRoot)
-                        .string() +
+                    pathText(cacheRoot) + "' contains '" +
+                    genericUtf8(
+                        item.path().lexically_relative(cacheRoot)) +
                     "', which is not a regular file; the "
                     "immutable cache holds plain source only, "
                     "with no links out of the package. Hint: "
@@ -698,7 +724,7 @@ ProjectLoader::validateCachePackage(
                     ch == '"') {
                     throwDiagnostic(importerPath, "module",
                         "Cached package '" + entry.name +
-                        "' at '" + cacheRoot.string() +
+                        "' at '" + pathText(cacheRoot) +
                         "' contains a path with a control, "
                         "backslash or quote character, which "
                         "Paw never caches: package paths are "
@@ -716,7 +742,7 @@ ProjectLoader::validateCachePackage(
             if (itemEc) {
                 throwDiagnostic(importerPath, "module",
                     "Cached package '" + entry.name + "' at '" +
-                    cacheRoot.string() +
+                    pathText(cacheRoot) +
                     "' cannot be read. Hint: run `paw fetch` "
                     "to restore the cache.",
                     span);
@@ -724,7 +750,7 @@ ProjectLoader::validateCachePackage(
             if (size > kMaxCacheFileBytes) {
                 throwDiagnostic(importerPath, "module",
                     "Cached package '" + entry.name + "' at '" +
-                    cacheRoot.string() + "' contains '" +
+                    pathText(cacheRoot) + "' contains '" +
                     relative + "' at " + std::to_string(size) +
                     " bytes, over the 64 MiB per-file fetch "
                     "bound; Paw never caches it, so the "
@@ -737,7 +763,7 @@ ProjectLoader::validateCachePackage(
             if (totalBytes > kMaxCacheTotalBytes) {
                 throwDiagnostic(importerPath, "module",
                     "Cached package '" + entry.name + "' at '" +
-                    cacheRoot.string() +
+                    pathText(cacheRoot) +
                     "' is over the 256 MiB total fetch bound; "
                     "Paw never caches it, so the immutable "
                     "cache was modified. Hint: delete that "
@@ -750,7 +776,7 @@ ProjectLoader::validateCachePackage(
             if (cacheFiles.size() > kMaxCacheFiles) {
                 throwDiagnostic(importerPath, "module",
                     "Cached package '" + entry.name + "' at '" +
-                    cacheRoot.string() + "' has over " +
+                    pathText(cacheRoot) + "' has over " +
                     std::to_string(kMaxCacheFiles) +
                     " files, over the fetch bound; Paw never "
                     "caches it, so the immutable cache was "
@@ -762,7 +788,7 @@ ProjectLoader::validateCachePackage(
         if (ec) {
             throwDiagnostic(importerPath, "module",
                 "Cached package '" + entry.name + "' at '" +
-                cacheRoot.string() +
+                pathText(cacheRoot) +
                 "' cannot be read. Hint: run `paw fetch` to "
                 "restore the cache.",
                 span);
@@ -784,7 +810,7 @@ ProjectLoader::validateCachePackage(
             if (holdingFiles.count(directory) == 0) {
                 throwDiagnostic(importerPath, "module",
                     "Cached package '" + entry.name + "' at '" +
-                    cacheRoot.string() +
+                    pathText(cacheRoot) +
                     "' contains empty folder '" + directory +
                     "'; Paw installs package files only, so "
                     "the immutable cache was modified. Hint: "
@@ -799,7 +825,7 @@ ProjectLoader::validateCachePackage(
         config.version != entry.version ||
         config.entry != "lib.cat") {
         throwDiagnostic(importerPath, "module",
-            "Cached package at '" + cacheRoot.string() +
+            "Cached package at '" + pathText(cacheRoot) +
             "' does not match paw.lock: it declares name '" +
             config.name + "', version " + config.version +
             ", entry \"" + config.entry + "\", but the lock "
@@ -812,7 +838,7 @@ ProjectLoader::validateCachePackage(
     if (!std::filesystem::is_regular_file(cacheRoot / "lib.cat", ec)) {
         throwDiagnostic(importerPath, "module",
             "Cached package '" + entry.name + "' at '" +
-            cacheRoot.string() +
+            pathText(cacheRoot) +
             "' has no root lib.cat. Hint: run `paw fetch` to "
             "restore the cache package.",
             span);
@@ -913,7 +939,7 @@ ProjectLoader::validateCachePackage(
         if (!digest.has_value()) {
             throwDiagnostic(importerPath, "module",
                 "Cached package '" + entry.name + " " +
-                entry.version + "' at '" + cacheRoot.string() +
+                entry.version + "' at '" + pathText(cacheRoot) +
                 "' cannot be read for checksum verification. "
                 "Hint: delete that cache folder and run "
                 "`paw fetch` again to restore it.",
@@ -922,7 +948,7 @@ ProjectLoader::validateCachePackage(
         if (*digest != entry.sha256) {
             throwDiagnostic(importerPath, "module",
                 "Cached package '" + entry.name + " " +
-                entry.version + "' at '" + cacheRoot.string() +
+                entry.version + "' at '" + pathText(cacheRoot) +
                 "' does not match paw.lock: its contents "
                 "hash to " + digest->substr(0, 12) +
                 "... but paw.lock pins " +
@@ -938,7 +964,7 @@ ProjectLoader::validateCachePackage(
                 span);
         }
     }
-    validatedCacheRoots.insert(cacheRoot.string());
+    validatedCacheRoots.insert(pathText(cacheRoot));
     return {cacheRoot, std::move(config)};
 }
 
@@ -1045,8 +1071,8 @@ size_t ProjectLoader::ensureLockedDependency(
             throwDiagnostic(importerPath, "module",
                 "Dependency '" + name + "' resolves to two "
                 "different packages in one graph ('" +
-                project.packages[byName->second].root.string() +
-                "' and '" + cacheRoot.string() +
+                pathText(project.packages[byName->second].root) +
+                "' and '" + pathText(cacheRoot) +
                 "'); one name has one version in a graph. "
                 "Hint: align the declarations, or rename one "
                 "package.",
@@ -1070,7 +1096,7 @@ size_t ProjectLoader::ensureLockedDependency(
     const size_t index = project.packages.size();
     project.packages.push_back(std::move(package));
     packageIndexByName[name] = index;
-    packageIndexByRoot[cacheRoot.string()] = index;
+    packageIndexByRoot[pathText(cacheRoot)] = index;
     return index;
 }
 

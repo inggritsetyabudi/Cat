@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Install `claw` into the `.claw` home (ratified 2026-12-31).
 
-Layout (one rule on every OS; only GNU/Linux x86_64 is proven
-today, and the shim written here is the POSIX one):
+Layout (one rule on every OS; GNU/Linux x86_64 is the
+proven target, the Windows form is laptop-proven, and the
+shim matches the toolchain's OS -- POSIX sh, or claw.cmd
+execing bin/claw.exe on Windows):
 
     $CLAW_HOME/                  default ~/.claw
-      bin/claw                   shim: execs the selected
+                                 (Windows: %USERPROFILE%\\.claw)
+      bin/claw[.cmd]             shim: execs the selected
                                  toolchain's real compiler
       toolchains/<version>-<triple>/
-        bin/claw                 the real compiler
+        bin/claw[.exe]           the real compiler
         stdlib/                  versioned with the compiler
         lib/                     only when the source ships it
         .claw-toolchain.toml     installer manifest (hashes)
@@ -230,12 +233,17 @@ def collect_dir(root, files, version_hint, triple_hint,
                 keep_tmp=None):
     if not root.is_dir():
         fail(f"source folder not found: {root}")
-    binary = root / "claw"
-    if not binary.is_file():
-        binary = root / "bin" / "claw"
-    if not binary.is_file():
-        fail(f"no claw binary in {root} (expected claw or "
-             f"bin/claw beside stdlib/)")
+    binary = None
+    for candidate in (root / "claw", root / "claw.exe",
+                      root / "bin" / "claw",
+                      root / "bin" / "claw.exe"):
+        if candidate.is_file():
+            binary = candidate
+            break
+    if binary is None:
+        fail(f"no claw binary in {root} (expected claw, "
+             f"claw.exe, bin/claw or bin/claw.exe beside "
+             f"stdlib/)")
     if binary.is_symlink():
         fail(f"source binary is a symlink ({binary}); a "
              f"toolchain is self-contained")
@@ -333,26 +341,103 @@ exec "$home/toolchains/$toolchain/bin/claw" "$@"
 """
 
 
-def check_shim(home):
-    shim = home / "bin" / "claw"
-    if shim.exists() or shim.is_symlink():
-        if shim.is_symlink() or not shim.is_file():
-            fail(f"{shim} exists and is not the installer "
-                 f"shim; refusing to overwrite it (move it "
-                 f"aside, or pick another CLAW_HOME)")
-        if SHIM_MARKER not in shim.read_text(
-                errors="replace"):
-            fail(f"{shim} exists and is not the installer "
-                 f"shim; refusing to overwrite it (move it "
-                 f"aside, or pick another CLAW_HOME)")
+def is_windows_triple(triple):
+    return "windows" in triple
 
 
-def write_shim(home):
-    check_shim(home)
-    shim = home / "bin" / "claw"
+def shim_text_windows():
+    # The claw.cmd form of the POSIX shim above: same
+    # selection rule (CLAW_TOOLCHAIN, else
+    # default-toolchain in config.toml, else the only
+    # installed toolchain), same refusal to guess. Written
+    # with CRLF by write_shim; batch labels are avoided so
+    # the flow is plain sequential cmd.
+    return f"""@echo off
+rem {SHIM_MARKER}; do not edit.
+rem Execs the selected toolchain's real compiler:
+rem CLAW_TOOLCHAIN, else default-toolchain in config.toml,
+rem else the only installed toolchain. Several with no
+rem selection is an error, never a guess (compiler and
+rem stdlib must not drift).
+setlocal EnableDelayedExpansion
+if defined CLAW_HOME (set "home=%CLAW_HOME%") else (set "home=%~dp0..")
+set "toolchain="
+if defined CLAW_TOOLCHAIN set "toolchain=%CLAW_TOOLCHAIN%"
+if not defined toolchain if exist "%home%\\config.toml" for /f "usebackq tokens=2 delims== " %%a in (`findstr /r /c:"^[ ]*default-toolchain[ ]*=" "%home%\\config.toml"`) do set "toolchain=%%~a"
+if not defined toolchain (
+  set /a count=0
+  for /d %%d in ("%home%\\toolchains\\*") do if exist "%%d\\bin\\claw.exe" (
+    set /a count+=1
+    set "toolchain=%%~nxd"
+  )
+  if not "!count!"=="1" (
+    echo claw: no default toolchain selected ^(!count! installed in %home%\\toolchains^); run install_claw.py set-default 1>&2
+    exit /b 1
+  )
+)
+if not "%toolchain%"=="%toolchain:\\=%" (
+  echo claw: invalid toolchain name '%toolchain%' 1>&2
+  exit /b 1
+)
+if not "%toolchain%"=="%toolchain:/=%" (
+  echo claw: invalid toolchain name '%toolchain%' 1>&2
+  exit /b 1
+)
+if "%toolchain%"=="." (
+  echo claw: invalid toolchain name '%toolchain%' 1>&2
+  exit /b 1
+)
+if "%toolchain%"==".." (
+  echo claw: invalid toolchain name '%toolchain%' 1>&2
+  exit /b 1
+)
+"%home%\\toolchains\\%toolchain%\\bin\\claw.exe" %*
+exit /b %errorlevel%
+"""
+
+
+def shim_path(home, windows):
+    return home / "bin" / ("claw.cmd" if windows else "claw")
+
+
+def check_shim(home, windows=None):
+    # windows=None checks whichever shim form is present
+    # (uninstall/set-default do not name a triple).
+    forms = (windows,) if windows is not None else (False, True)
+    for form in forms:
+        shim = shim_path(home, form)
+        if shim.exists() or shim.is_symlink():
+            if shim.is_symlink() or not shim.is_file():
+                fail(f"{shim} exists and is not the installer "
+                     f"shim; refusing to overwrite it (move it "
+                     f"aside, or pick another CLAW_HOME)")
+            if SHIM_MARKER not in shim.read_text(
+                    errors="replace"):
+                fail(f"{shim} exists and is not the installer "
+                     f"shim; refusing to overwrite it (move it "
+                     f"aside, or pick another CLAW_HOME)")
+
+
+def write_shim(home, windows=None):
+    if windows is None:
+        # Keep the form already installed; a fresh home
+        # follows the host OS.
+        if shim_path(home, True).is_file():
+            windows = True
+        elif shim_path(home, False).is_file():
+            windows = False
+        else:
+            windows = sys.platform == "win32"
+    check_shim(home, windows)
+    shim = shim_path(home, windows)
     shim.parent.mkdir(parents=True, exist_ok=True)
-    shim.write_text(shim_text())
-    shim.chmod(0o755)
+    if windows:
+        shim.write_bytes(
+            shim_text_windows().replace("\n", "\r\n")
+            .encode())
+    else:
+        shim.write_text(shim_text())
+        shim.chmod(0o755)
 
 
 def read_default(home):
@@ -419,6 +504,9 @@ def command_install(args):
         version = args.version or version_hint or \
             binary_version(files["bin/claw"])
         triple = args.triple or triple_hint or host_triple()
+        windows = is_windows_triple(triple)
+        if windows and "bin/claw" in files:
+            files["bin/claw.exe"] = files.pop("bin/claw")
         if not VERSION_RE.fullmatch(version):
             fail(f"version must look like 0.4.0 or "
                  f"0.3.0-alpha.3, got {version!r}")
@@ -429,7 +517,7 @@ def command_install(args):
         target = home / "toolchains" / name
         hashes = {rel: sha256_file(path)
                   for rel, path in files.items()}
-        check_shim(home)
+        check_shim(home, windows)
         if target.exists() or target.is_symlink():
             existing = read_manifest(target) \
                 if target.is_dir() and not target.is_symlink() \
@@ -476,7 +564,8 @@ def command_install(args):
                     dest.parent.mkdir(parents=True,
                                       exist_ok=True)
                     shutil.copyfile(path, dest)
-                    dest.chmod(0o755 if rel == "bin/claw"
+                    dest.chmod(0o755 if rel in
+                               ("bin/claw", "bin/claw.exe")
                                else 0o644)
                 write_manifest(stage, name, version, triple,
                                hashes)
@@ -485,7 +574,7 @@ def command_install(args):
                 shutil.rmtree(stage, ignore_errors=True)
                 raise
             print(f"installed claw {name} into {target}")
-        write_shim(home)
+        write_shim(home, windows)
         if not args.no_default:
             write_default(home, name)
             print(f"default toolchain: {name}")
@@ -493,7 +582,11 @@ def command_install(args):
             print("no default toolchain set "
                   "(--no-default); the shim uses the only "
                   "installed toolchain, or CLAW_TOOLCHAIN")
-        print(f"add to PATH: export PATH=\"{home}/bin:$PATH\"")
+        if windows:
+            print(f'add to PATH: set "PATH={home}\\bin;%PATH%"')
+        else:
+            print(f"add to PATH: export "
+                  f'PATH="{home}/bin:$PATH"')
         return 0
     finally:
         if tmp:
@@ -538,13 +631,14 @@ def command_uninstall(args):
             print("default toolchain cleared "
                   "(none installed)")
     if not remaining:
-        shim = home / "bin" / "claw"
-        if shim.is_file() and not shim.is_symlink() and \
-                SHIM_MARKER in shim.read_text(
-                    errors="replace"):
-            shim.unlink()
-            print(f"removed shim {shim}; remove "
-                  f"{home}/bin from PATH")
+        for windows in (False, True):
+            shim = shim_path(home, windows)
+            if shim.is_file() and not shim.is_symlink() and \
+                    SHIM_MARKER in shim.read_text(
+                        errors="replace"):
+                shim.unlink()
+                print(f"removed shim {shim}; remove "
+                      f"{home}/bin from PATH")
     # Prune only folders the installer made and that are now
     # empty; foreign files keep their folders.
     for folder in (home / "bin", home / "toolchains", home):

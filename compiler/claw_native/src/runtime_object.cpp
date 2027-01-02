@@ -70,6 +70,9 @@ std::unique_ptr<llvm::Module> buildRuntimeModule(
     detail::addSmqDefinitions(rt);
     detail::addStringDefinitions(rt);
     detail::addStackGuardDefinitions(rt);
+    // Fs before process: the Windows process boundary reuses
+    // the wide-string helpers addFsDefinitions installs.
+    detail::addFsDefinitions(rt);
     detail::addProcessDefinitions(rt);
     return module;
 }

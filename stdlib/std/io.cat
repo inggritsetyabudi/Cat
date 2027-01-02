@@ -13,7 +13,12 @@
 // against.
 //
 // The free functions are the raw descriptors 0/1/2 through
-// `read`/`write` syscalls: unbuffered, no flush call exists
+// the `cat_fs_read`/`cat_fs_write` runtime helpers (POSIX
+// `read`/`write` on Linux, UCRT `_read`/`_write` on
+// Windows, where capture puts all three descriptors in
+// binary mode so stdin/stdout/stderr bytes are exact in
+// both directions, never LF/CRLF translated): unbuffered,
+// no flush call exists
 // or is needed, and a partial write is resumed until every
 // byte is out or a named `IoError` failure returns. That
 // also orders those writes against the builtin
@@ -28,15 +33,16 @@
 // failures carry the OS error code captured with the
 // confined builtin `errno()` immediately after the failing
 // call inside the same `raw { }` block (the `std.fs`
-// `IoError` contract: `code()` / `kind()`), an
-// interrupted read/write (EINTR) is retried, and a
+// `IoError` contract: `code()` / `kind()`, Linux-numbered
+// on both targets), an interrupted read/write (EINTR) is
+// retried, and a
 // zero-progress or impossible-count write/read reports
 // code 0. Nothing here launders a pointer: buffers cross
 // only as the confined pointer+length pair, and the errno
 // pointer itself never reaches the surface.
 foreign c {
-    fn read(fd: int32, buf: raw mutbytes) -> int64
-    fn write(fd: int32, buf: raw bytes) -> int64
+    fn cat_fs_read(fd: int32, buf: raw mutbytes) -> int64
+    fn cat_fs_write(fd: int32, buf: raw bytes) -> int64
 }
 
 import std.fs.{ IoError }
@@ -49,7 +55,7 @@ fn write_all_bytes(fd: int32, data: ref span[uint8]) -> result[usize, IoError] {
     var done = false
     loop not done {
         raw {
-            n = write(fd, data.as_bytes())
+            n = cat_fs_write(fd, data.as_bytes())
             code = errno()
         }
         if n >= 0 or code != 4 { done = true }
@@ -75,7 +81,7 @@ fn write_all_bytes(fd: int32, data: ref span[uint8]) -> result[usize, IoError] {
         var resume_done = false
         loop not resume_done {
             raw {
-                m = write(fd, suffix.as_bytes())
+                m = cat_fs_write(fd, suffix.as_bytes())
                 resume_code = errno()
             }
             if m >= 0 or resume_code != 4 { resume_done = true }
@@ -95,7 +101,7 @@ fn write_all_text(fd: int32, text: ref str) -> result[usize, IoError] {
     var done = false
     loop not done {
         raw {
-            n = write(fd, text.as_bytes())
+            n = cat_fs_write(fd, text.as_bytes())
             code = errno()
         }
         if n >= 0 or code != 4 { done = true }
@@ -112,7 +118,7 @@ fn write_all_text(fd: int32, text: ref str) -> result[usize, IoError] {
         var resume_done = false
         loop not resume_done {
             raw {
-                m = write(fd, rest.as_bytes())
+                m = cat_fs_write(fd, rest.as_bytes())
                 resume_code = errno()
             }
             if m >= 0 or resume_code != 4 { resume_done = true }
@@ -175,7 +181,7 @@ share fn stdin_read_binary_to_end() -> result[vec[uint8], IoError] {
         var read_done = false
         loop not read_done {
             raw {
-                n = read(0, chunk.as_mut_bytes())
+                n = cat_fs_read(0, chunk.as_mut_bytes())
                 code = errno()
             }
             if n >= 0 or code != 4 { read_done = true }
@@ -321,7 +327,7 @@ implements BufferedReader {
         var done = false
         loop not done {
             raw {
-                n = read(self.fd, self.buffer.as_mut_bytes())
+                n = cat_fs_read(self.fd, self.buffer.as_mut_bytes())
                 code = errno()
             }
             if n >= 0 or code != 4 { done = true }

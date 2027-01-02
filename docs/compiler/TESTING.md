@@ -7,7 +7,7 @@ See the [build guide](../getting_started/BUILDING.md) for broader build notes, t
 ## Test prerequisites
 
 - Linux: Clang, CMake, Ninja, Bash, Python 3.
-- Windows: MSYS2 UCRT64 for the frontend-only variant only — Windows has no native backend until a product Windows backend exists and Windows CI is parked disabled; only GNU/Linux x86_64 is proven.
+- Windows: MSYS2 UCRT64 for the frontend-only variant; the product backend (MSVC/UCRT, COFF) plus stdlib parity are laptop-proven and Windows CI is parked disabled; only GNU/Linux x86_64 is fully proven.
 - A built `claw` executable.
 - A working tree whose fixture files have not been rewritten with incompatible line endings.
 

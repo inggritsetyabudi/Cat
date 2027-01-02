@@ -15,6 +15,7 @@
 #include "claw_driver/driver_fmt.h"
 #include "claw_frontend/lexer/lexer.h"
 #include "claw_frontend/parser/parser.h"
+#include "claw_driver/windows_utf8.h"
 #include "claw_driver/workspace/workspace.h"
 
 #include <algorithm>
@@ -992,6 +993,30 @@ int runClawMain(int argc, char** argv) {
 } // namespace
 
 int main(int argc, char** argv) {
+    // Windows: the narrow argv is ANSI-codepage text, so a
+    // non-ASCII project path arrived mangled. The wide
+    // command line converted strictly to UTF-8 is the exact
+    // form every path below already assumes.
+    bool argvFailed = false;
+    if (const auto utf8 =
+            claw::driver::windowsUtf8Argv(&argvFailed)) {
+        std::vector<char*> pointers;
+        pointers.reserve(utf8->size());
+        for (const auto& arg : *utf8) {
+            pointers.push_back(const_cast<char*>(arg.c_str()));
+        }
+        const int count = static_cast<int>(pointers.size());
+        char** values = pointers.data();
+        return claw::frontend::runWithCompilerStack(
+            [count, values] { return runClawMain(count, values); });
+    }
+    if (argvFailed) {
+        std::cerr << "error: the command line is not valid "
+                     "UTF-8 text (an unpaired surrogate in an "
+                     "argument); rename the folder or file it "
+                     "names.\n";
+        return 1;
+    }
     return claw::frontend::runWithCompilerStack(
         [argc, argv] { return runClawMain(argc, argv); });
 }
