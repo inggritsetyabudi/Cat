@@ -278,6 +278,53 @@ TRAPS = {
         "    var v = vec[1073741824]\n    v[0] <<= 1\n"
         "    println(v[0])\n"
     ),
+    # Static overflow analysis must never drop the guard on a
+    # scan accumulation whose mathematical bound leaves the
+    # type, however the bound is disguised: a literal increment
+    # over a long literal range, a neighbouring multiply that
+    # only overflows near the true bound, a second increment
+    # store in the body, and a reassignment before the scan.
+    "scan_accum_literal_overflow": trap_source(
+        "    var total: Int32 = 0\n"
+        "    scan _ over 0..100000 {\n"
+        "        total = total + 100000\n"
+        "    }\n"
+        "    println(total)\n"
+    ),
+    "scan_accum_neighbour_mul_overflow": trap_source(
+        "    var total: Int32 = 0\n"
+        "    var seen: Int32 = 0\n"
+        "    scan _ over 0..10000 {\n"
+        "        total = total + 100000\n"
+        "        seen = total * 3\n"
+        "    }\n"
+        "    println(seen)\n"
+    ),
+    "scan_accum_double_store_overflow": trap_source(
+        "    var total: Int32 = 0\n"
+        "    scan _ over 0..20000 {\n"
+        "        total = total + 100000\n"
+        "        total = total + 100000\n"
+        "    }\n"
+        "    println(total)\n"
+    ),
+    "scan_accum_reassign_before_overflow": trap_source(
+        "    var total: Int32 = 0\n"
+        "    total = 2000000000\n"
+        "    scan _ over 0..10000 {\n"
+        "        total = total + 100000\n"
+        "    }\n"
+        "    println(total)\n"
+    ),
+    "scan_accum_reentered_overflow": trap_source(
+        "    var total: Int32 = 0\n"
+        "    scan _ over 0..2 {\n"
+        "        scan _ over 0..20000 {\n"
+        "            total = total + 100000\n"
+        "        }\n"
+        "    }\n"
+        "    println(total)\n"
+    ),
 }
 
 
@@ -318,6 +365,27 @@ def run_cases(claw, work):
         claw, work, "to_conversion_default_release", to_source,
         ["--release"], to_stdout,
     )
+    # A scan accumulation whose bound provably fits still runs
+    # to the exact mathematical result in both modes.
+    accum_ok = (
+        "fn main() -> Int32 {\n"
+        "    var total: Int32 = 0\n"
+        "    scan _ over 0..10000 {\n"
+        "        total = total + 100000\n"
+        "    }\n"
+        "    println(total)\n"
+        "    var ranged: Int64 = 0\n"
+        "    scan i over 0..100000 {\n"
+        "        ranged = ranged + i as Int64\n"
+        "    }\n"
+        "    println(ranged)\n"
+        "    return 0\n"
+        "}\n"
+    )
+    expect_success(claw, work, "scan_accum_fits", accum_ok, [],
+                   "1000000000\n4999950000\n")
+    expect_success(claw, work, "scan_accum_fits_release", accum_ok,
+                   ["--release"], "1000000000\n4999950000\n")
     for stem, source in TRAPS.items():
         expect_trap(claw, work, f"{stem}_default", source, [])
         expect_trap(claw, work, f"{stem}_default_release", source,

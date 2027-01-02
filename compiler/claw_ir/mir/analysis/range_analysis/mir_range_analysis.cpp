@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -392,72 +393,227 @@ PrePass runPrePass(const MirFunction& fn) {
     return p;
 }
 
-// Second pre-pass for accumulator caps, using scan contexts and
-// the value of the accumulator just before its scan_init.
+// Second pre-pass for accumulator caps. A cap is an invariant
+// claim: at the scan header the accumulator stays inside `bound`
+// on every arrival, in mathematical integers, with no wrap.
+// That claim is only made when every part is proven:
+//   * the binding init is a compile-time constant interval;
+//   * the accumulator store in the scan body is the ONLY store
+//     to the variable in the function, and nothing else mutates
+//     it (no ref-mut call argument/receiver, no field/index
+//     store through it) -- a reassignment before the scan or a
+//     second increment in the body would falsify the bound;
+//   * the scan itself cannot be re-entered (its scan_init is
+//     not inside another scan body or a loop), so the iteration
+//     count bounds the total number of increments;
+//   * the per-iteration increment interval is proven from
+//     literals, the scan item, container element facts, or
+//     never-mutated constant bindings -- never from a value
+//     that could itself grow across iterations;
+//   * `bound` fits the accumulator type. A bound outside the
+//     type is not an invariant at all: once the running value
+//     would cross the type boundary the checked add must trap,
+//     and clamping the bound to the type range would invent a
+//     proof for neighbouring operations.
+// Anything unproven yields no cap; the ordinary widening
+// dataflow then keeps every guard it cannot prove.
 std::vector<AccumCap> accumulatorCaps(const MirFunction& fn, const PrePass& pre) {
     std::vector<AccumCap> caps;
     std::map<std::string, const ScanContext*> byBody;
-    for (const auto& c : pre.scans) byBody[c.bodyLabel] = &c;
-    // Value intervals in emission order up to each scan_init.
-    std::map<std::string, Interval> values = pre.values;
-    // Recompute straight-line values but stop widening at scans:
-    // simpler: binding literal inits only.
-    std::map<std::string, Interval> bindingInit;
-    for (const auto& block : fn.blocks) {
-        for (const auto& inst : block.insts) {
-            if (const auto* bind = std::get_if<MirBindingInst>(&inst)) {
-                std::string id = bind->bindingKey.empty() ? bind->name : bind->bindingKey;
-                if (bind->init) {
-                    if (auto lit = parseLiteral(bind->init->text))
-                        bindingInit[id] = point(*lit);
-                    else {
-                        auto it = values.find(identityOf(*bind->init));
-                        if (it != values.end()) bindingInit[id] = it->second;
-                    }
-                }
+    std::set<std::string> scanBodies;
+    for (const auto& c : pre.scans) {
+        byBody[c.bodyLabel] = &c;
+        scanBodies.insert(c.bodyLabel);
+    }
+    // Temp definitions across the function (SSA names; a name
+    // defined twice is ambiguous and proves nothing).
+    std::map<std::string, const MirBinaryInst*> allDefs;
+    std::map<std::string, const MirUnaryInst*> allUdefs;
+    std::map<std::string, const MirIndexInst*> allIdefs;
+    std::set<std::string> ambiguousTemps;
+    auto noteTemp = [&](const std::string& name) {
+        if (allDefs.count(name) || allUdefs.count(name) ||
+            allIdefs.count(name))
+            ambiguousTemps.insert(name);
+    };
+    std::map<std::string, int> bindingCount;
+    std::map<std::string, std::string> bindingType;
+    std::map<std::string, const MirBindingInst*> bindings;
+    std::map<std::string, int> storeCount;
+    std::set<std::string> otherMutated;
+    std::map<std::string, std::vector<size_t>> scanInitBlocks;
+    std::map<std::string, size_t> blockIndex;
+    for (size_t i = 0; i < fn.blocks.size(); ++i)
+        blockIndex[fn.blocks[i].label] = i;
+    // Blocks that are the target of a backward branch/goto are
+    // loop headers: code there can execute more than once.
+    std::set<std::string> loopTargets;
+    std::set<std::string> branchTargets;
+    for (size_t i = 0; i < fn.blocks.size(); ++i) {
+        for (const auto& inst : fn.blocks[i].insts) {
+            std::vector<std::string> targets;
+            if (const auto* go = std::get_if<MirGotoInst>(&inst))
+                targets.push_back(go->targetLabel);
+            if (const auto* br = std::get_if<MirBranchInst>(&inst)) {
+                targets.push_back(br->trueLabel);
+                targets.push_back(br->falseLabel);
             }
+            for (const auto& t : targets) {
+                branchTargets.insert(t);
+                auto it = blockIndex.find(t);
+                if (it != blockIndex.end() && it->second <= i)
+                    loopTargets.insert(t);
+            }
+        }
+    }
+    for (size_t bi = 0; bi < fn.blocks.size(); ++bi) {
+        const auto& block = fn.blocks[bi];
+        for (const auto& inst : block.insts) {
+            if (const auto* bin = std::get_if<MirBinaryInst>(&inst)) {
+                noteTemp(bin->result);
+                allDefs[bin->result] = bin;
+            } else if (const auto* un = std::get_if<MirUnaryInst>(&inst)) {
+                noteTemp(un->result);
+                allUdefs[un->result] = un;
+            } else if (const auto* idx = std::get_if<MirIndexInst>(&inst)) {
+                noteTemp(idx->result);
+                allIdefs[idx->result] = idx;
+            } else if (const auto* bind = std::get_if<MirBindingInst>(&inst)) {
+                std::string id = bind->bindingKey.empty() ? bind->name
+                                                          : bind->bindingKey;
+                ++bindingCount[id];
+                bindingType[id] = bind->type;
+                bindings[id] = bind;
+            } else if (const auto* store = std::get_if<MirStoreInst>(&inst)) {
+                std::string id = store->targetBindingKey.empty()
+                    ? store->target : store->targetBindingKey;
+                ++storeCount[id];
+            } else if (const auto* sf = std::get_if<MirStoreFieldInst>(&inst)) {
+                otherMutated.insert(identityOf(sf->object));
+            } else if (const auto* si = std::get_if<MirStoreIndexInst>(&inst)) {
+                otherMutated.insert(identityOf(si->object));
+            } else if (const auto* call = std::get_if<MirCallInst>(&inst)) {
+                for (size_t i = 0; i < call->args.size(); ++i) {
+                    bool refMut = call->args[i].placeKind == MirPlaceKind::RefMut ||
+                        (i < call->argParamKinds.size() &&
+                         call->argParamKinds[i] == MirPlaceKind::RefMut);
+                    if (refMut) otherMutated.insert(identityOf(call->args[i]));
+                }
+                if (call->builtinReceiver &&
+                    call->builtinReceiver->placeKind == MirPlaceKind::RefMut)
+                    otherMutated.insert(identityOf(*call->builtinReceiver));
+            } else if (const auto* scanInit = std::get_if<MirScanInitInst>(&inst)) {
+                scanInitBlocks[identityOf(scanInit->iterable)].push_back(bi);
+            }
+        }
+    }
+    // Compile-time constant interval of a value: literals and
+    // arithmetic/casts over literals only. Variables never
+    // qualify here; constant bindings are handled separately.
+    std::function<Interval(const MirValue&, int)> constInterval =
+        [&](const MirValue& v, int depth) -> Interval {
+        if (auto lit = parseLiteral(v.text)) return point(*lit);
+        if (depth > 8 || ambiguousTemps.count(identityOf(v))) return full();
+        auto dit = allDefs.find(identityOf(v));
+        if (dit != allDefs.end()) {
+            Interval a = constInterval(dit->second->left, depth + 1);
+            Interval b = constInterval(dit->second->right, depth + 1);
+            if (!a.known || !b.known) return full();
+            Interval r = arithmetic(dit->second->op, a, b);
+            if (auto tr = typeRange(dit->second->type)) r = meet(r, *tr);
+            return r;
+        }
+        auto uit = allUdefs.find(identityOf(v));
+        if (uit != allUdefs.end()) {
+            Interval a = constInterval(uit->second->operand, depth + 1);
+            if (!a.known) return full();
+            if (uit->second->op == "-") return Interval{-a.hi, -a.lo, true};
+            if (uit->second->op.rfind("as:", 0) == 0) {
+                if (auto tr = typeRange(uit->second->type))
+                    return meet(a, *tr);
+                return a;
+            }
+        }
+        return full();
+    };
+    std::map<std::string, Interval> bindingInit;
+    for (const auto& [id, bind] : bindings) {
+        if (bind->init) {
+            Interval v = constInterval(*bind->init, 0);
+            if (v.known) bindingInit[id] = v;
         }
     }
     for (const auto& block : fn.blocks) {
         auto cit = byBody.find(block.label);
         if (cit == byBody.end() || !cit->second->iterations) continue;
         const ScanContext& ctx = *cit->second;
-        // temp -> binary definition in this body
-        std::map<std::string, const MirBinaryInst*> defs;
-        std::map<std::string, const MirUnaryInst*> udefs;
-        for (const auto& inst : block.insts) {
-            if (const auto* bin = std::get_if<MirBinaryInst>(&inst))
-                defs[bin->result] = bin;
-            if (const auto* un = std::get_if<MirUnaryInst>(&inst))
-                udefs[un->result] = un;
-        }
-        auto exprInterval = [&](const MirValue& v, int depth) -> Interval {
+        // The scan must run at most once, and its body must be
+        // entered only from the scan header (no branch/goto
+        // re-entry that would run the store extra times).
+        auto siit = scanInitBlocks.find(ctx.iterableId);
+        if (siit == scanInitBlocks.end() || siit->second.size() != 1)
+            continue;
+        const std::string& initLabel = fn.blocks[siit->second[0]].label;
+        if (scanBodies.count(initLabel) || loopTargets.count(initLabel))
+            continue;
+        if (branchTargets.count(block.label)) continue;
+        std::function<Interval(const MirValue&, const std::string&, int)>
+            exprInterval = [&](const MirValue& v, const std::string& totalId,
+                               int depth) -> Interval {
             if (auto lit = parseLiteral(v.text)) return point(*lit);
             std::string id = identityOf(v);
+            if (id == totalId) return full();
             if (id == ctx.itemId) return ctx.item;
-            if (depth > 4) return full();
-            auto uit = udefs.find(id);
-            if (uit != udefs.end() && uit->second->op.rfind("as:", 0) == 0) {
-                // cast of item / temp
-                MirValue inner = uit->second->operand;
-                if (identityOf(inner) == ctx.itemId) return ctx.item;
-                auto dit = defs.find(identityOf(inner));
-                if (dit != defs.end()) return full();
-                auto vit = values.find(identityOf(inner));
-                return vit == values.end() ? full() : vit->second;
+            if (depth > 8 || ambiguousTemps.count(id)) return full();
+            auto dit = allDefs.find(id);
+            if (dit != allDefs.end()) {
+                Interval a = exprInterval(dit->second->left, totalId, depth + 1);
+                Interval b = exprInterval(dit->second->right, totalId, depth + 1);
+                if (!a.known || !b.known) return full();
+                Interval r = arithmetic(dit->second->op, a, b);
+                if (auto tr = typeRange(dit->second->type)) r = meet(r, *tr);
+                return r;
             }
-            auto vit = values.find(id);
-            Interval r = vit == values.end() ? full() : vit->second;
-            if (auto tr = typeRange(v.type)) r = meet(r, *tr);
-            return r;
+            auto uit = allUdefs.find(id);
+            if (uit != allUdefs.end()) {
+                Interval a = exprInterval(uit->second->operand, totalId, depth + 1);
+                if (!a.known) return full();
+                if (uit->second->op == "-")
+                    return Interval{-a.hi, -a.lo, true};
+                if (uit->second->op.rfind("as:", 0) == 0) {
+                    if (auto tr = typeRange(uit->second->type))
+                        return meet(a, *tr);
+                    return a;
+                }
+                return full();
+            }
+            auto iit = allIdefs.find(id);
+            if (iit != allIdefs.end()) {
+                auto cont = pre.containers.find(identityOf(iit->second->object));
+                if (cont != pre.containers.end() && cont->second.valid)
+                    return cont->second.elem;
+                return full();
+            }
+            // A never-mutated constant binding.
+            auto bit = bindingInit.find(id);
+            if (bit != bindingInit.end() && bindingCount[id] == 1 &&
+                storeCount[id] == 0 && !otherMutated.count(id))
+                return bit->second;
+            return full();
         };
         for (const auto& inst : block.insts) {
             const auto* store = std::get_if<MirStoreInst>(&inst);
             if (!store) continue;
             std::string totalId = store->targetBindingKey.empty()
                 ? store->target : store->targetBindingKey;
-            auto dit = defs.find(identityOf(store->value));
-            if (dit == defs.end()) continue;
+            // The pattern store must be the variable's only
+            // mutation in the whole function.
+            if (storeCount[totalId] != 1 || otherMutated.count(totalId) ||
+                bindingCount[totalId] != 1)
+                continue;
+            auto dit = allDefs.find(identityOf(store->value));
+            if (dit == allDefs.end() || ambiguousTemps.count(dit->first))
+                continue;
             const MirBinaryInst& bin = *dit->second;
             if (bin.op != "add" && bin.op != "sub") continue;
             const MirValue* expr = nullptr;
@@ -470,7 +626,7 @@ std::vector<AccumCap> accumulatorCaps(const MirFunction& fn, const PrePass& pre)
             } else {
                 continue;
             }
-            Interval e = exprInterval(*expr, 0);
+            Interval e = exprInterval(*expr, totalId, 0);
             if (!e.known) continue;
             if (negated) e = Interval{-e.hi, -e.lo, true};
             auto iit = bindingInit.find(totalId);
@@ -481,6 +637,10 @@ std::vector<AccumCap> accumulatorCaps(const MirFunction& fn, const PrePass& pre)
                 satAdd(iit->second.hi, e.hi > 0 ? satMul(n, e.hi) : 0),
                 true};
             bound = hull(bound, iit->second);
+            if (!fitsType(bound, bin.type)) continue;
+            auto tit = bindingType.find(totalId);
+            if (tit != bindingType.end() && !fitsType(bound, tit->second))
+                continue;
             caps.push_back(AccumCap{ctx.headerLabel, totalId, bound});
         }
     }
@@ -814,6 +974,7 @@ struct Analyzer {
                 headers.insert(*e.to);
         }
         std::map<std::pair<size_t, std::string>, int> widenCount;
+        bool converged = false;
         for (int iter = 0; iter < 64; ++iter) {
             bool changed = false;
             for (size_t bi : cfg.reversePostOrder) {
@@ -874,11 +1035,22 @@ struct Analyzer {
                                         fn.blocks[*e.to].label == cap.headerLabel)
                                         capped = true;
                                 if (capped) {
-                                    v = meet(v, [&] {
-                                        for (const auto& cap : caps)
-                                            if (cap.var == k) return cap.bound;
-                                        return full();
-                                    }());
+                                    // Widen straight to the proven
+                                    // cap bound. Meeting the
+                                    // growing value with the bound
+                                    // instead would advance the
+                                    // header interval one increment
+                                    // per dataflow iteration, so a
+                                    // long scan exhausts the
+                                    // iteration budget long before
+                                    // the true bound is reached and
+                                    // marking would run on an
+                                    // unconverged, too-narrow state.
+                                    for (const auto& cap : caps)
+                                        if (cap.var == k &&
+                                            fn.blocks[*e.to].label ==
+                                                cap.headerLabel)
+                                            v = cap.bound;
                                     continue;
                                 }
                                 // Delayed widening: bounds that
@@ -901,7 +1073,20 @@ struct Analyzer {
                     }
                 }
             }
-            if (!changed) break;
+            if (!changed) {
+                converged = true;
+                break;
+            }
+        }
+        if (!converged) {
+            // An unconverged state is a too-narrow
+            // under-approximation of the values that can arrive:
+            // marking from it could drop a guard that a later
+            // iteration would have proven necessary, and a
+            // return summary from it would poison callers the
+            // same way. Keep every guard and report no summary.
+            returnInterval = full();
+            return;
         }
         // Marking pass with final in-states.
         marking = true;
